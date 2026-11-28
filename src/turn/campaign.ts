@@ -103,6 +103,8 @@ export function creationTraitContext(input: NewCampaignInput): TraitContext | nu
     ...(input.traits?.homeworld ? { homeworld: input.traits.homeworld } : {}),
     ...(input.start?.imperialBorn ? { imperialBorn: true } : {}),
     ...(input.traits?.origin ? { origin: input.traits.origin } : {}),
+    // The main form the character starts with names the dueling mentor field (D-587); none for a career.
+    ...(cr.path !== 'career' ? { mainFormId: creationFor(input)?.mainFormId ?? null } : {}),
   };
 }
 

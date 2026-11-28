@@ -3,9 +3,8 @@
 // keeps a pick only when it is open for its slot (the same gates as the form), drops a contradiction, and never touches anything
 // outside the trait choices (no stats, no form numbers). The call itself lives in src/turn/backstorySuggest.ts.
 import { z } from 'zod';
-import { SKILL_BY_ID } from '../../data/skills';
-import { BACKSTORY_MAX, MENTOR_FIELDS, TRAIT_BY_ID, type TraitDef, type TraitKind } from '../../data/traits';
-import { CONFLICTS, eligibleTraits, traitRefusal, type TraitContext } from './rules';
+import { BACKSTORY_MAX, mentorFieldsFor, TRAIT_BY_ID, type TraitDef, type TraitKind } from '../../data/traits';
+import { CONFLICTS, eligibleTraits, mentorFieldLabel, traitRefusal, type TraitContext } from './rules';
 
 const pick = z.object({ id: z.string().max(40), why: z.string().max(240) });
 /** The model's reply: one pick and a short reason per slot. An empty id on fourth or mentorField means none. */
@@ -33,7 +32,7 @@ export function buildBackstoryPrompt(backstory: string, ctx: TraitContext): { sy
     `The character: ${ctx.path}, archetype ${ctx.archetype}, species ${ctx.speciesId}, born ${Math.abs(ctx.birthYear)} ${ctx.birthYear < 0 ? 'BBY' : 'ABY'}, story starts ${Math.abs(ctx.startYear)} ${ctx.startYear < 0 ? 'BBY' : 'ABY'}.`,
     'Pick exactly one id from each list below, the one the backstory supports best; use only the ids listed. The fourth must not repeat the temperament or the scar or tie.',
     'For each pick give "why": one short sentence (under 25 words) naming what in the backstory points to it. If the backstory says nothing relevant for a slot, pick the most fitting one and say so.',
-    `mentorField: only when one pick is outsideMentor, one id from: ${MENTOR_FIELDS.join(', ')}; otherwise an empty id and an empty why.`,
+    `mentorField: only when one pick is outsideMentor, one id from: ${mentorFieldsFor(ctx.path).map((f) => `${f} (${mentorFieldLabel(f, ctx.mainFormId)})`).join(', ')}; otherwise an empty id and an empty why.`,
     'The traits only; never stats, skills or numbers.',
     '',
     ...TRAIT_SLOTS.map(block).flatMap((b) => [b, '']),
@@ -88,7 +87,7 @@ export function resolveBackstoryReply(reply: BackstoryReply, ctx: TraitContext):
   const mentor = Object.values(picks).includes('outsideMentor');
   const field = reply.mentorField.id.trim();
   if (mentor && field) {
-    if ((MENTOR_FIELDS as readonly string[]).includes(field)) accept('mentorField', field, reply.mentorField.why, SKILL_BY_ID.get(field)?.name ?? field);
+    if (mentorFieldsFor(ctx.path).includes(field)) accept('mentorField', field, reply.mentorField.why, mentorFieldLabel(field, ctx.mainFormId));
     else skipped.push(`${SLOT_LABEL.mentorField}: "${field}" is not one of the fields.`);
   }
   return { picks, reasons, skipped };

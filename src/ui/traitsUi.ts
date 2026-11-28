@@ -3,9 +3,8 @@
 // every effect when the campaign is created or the quiz event is applied.
 import { FORMATIVE_EVENT_BY_ID } from '../data/formativeEvents';
 import { TRAIT_BY_ID, type TraitDef, type TraitKind } from '../data/traits';
-import { CONFLICTS, eligibleTraits, scoreQuiz, suggestTraits, traitGreyReason, type QuizAnswer, type QuizPlan, type TraitChoice, type TraitContext } from '../features/traits/selectors';
-import { BACKSTORY_MAX, MENTOR_FIELDS, TRAITS } from '../data/traits';
-import { SKILL_BY_ID } from '../data/skills';
+import { CONFLICTS, eligibleTraits, mentorFieldLabel, scoreQuiz, suggestTraits, traitGreyReason, type QuizAnswer, type QuizPlan, type TraitChoice, type TraitContext } from '../features/traits/selectors';
+import { BACKSTORY_MAX, MENTOR_FIELDS, mentorFieldsFor, TRAITS } from '../data/traits';
 import type { BackstorySuggestResult } from '../turn/backstorySuggest';
 import { el, input } from './dom';
 
@@ -38,7 +37,7 @@ export function traitsStep(ctxOf: () => TraitContext | null, suggestFn: SuggestF
   const scarOrTie = el('select', { attrs: { 'aria-label': 'Scar or tie' } });
   const fourth = el('select', { attrs: { 'aria-label': 'Optional fourth trait (flaw-heavy)' } });
   const homeworld = input({ type: 'text', maxlength: '60', placeholder: 'Optional (e.g. Coruscant)', 'aria-label': 'Homeworld' });
-  const mentorField = el('select', { attrs: { 'aria-label': "Mentor's field" } }, MENTOR_FIELDS.map((k) => option(k, SKILL_BY_ID.get(k)?.name ?? k)));
+  const mentorField = el('select', { attrs: { 'aria-label': "Mentor's field" } }, MENTOR_FIELDS.map((k) => option(k, mentorFieldLabel(k, null))));
   const mentorBox = el('div', { class: 'field' }, [el('label', { text: "Mentor's field" }), mentorField]);
   const notes = el('p', { class: 'hint' });
   const ctxNow = (): TraitContext | null => {
@@ -73,6 +72,11 @@ export function traitsStep(ctxOf: () => TraitContext | null, suggestFn: SuggestF
     fill(temperament, of(['temperament']), undefined, greyed(['temperament']));
     fill(scarOrTie, of(['scar', 'tie']), undefined, greyed(['scar', 'tie']));
     fill(fourth, of(['temperament', 'scar', 'tie']).filter((t) => t.flawHeavy), 'None', greyed(['temperament', 'scar', 'tie']).filter((g) => g.def.flawHeavy));
+    // The mentor's fields for the path (D-587): the Force fields only for a Force user; the dueling field names the main form.
+    const keepField = mentorField.value;
+    const fields = mentorFieldsFor(c.path);
+    mentorField.replaceChildren(...fields.map((k) => option(k, mentorFieldLabel(k, c.mainFormId))));
+    mentorField.value = fields.includes(keepField) ? keepField : (fields[0] ?? '');
     describeAll();
   };
   for (const s of [origin, temperament, scarOrTie, fourth, mentorField]) s.addEventListener('change', () => (s === origin ? refresh() : describeAll()));

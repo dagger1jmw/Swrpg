@@ -432,6 +432,18 @@ export const TRAIT_LIMITS = {
 export const MENTOR_LEARNING = 1.1;
 /** The outside mentor's fields (skill ids), offered on the form when that tie is taken. */
 export const MENTOR_FIELDS = ['tactics', 'piloting', 'repair', 'medicine', 'melee', 'blaster', 'stealth', 'investigation', 'intelligence', 'charisma', 'forceKnowledge', 'meditation'] as const;
+/** The mentor's field that follows the character's main lightsaber form (m9-mentor-fields, D-587): resolved when the factor is read. */
+export const MAIN_FORM_FIELD = '$mainForm';
+/** The form a character with no main form yet trains first (every path's Initiates train Shii-Cho; D-118). */
+export const FIRST_FORM = 'shiiCho';
+/** The Force users' extra mentor fields (D-587): offered only to a Jedi, a Sith or a Force-sensitive outsider. */
+export const FORCE_MENTOR_FIELDS = [MAIN_FORM_FIELD, 'forceControl', 'forceOutput', 'forceSense', 'willpower'] as const;
+/** Sith-only mentor fields (D-587): none; the game has no Sith-only skill (no sorcery or alchemy skill in data/skills.ts). */
+export const SITH_MENTOR_FIELDS: readonly string[] = [];
+/** The mentor's fields open to a path: the twelve for everyone, the Force fields for Force users, the Sith ones for the Sith. */
+export function mentorFieldsFor(path: string): readonly string[] {
+  return [...MENTOR_FIELDS, ...(path === 'career' ? [] : FORCE_MENTOR_FIELDS), ...(path === 'sith' ? SITH_MENTOR_FIELDS : [])];
+}
 /** The Backstory field's length cap in characters (m9-fix-backstory, D-586; invented: a paragraph or two). */
 export const BACKSTORY_MAX = 1000;
 /** The rival's spur: +10% on every skill for this many days after the rival outdoes you (invented span). */

@@ -8,7 +8,10 @@ import {
   JEDI_ATTACHMENT_RULE_YEARS,
   IMPERIAL_BORN_YEARS,
   MASSACRES,
+  FIRST_FORM,
+  MAIN_FORM_FIELD,
   MENTOR_LEARNING,
+  mentorFieldsFor,
   PRESSURE_KINDS,
   RIVAL_SPUR,
   TRAITS,
@@ -39,7 +42,7 @@ import {
   type QuizTrack,
 } from '../../data/formativeEvents';
 import { CANON_TRAITS } from '../../data/canon/canonTraits';
-import { FORM_IDS } from '../../data/skills';
+import { FORM_IDS, SKILL_BY_ID } from '../../data/skills';
 import { nextFloat, seedRng, type RngState } from '../../engine/rng';
 import type { z } from 'zod';
 import type { holdingSchema } from './traits';
@@ -68,6 +71,8 @@ export interface TraitContext {
   imperialBorn?: boolean;
   /** The origin chosen (Coruscant underlevels places the character on Coruscant). */
   origin?: string;
+  /** The main lightsaber form at the start (null: none yet); names the dueling mentor field (D-587). */
+  mainFormId?: string | null;
 }
 
 /** The age at which a child lives through a massacre or war as its own memory (invented). */
@@ -202,6 +207,8 @@ export function traitChoiceErrors(c: TraitChoice, ctx: TraitContext): string[] {
     if (why) errors.push(`${why}.`);
   }
   for (const [a, b] of CONFLICTS) if (ids.includes(a) && ids.includes(b)) errors.push(`${TRAIT_BY_ID.get(a)!.name} and ${TRAIT_BY_ID.get(b)!.name} contradict each other.`);
+  // The mentor's field must be one the path offers (D-587: the Force fields only for a Force user).
+  if (c.mentorField !== undefined && !mentorFieldsFor(ctx.path).includes(c.mentorField)) errors.push(`The mentor's field ${mentorFieldLabel(c.mentorField, ctx.mainFormId)} is not open to this path.`);
   return errors;
 }
 
@@ -234,8 +241,23 @@ export function traitRollMod(held: readonly TraitHolding[], situations: readonly
   return { total: Math.max(-TRAIT_LIMITS.roll, Math.min(TRAIT_LIMITS.roll, sum)), parts };
 }
 
-/** The traits' learning factor on one skill (training, or XP from play when `play`), held to 0.8-1.2 (TRAIT_LIMITS). */
-export function traitLearning(held: readonly TraitHolding[], skillId: string, opts: { play?: boolean; rivalSpur?: boolean } = {}): number {
+/** The skill a mentor's field teaches: the dueling field is the main form, else the first form (D-587); any other field is its skill. */
+export function mentorFieldSkill(field: string, mainFormId: string | null | undefined): string {
+  return field === MAIN_FORM_FIELD ? (mainFormId ?? FIRST_FORM) : field;
+}
+
+/** A mentor's field on screen: "Lightsaber dueling (Soresu)" for the dueling field, else the skill's name. */
+export function mentorFieldLabel(field: string, mainFormId: string | null | undefined): string {
+  const skill = mentorFieldSkill(field, mainFormId);
+  const name = SKILL_BY_ID.get(skill)?.name ?? skill;
+  return field === MAIN_FORM_FIELD ? `Lightsaber dueling (${name})` : name;
+}
+
+/**
+ * The traits' learning factor on one skill (training, or XP from play when `play`), held to 0.8-1.2 (TRAIT_LIMITS). `mainFormId`
+ * is the character's main form now, which the dueling mentor field follows.
+ */
+export function traitLearning(held: readonly TraitHolding[], skillId: string, opts: { play?: boolean; rivalSpur?: boolean; mainFormId?: string | null } = {}): number {
   let f = 1;
   for (const h of held) {
     const d = TRAIT_BY_ID.get(h.id);
@@ -243,7 +265,7 @@ export function traitLearning(held: readonly TraitHolding[], skillId: string, op
       const hit = l.skills.some((k) => k === skillId || (k === '$forms' && (FORM_IDS as readonly string[]).includes(skillId)) || (k === '$playXp' && opts.play === true));
       if (hit) f *= l.factor;
     }
-    if (h.id === 'outsideMentor' && h.field === skillId) f *= MENTOR_LEARNING;
+    if (h.id === 'outsideMentor' && h.field && mentorFieldSkill(h.field, opts.mainFormId) === skillId) f *= MENTOR_LEARNING;
   }
   if (opts.rivalSpur) f *= RIVAL_SPUR.factor;
   return Math.max(TRAIT_LIMITS.learnMin, Math.min(TRAIT_LIMITS.learnMax, f));

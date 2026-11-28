@@ -49,7 +49,8 @@ export function selectTraitLearning(s: GameState): (skillId: string, play?: bool
   const held = selectTraitHoldings(s);
   if (!held.length) return () => 1;
   const spur = (selectTraitsSlice(s).rivalSpurUntil ?? -Infinity) >= s.clock.now.day;
-  return (skillId, play = false) => traitLearning(held, skillId, { play, rivalSpur: spur });
+  const mainFormId = s.character.mainFormId ?? null;
+  return (skillId, play = false) => traitLearning(held, skillId, { play, rivalSpur: spur, mainFormId });
 }
 
 /** Whether the character stands in a city now (a city, district, building or room under one). */
@@ -191,6 +192,8 @@ export {
   CONFLICTS,
   eligibleTraits,
   isYounglingStart,
+  mentorFieldLabel,
+  mentorFieldSkill,
   onCoruscant3653,
   quizAnswerErrors,
   quizImplies,
