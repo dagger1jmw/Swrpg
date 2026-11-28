@@ -8,7 +8,7 @@ import { SEQUENCE_ADAPTATION, SEQUENCE_CAP, SEQUENCE_CHAIN } from '../data/seque
 import type { BodyPart, ForceEffort } from '../data/health.config';
 import type { ObjectSize } from '../data/terrain';
 import { canThrowSaber, FORCE_ACTION_ABILITY, forceReason, resolveForceAction, type ForceActionKind, type ForceActionRecord } from './combatForce';
-import { beatAfter, exchangeOutcomeText, hasSaber, hitText, partText, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
+import { beatAfter, defendNote, exchangeOutcomeText, hasSaber, hitText, partText, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
 import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUGTHROWERS } from '../data/weapons';
 import type { BeatReason } from '../data/combat.config';
 import type { Modifier } from './rolls';
@@ -22,7 +22,9 @@ export type SequenceStep =
   | { kind: 'forceAction'; action: ForceActionKind; effort?: ForceEffort; objectTag?: string }
   | { kind: 'strike'; aim?: BodyPart }
   /** Send the shooter's blaster bolts back (m9-fix-deflect): the main form against the shooter's Blaster roll. */
-  | { kind: 'redirect' };
+  | { kind: 'redirect' }
+  /** Defend (m9-fix-parry): one exchange, the opponent's strike against the player's defence (rolls §3, DEFEND). */
+  | { kind: 'defend' };
 
 export interface CapInputs {
   rank: string;
@@ -199,6 +201,19 @@ export function runSequence(
       st = { ...st, duel: { ...next, log: next.log.map((e, k) => (k >= from ? { ...e, step: i } : e)) } };
       splitDefense = success && step.action === 'throw';
       note = success ? forceSuccessText(r.record, duel.opponents[duel.target]?.name ?? 'the target') : forceReason(r.record);
+    } else if (step.kind === 'defend') {
+      // Defend (m9-fix-parry): the opponent's strike against the player's defence, whatever the track (also when the
+      // opponent holds the strike: the defence is the answer to it). A parry that holds or better keeps the chain going.
+      const after = resolveExchange(duel, ctx, day, { step: i, defend: true });
+      const rec = after.log[after.log.length - 1]!;
+      const o = rec.defend ?? 'held';
+      success = o === 'parried' || o === 'opening' || o === 'riposte';
+      held = o === 'held';
+      st = { ...st, duel: after };
+      const tgt = after.opponents.find((x) => x.id === rec.targetId);
+      const plain = exchangeOutcomeText(rec, tgt?.name ?? 'the opponent', tgt?.out === true).text;
+      note = `${defendNote(o, duel.a.name, tgt?.name ?? 'the opponent')} (${plain})`;
+      splitDefense = false;
     } else if (duel.advantage <= -STRIKE_AT) {
       // The opponent holds the strike when this step comes up (D-199, as Jared confirmed after combat pass 2): their
       // strike is the exchange, the step is NOT REACHED with that reason, and the chain stops.
@@ -298,6 +313,7 @@ export function stepLabel(step: SequenceStep): string {
   if (step.kind === 'tactic') return step.tactic;
   if (step.kind === 'stance') return `stance (${step.stance})`;
   if (step.kind === 'redirect') return 'redirect (send the bolts back)';
+  if (step.kind === 'defend') return 'defend (parry)';
   return step.aim ? `strike (aimed at the ${partText(step.aim)})` : 'strike';
 }
 

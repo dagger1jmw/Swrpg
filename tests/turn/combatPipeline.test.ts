@@ -250,10 +250,12 @@ describe('natural combat words (D-179)', () => {
     return { t, calls: provider.calls.slice(before).map((c) => c.opts.callType) };
   }
   const notes = (t: Awaited<ReturnType<typeof typedInFight>>['t']) => t.record.draft.combat!.notes.join(' ');
-  for (const [text, stance] of [['I parry his strike', 'defensive'], ['block and hold my ground', 'defensive'], ['I guard', 'defensive']] as const) {
-    it(`defend words: "${text}" -> ${stance} stance`, async () => {
+  // Defending is an action, not a stance (m9-fix-parry): one defend exchange, the stance as it was.
+  for (const text of ['I parry his strike', 'block and hold my ground', 'I guard']) {
+    it(`defend words: "${text}" -> the defend action, no stance`, async () => {
       const { t } = await typedInFight(text);
-      expect(notes(t)).toMatch(new RegExp(`posture: ${stance} stance`));
+      expect(notes(t)).toMatch(/step 1 defend \(parry\): (DONE|FAILED) \(/);
+      expect(notes(t)).not.toMatch(/posture: defensive stance/);
     });
   }
   for (const text of ['press the attack', 'I attack', 'push forward and overwhelm him']) {

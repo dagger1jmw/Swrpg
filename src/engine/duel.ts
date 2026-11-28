@@ -21,6 +21,7 @@ import {
   CUT_DOWN_MARGIN,
   DEFLECT_REDIRECT_MARGIN,
   REDIRECT,
+  DEFEND,
   EXCHANGE_SECONDS,
   EXERTION_PER_EXCHANGE,
   FIGHT_SAFETY_CAP,
@@ -270,7 +271,16 @@ export interface ExchangeRecord {
   duringForce?: boolean;
   /** The player's redirect action this exchange (m9-fix-deflect): how it went against what was asked (send a bolt back). */
   redirect?: RedirectOutcome;
+  /** The player's defend action this exchange (m9-fix-parry): how the parry went. */
+  defend?: DefendOutcome;
 }
+
+/**
+ * How a defend went (m9-fix-parry): blowLanded (the opponent's strike got through: short of the intent), pressedBack (parried
+ * but the opponent gains ground: short of the intent), held (parried, a tie or a precognitive escape), parried (+1), opening
+ * (+2), riposte (a counter that lands, or a bolt sent back by the passive redirect).
+ */
+export type DefendOutcome = 'blowLanded' | 'pressedBack' | 'held' | 'parried' | 'opening' | 'riposte';
 
 /**
  * How a redirect went (m9-fix-deflect): sentBack (a bolt back into the shooter: the intent), or short of it: gainedGround
@@ -777,6 +787,11 @@ export interface ExchangeExtras {
    * Blaster roll. Needs A's saber and a blaster shooter as the target; otherwise the exchange resolves as a plain one.
    */
   redirect?: boolean;
+  /**
+   * The player's defend action (m9-fix-parry; rolls §3, combat.config DEFEND): the opponent's strike against A's defence,
+   * whatever the track. Ignored on a surprise exchange and while the player uses the Force.
+   */
+  defend?: boolean;
 }
 
 export function resolveExchange(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
@@ -815,7 +830,10 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const advBefore = s.advantage;
   const surprise = s.surprise !== null;
   const defendOnly = extras.duringForce === true;
-  const striker: SideId | null = surprise ? s.surprise : advBefore <= -STRIKE_AT ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT ? 'A' : extras.forceStrike && !redirecting ? 'A' : null;
+  // The defend action (m9-fix-parry): the exchange is the opponent's strike against the player's defence.
+  const defending = extras.defend === true && !surprise && !defendOnly && !redirecting;
+  let defendOutcome: DefendOutcome | undefined;
+  const striker: SideId | null = surprise ? s.surprise : defending || advBefore <= -STRIKE_AT ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT ? 'A' : extras.forceStrike && !redirecting ? 'A' : null;
   const redirectStrike = redirecting && striker === 'A';
   let redirectOutcome: RedirectOutcome | undefined;
   // A bolt sent back into the shooter, with the shooter's own weapon (rolls §4); a stun bolt stuns its shooter (D-262).
@@ -991,6 +1009,36 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       else bOut = d.f;
       notes.push(`${defF.name} redirects the bolt`);
     }
+    // The defend action (m9-fix-parry): a blow parried by the strike band of the player's own margin is a riposte, landing by
+    // the strike quality bands (against a blaster shooter, the bolt sent back); the opponent may still avoid it by precognition.
+    if (defending && !hit && !maneuver && -band(margin) >= (B.minion ? DEFEND.riposteMinionMargin : DEFEND.riposteMargin)) {
+      const pm = -band(margin);
+      const quality = qualityOf(pm) ?? 'graze';
+      const pc = precog(bOut, false, rng, { force: !(ctx.forceNegated || A.forceTraits?.includes('forceInvisible')), meleeAttack: !isRanged(A) });
+      rng = pc.rng;
+      if (pc.used && pc.anticipation) notes.push(`${B.name}: Teräs Käsi anticipation${pc.avoided ? '' : ' (the riposte still lands)'}`);
+      else if (pc.used) {
+        if (!PRECOG_TRIAL.enabled) bOut = { ...bOut, meters: { ...bOut.meters, f: addFixedLoad(bOut.meters.f, PRECOG.load) } };
+        notes.push(precogCardNote(B.name, pc.avoided));
+      }
+      if (pc.avoided) {
+        hit = { by: 'A', quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: true };
+        notes.push(`${B.name}: precognitive defense`);
+      } else if (ctx.sparring === 'controlled') {
+        hit = { by: 'A', quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: false, point: true };
+        end = { winner: 'A', reason: 'point' };
+      } else if (BLASTER_WEAPONS.includes(B.weapon) && hasSaber(A) && !A.saberLost) {
+        const d = sendBack(bOut, quality, pm, rng);
+        rng = d.rng;
+        bOut = d.f;
+        hit = { by: 'A', ...d.hit, avoided: false, redirected: true };
+      } else {
+        const d = damageFighter(bOut, quality, pm, A.weapon, ctx, rng, day, bOut.wounds.length + 1, ctx.sparring === 'trainingSaber' || A.weapon === 'trainingSaber');
+        rng = d.rng;
+        bOut = d.f;
+        hit = { by: 'A', ...d.hit, avoided: false };
+      }
+    }
     if (striker === 'A') bOut = defF;
     else aOut = defF;
     // A landed hit or maneuver resets the track; a knockdown starts the next at +2 for the striker; a strike that
@@ -1000,6 +1048,26 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     else if (missed && forced && -band(margin) > BUILD_UP.tieWithin) advAfter = clampTrack(advBefore - Math.min(FORCED_MISS_MAX_LOSS, BUILD_UP.steps.find(([min]) => -band(margin) >= min)?.[1] ?? 1));
     else if (missed) advAfter = advBefore - Math.sign(advBefore) * Math.min(Math.abs(advBefore), MISSED_STRIKE_STEP);
     else advAfter = 0;
+    if (defending) {
+      // The defend action's track (m9-fix-parry): a landed blow (or a maneuver) as above; a riposte resets it like a landed
+      // strike (a minion keeps the build-up step); a parried blow moves it by the build-up bands on the player's margin, and
+      // never below the missed-strike recovery when the opponent held the strike.
+      const pm = -band(margin);
+      const buildStep = BUILD_UP.steps.find(([min]) => Math.abs(pm) >= min)?.[1] ?? 0;
+      if (maneuver || (hit && hit.by === 'B' && !hit.avoided)) defendOutcome = 'blowLanded';
+      else if (hit && hit.by === 'A' && !hit.avoided) {
+        defendOutcome = 'riposte';
+        advAfter = B.minion ? clampTrack(advBefore + buildStep) : 0;
+      } else {
+        const escaped = hit?.by === 'B' && hit.avoided;
+        const tie = escaped || Math.abs(pm) <= BUILD_UP.tieWithin;
+        let t = tie ? advBefore - Math.sign(advBefore) : clampTrack(advBefore + Math.sign(pm) * buildStep);
+        if (advBefore <= -STRIKE_AT) t = Math.max(t, Math.min(0, advBefore + MISSED_STRIKE_STEP));
+        advAfter = t;
+        defendOutcome = tie ? 'held' : pm < 0 ? (t < advBefore ? 'pressedBack' : 'held') : pm >= REDIRECT_MID_WIN ? 'opening' : 'parried';
+      }
+      notes.push(defendNote(defendOutcome, A.name, B.name));
+    }
     if (maneuver?.kind === 'position') {
       if (striker === 'A') aOut = { ...aOut, position: Math.max(aOut.position, MANEUVER_EFFECT.positionBonus) as 0 | 1 | 2 };
       else bOut = { ...bOut, position: Math.max(bOut.position, MANEUVER_EFFECT.positionBonus) as 0 | 1 | 2 };
@@ -1171,6 +1239,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     ...(extras.step !== undefined ? { step: extras.step } : {}),
     ...(defendOnly ? { duringForce: true } : {}),
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
+    ...(defendOutcome ? { defend: defendOutcome } : {}),
   };
   return barEnd({
     ...next,
@@ -1207,6 +1276,28 @@ export function redirectNote(o: RedirectOutcome, pc: string, shooter: string): s
       return `${tried}: short of the intent, the barrage is too thick to send back and ${shooter} gains ground`;
     case 'recovered':
       return `${tried}: short of the intent, the deflected bolt goes wide of ${shooter}`;
+  }
+}
+
+/**
+ * The defend's result in plain words (m9-fix-parry). Short of the intent (the blow got through, or the parry gave ground), it
+ * says so: the attempt and how it fell short (D-584).
+ */
+export function defendNote(o: DefendOutcome, pc: string, opp: string): string {
+  const tried = `${pc} tries to parry ${opp}'s attack`;
+  switch (o) {
+    case 'blowLanded':
+      return `${tried}: short of the intent, the blow gets through`;
+    case 'pressedBack':
+      return `${tried}: short of the intent, the parry holds only by giving ground, and ${opp} gains ground`;
+    case 'held':
+      return `${pc} parries ${opp}'s attack: neither gains ground`;
+    case 'parried':
+      return `${pc} parries ${opp}'s attack and gains ground`;
+    case 'opening':
+      return `${pc} parries ${opp}'s attack and finds an opening`;
+    case 'riposte':
+      return `${pc} parries ${opp}'s attack and ripostes`;
   }
 }
 
@@ -1333,6 +1424,13 @@ export function exchangeOutcomeText(rec: ExchangeRecord, targetName: string, tar
   if (rec.hit && !rec.hit.avoided && rec.hit.by === 'A' && !rec.hit.point) return { ok: true, text: `${hitText(rec.hit, targetName)}${targetOut ? '; out of the fight' : ''}` };
   if (rec.hit?.point && rec.hit.by === 'A') return { ok: true, text: `lands a touch on ${targetName}: the bout ends on a point` };
   if (rec.maneuver?.by === 'A') return { ok: true, text: rec.maneuver.kind === 'position' ? 'takes the better position' : rec.maneuver.kind === 'knockdown' ? `knocks ${targetName} down` : `disarms ${targetName}` };
+  // A defend exchange (m9-fix-parry): the opponent's blow, landed or parried, and the ground.
+  if (rec.defend) {
+    if (rec.maneuver?.by === 'B') return { ok: false, text: `${targetName} lands a ${rec.maneuver.kind} maneuver` };
+    if (rec.hit && rec.hit.by === 'B' && !rec.hit.avoided) return { ok: false, text: `${targetName}'s blow lands: ${rec.hit.stun ? 'stunned, no wound' : rec.hit.severed ? `the ${partText(rec.hit.part)} is severed` : rec.hit.severity ? `${rec.hit.severity} wound to the ${partText(rec.hit.part)}` : 'no wound (winded)'}` };
+    const ground = rec.advAfter > rec.advBefore ? 'gains ground' : rec.advAfter < rec.advBefore ? 'loses ground' : 'holds';
+    return { ok: rec.advAfter >= rec.advBefore, text: `${rec.hit?.by === 'A' && rec.hit.avoided ? `the riposte is avoided by ${targetName}; ` : ''}no hit; ${ground}` };
+  }
   if (rec.kind === 'strike' && rec.striker === 'A') return { ok: false, text: rec.hit?.avoided ? `misses: ${targetName} avoids the strike` : `misses ${targetName}: no hit` };
   if (rec.kind === 'strike') return { ok: false, text: `${targetName} holds the strike: no opening to attack` };
   if (rec.advAfter > rec.advBefore) return { ok: true, text: 'gains ground; no hit' };

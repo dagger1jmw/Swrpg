@@ -73,13 +73,30 @@ Player beats (Moment pacing): the player does not act every exchange. The engine
   changes the stance only: no exchange, no AI call, no time, no turn. It stays until changed,
   across a sparring session's bouts. Exchanges resolve only from an action: Continue, Fight on,
   a tactic, a maneuver, a Force action, an aimed strike, a form change, Narrate, Resolve to end,
-  or typed input (typed words can still name a stance, D-179, and then resolve to the next beat).
-  Natural combat words (D-179): typed input (or a choice) read for moves when the intent names
-  none (src/data/combatWords.ts): parry, block, defend, hold, guard -> defensive stance; press,
+  or typed input (typed words can still name a stance, D-179).
+  Natural combat words (D-179, amended by D-588): typed input (or a choice) read for moves when the intent names
+  none (src/data/combatWords.ts): parry, block, defend, hold, guard, stand my ground, wait for an
+  opening, let him come, counter -> the defend action (below; no stance unless one is named); press,
   attack, push forward, overwhelm -> aggressive stance; dodge, evade, sidestep, roll -> defensive
   stance and a take-position attempt; circle, reposition, high ground, get behind -> take
   position; a form name, number or technique -> switch to (at the form-change cost) or stay in
-  that form. Words with no move ask back: no exchange, the beat buttons and a short line.
+  that form; a stance named outright (defensively, on the offensive) -> that stance. Words with no
+  move ask back: no exchange, the beat buttons and a short line.
+  Defend action (Jared, m9-fix-parry, D-588; numbers invented, combat.config DEFEND): one exchange, the opponent's strike
+    (its attack modifiers) against the player's defence (the defence modifiers only, so a defensive stance is all gain),
+    whatever the track. By the existing bands on the player's margin: -4 or worse (the opponent's strike band) the blow
+    lands by the strike quality bands, the track reset; -3..-2 the parry holds but gives ground (-1); a tie moves the track
+    toward 0; 2-5 parries (+1); 6-9 parries with the opening (+2); 10+ (the strike band, +3) is a riposte that lands by the
+    strike quality bands, the track reset (6+ against a minion, which keeps the build-up step; against a blaster shooter
+    the bolt is sent back). When the opponent held the strike, a parried blow recovers at least the missed-strike step. The
+    defender's precognition and the passive redirect work as on any strike. Typed defend words, the intent's defend step
+    and the duel panel's Defend button run the same action. A parry short of the intent is told as the attempt and how it
+    fell short (D-584).
+  A fight never stands still (D-588): in a live fight (a spar too) every turn advances at least one exchange. A typed
+    stance or form with no fighting action, or a typed action that attempted nothing (a mind trick on a droid, an ability
+    the character does not know, a redirect with no blaster fire), spends the moment: the reason stays, then the opponent
+    attacks and the player defends (the defend action, in the stance just set). Not turns, so no exchange: the stance,
+    target and Push through settings (D-182), Narrate, and a question back when the words name no move.
   Form change (Q32, copied by D-63): changing lightsaber form is allowed at a player beat and
   costs 1 advantage step (the track moves 1 toward the opponent).
 Time: the clock advances 5-10 seconds per exchange (rolled). One clock (Jared, D-499): the same in a hold (holds.md) and between
@@ -262,3 +279,5 @@ Sparring sessions (Jared, D-168): a spar is a session of bouts up to 34 exchange
  6. Precognitive defense never applies to a surprise strike or above Force meter 1.0.
  7. The player gets a beat at every strike, at advantage +/-2, and at least every 5 exchanges.
  8. Same seed gives identical duels.
+ 9. Defend (D-588): defend words resolve one defend exchange by the bands above, never a lone stance; a typed turn in a
+    live fight or spar always adds at least one exchange (tests/m9/fixParry.test.ts).

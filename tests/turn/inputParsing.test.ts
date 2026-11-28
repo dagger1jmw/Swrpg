@@ -51,17 +51,17 @@ async function inFight(): Promise<GameState> {
 }
 
 describe('a typed ability the character does not know (D-210)', () => {
-  it('Force lightning for a Jedi: FAILED (you don\'t know Force Lightning), a quiet line, no exchange, nothing rejected', async () => {
+  it('Force lightning for a Jedi: FAILED (you don\'t know Force Lightning), nothing rejected; the moment passes (m9-fix-parry): one defend exchange', async () => {
     const s = await inFight();
     expect(selectLevelExact(s, 'forceLightning')).toBeLessThan(1);
     const before = (s.combat.active!.duel as DuelState).log.length;
     const r = resolveTurn(REGISTRY, s, null, { beat: { action: 'force', force: { kind: 'lightning' } } as CombatActionInput });
     const c = r.draft.combat!;
     expect(c.notes).toContain("step 1 Force lightning: FAILED (you don't know Force Lightning)");
-    expect(c.quiet).toBe(true);
-    expect(c.beat).toBe('noEffect');
-    expect(c.quietLine).toBe("You don't know Force Lightning.");
-    expect((r.state.combat.active!.duel as DuelState).log.length).toBe(before);
+    expect(c.beat).not.toBe('noEffect');
+    const log = (r.state.combat.active?.duel ?? (r.state.combat.last as unknown as { duel: DuelState }).duel) as DuelState;
+    expect(log.log.length).toBe(before + 1);
+    expect(log.log[log.log.length - 1]!.defend).toBeDefined();
     expect(r.draft.rejected.map((x) => x.reason).join(' ')).not.toMatch(/does not know/);
   });
   it('inside a sequence the unknown step fails with its reason and the others still resolve', async () => {

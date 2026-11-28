@@ -10,10 +10,21 @@ export interface CombatWordGroup {
   stance?: Stance;
   /** A take-position attempt (the position maneuver on the next strike exchange). */
   takePosition?: boolean;
+  /** The defend action (m9-fix-parry): one exchange, the opponent's strike against the player's defence. No stance. */
+  defend?: boolean;
 }
 
 export const COMBAT_WORD_GROUPS: readonly CombatWordGroup[] = [
-  { id: 'defend', words: ['parry', 'parries', 'parrying', 'block', 'blocks', 'blocking', 'defend', 'defends', 'defending', 'hold', 'hold my ground', 'guard', 'on guard', 'deflect', 'give ground', 'fall back', 'back away'], stance: 'defensive' },
+  // Defending is an action, not a stance (Jared, m9-fix-parry): a stance is set only when the player names one.
+  {
+    id: 'defend',
+    words: [
+      'parry', 'parries', 'parrying', 'parried', 'block', 'blocks', 'blocking', 'blocked', 'defend', 'defends', 'defending', 'hold', 'hold my ground', 'hold your ground', 'hold firm', 'hold the line', 'stand my ground', 'stand your ground', 'standing my ground', 'stand firm', 'stand ready', 'guard', 'on guard', 'keep my guard up', 'guard up', 'brace', 'bracing', 'brace myself', 'deflect', 'deflects', 'deflecting', 'give ground', 'fall back', 'back away',
+      'wait for an opening', 'waiting for an opening', 'wait for my opening', 'waiting for my opening', 'watch for an opening', 'watching for an opening', 'await an opening', 'awaiting an opening', 'wait for him', 'wait for her', 'wait for them', 'wait for his attack', 'wait for her attack', 'wait for the attack',
+      'let him come', 'let her come', 'let them come', 'let it come', 'let him attack', 'let her attack', 'let them attack', 'let him come to me', 'counter', 'counters', 'countering', 'counter him', 'counter her',
+    ],
+    defend: true,
+  },
   { id: 'attack', words: ['press', 'press the attack', 'attack', 'attacks', 'push forward', 'overwhelm', 'go on the offensive'], stance: 'aggressive' },
   { id: 'evade', words: ['dodge', 'dodges', 'evade', 'evades', 'sidestep', 'sidesteps', 'roll', 'roll away', 'duck'], stance: 'defensive', takePosition: true },
   { id: 'reposition', words: ['circle', 'circles', 'reposition', 'high ground', 'get behind', 'flank', 'outflank'], takePosition: true },

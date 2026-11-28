@@ -439,6 +439,8 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
 const REDIRECT_ATTEMPT = /\bback (?:at|toward|towards|into|on|the way)\b|\bredirect\w*|\breflect\w*|\b(?:send|sends|sending|sent|turn\w*|bat\w*|angl\w+|knock\w*|swat\w*) (?:\w+ ){0,4}?back\b|\breturn\w* (?:the |a |his |her |their |its )?(?:bolts?|shots?|fire)\b/i;
 /** A bolt told going back into someone (the redirect told as done). */
 const REDIRECT_DONE = /\b(?:bolts?|shots?|blasts?)\b[^.]{0,60}?\bback (?:into|through)\b/i;
+/** The parry attempt in prose (m9-fix-parry): the blade raised to meet, block, catch or turn the blow. */
+const DEFEND_ATTEMPT = /\b(?:parr(?:y|ies|ied|ying)|block\w*|guard\w*|defen[cds]\w*|deflect\w*|meet\w*|met|catch\w*|caught|turn\w* (?:\w+ ){0,3}?aside|brac\w+|ward\w*|stand\w* (?:your|his|her|their) ground)\b/i;
 /** Attempt words: the clause tells an attempt or a wish, not a result. */
 const ATTEMPT_WORDS = /\b(?:tries|try|trying|tried|attempt\w*|aim\w*|meant|mean|means|want\w*|hop\w*|would|could|might|nearly|almost|seek\w*|intend\w*)\b/i;
 
@@ -460,7 +462,10 @@ export function intentIssues(narrative: string, c: CombatDraft, facts: CombatFac
       if (clausesOf(s).some((cl) => REDIRECT_DONE.test(cl) && !ATTEMPT_WORDS.test(cl) && !NOT_DONE.test(cl) && !NEGATED.test(cl))) out.push({ kind: 'stepFailed', text: `no bolt went back into anyone in this passage (${redirects.map((x) => x.result).join('; ')}): tell the attempt and how it fell short, never a bolt sent home`, sentence: s });
     }
   }
-  for (const x of short.filter((y) => y.kind !== 'redirect')) {
+  // A parry short of its intent (m9-fix-parry): the parry must appear as the attempt (blade met, blocked, guarded).
+  const parries = short.filter((x) => x.kind === 'defend');
+  if (parries.length && !DEFEND_ATTEMPT.test(narrative)) out.push({ kind: 'intentDropped', text: `${pc} tried to parry (${parries.map((x) => `#${x.n}: ${x.result}`).join('; ')}): tell the parry as the player meant it, then how it fell short; the goal must not vanish`, sentence: '' });
+  for (const x of short.filter((y) => y.kind !== 'redirect' && y.kind !== 'defend')) {
     const named = FORCE_PROSE[x.kind]?.test(narrative) ?? false;
     const saber = (x.kind === 'saberThrow' || x.kind === 'recall') && /\b(?:saber|lightsaber|hilt)\b/i.test(narrative);
     if (!named && !saber && !/\bthe force\b/i.test(narrative)) out.push({ kind: 'intentDropped', text: `#${x.n} ${pc} tried to ${x.goal.replace(/^uses /, 'use ')} and ${x.result}: tell the attempt and how it failed; the goal must not vanish`, sentence: '' });

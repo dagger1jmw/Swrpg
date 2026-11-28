@@ -22,7 +22,7 @@ import { cannotDuel, cannotStandText, disengageContest, startDuel, tryShatterpoi
 import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
 import { nextFloat, nextInt, type RngState } from '../../engine/rng';
-import { runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, type SequenceStep } from '../../engine/sequence';
+import { runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
 import { isDying, isIncapacitated, type Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { ApplyCtx, FeatureModule, GameEvent } from '../../state/types';
@@ -435,6 +435,7 @@ function toStep(x: z.infer<typeof stepSchema>): SequenceStep | null {
   if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}) };
   if (x.kind === 'strike') return x.aim ? { kind: 'strike', aim: x.aim } : { kind: 'strike' };
   if (x.kind === 'redirect') return { kind: 'redirect' };
+  if (x.kind === 'defend') return { kind: 'defend' };
   return null;
 }
 
@@ -585,6 +586,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession']),
         /** posture: a take-position attempt (D-179). */
         position: z.boolean().optional(),
+        /** posture: defend wording ("parry", "stand my ground"): the defend action (m9-fix-parry). */
+        defend: z.boolean().optional(),
         /** aim: the body part the next strike goes for (D-171). */
         part: z.enum(BODY_PARTS).optional(),
         stance: z.enum(STANCES).optional(),
@@ -649,7 +652,17 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           }
           if (e['stance']) duel = { ...duel, a: { ...duel.a, stance: e['stance'] as Fighter['stance'] } };
           if (e['position']) duel = { ...duel, a: { ...duel.a, pendingManeuver: 'position' } };
-          notes.push(`posture: ${[e['stance'] ? `${String(e['stance'])} stance` : null, e['position'] ? 'taking position' : null, form ? `in ${form}` : null].filter(Boolean).join(', ') || 'as before'}`);
+          const set = [e['stance'] ? `${String(e['stance'])} stance` : null, e['position'] ? 'taking position' : null, form ? `in ${form}` : null].filter(Boolean).join(', ');
+          if (set || !e['defend']) notes.push(`posture: ${set || 'as before'}`);
+          // Defend wording, or a stance or form with no fighting action (m9-fix-parry): the fight never stands still. The
+          // moment is the defend action: the opponent attacks and the player defends (in the new stance). A take-position
+          // attempt with no defend wording still fights on to the next beat (D-179).
+          if (e['defend'] || !e['position']) {
+            const r = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'defend' }], 1, active.objectSizes, forceProfile(s));
+            const nextActive = { ...active, patternUses: r.state.patternUses, objects: r.state.objects };
+            const settled = settle({ ...slice, active: nextActive }, s, nextActive, before, r.state.duel, 'sequence', true, [...notes, ...r.lines]);
+            return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
+          }
         } else if (action === 'clarify') {
           // No move the game could read (D-179): no exchange; the beat buttons ask.
           mode = null;
@@ -695,7 +708,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           const f = e['force'] as { kind: ForceActionKind; effort?: 'light' | 'standard' | 'heavy' | 'allOut'; objectTag?: string };
           // An ability the character does not know: the step line "FAILED (you don't know X)", a quiet no-effect beat with
           // no exchange and no AI call (D-210), never a rejected event that leaves the narrator nothing to tell.
-          const r = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'forceAction', action: f.kind, ...(f.effort ? { effort: f.effort } : {}), ...(f.objectTag ? { objectTag: f.objectTag } : {}) }], 1, active.objectSizes, forceProfile(s));
+          const r0 = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'forceAction', action: f.kind, ...(f.effort ? { effort: f.effort } : {}), ...(f.objectTag ? { objectTag: f.objectTag } : {}) }], 1, active.objectSizes, forceProfile(s));
+          const r = spendTheMoment(r0, duel, ctxD, day, active.objectSizes, forceProfile(s));
           const settled = settle({ ...slice, active: { ...active, patternUses: r.state.patternUses, objects: r.state.objects } }, s, { ...active, patternUses: r.state.patternUses, objects: r.state.objects }, before, r.state.duel, ...beatFor(duel, r.state.duel, 'forceAction', r.lines), r.lines);
           return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
         } else if (action === 'shatterpoint') {
@@ -719,7 +733,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             mentalFraction: fat.m,
             exhausted: duel.a.vitality <= 0 || fat.p > 1 || fat.f > 1,
           });
-          const r = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, steps, cap, active.objectSizes, forceProfile(s));
+          const r = spendTheMoment(runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, steps, cap, active.objectSizes, forceProfile(s)), duel, ctxD, day, active.objectSizes, forceProfile(s));
           // Every step the intent returned gets a line: resolved, failed, or dropped with the reason (D-191).
           const seqNotes = [...incomplete, ...r.lines];
           const nextActive = { ...active, patternUses: r.state.patternUses, objects: r.state.objects };
@@ -1135,10 +1149,26 @@ function pursuitsAfter(slice: CombatSlice, step: { toAbs: number; endsDay: boole
   return { slice: { ...slice, pursuits: next }, emit, notices };
 }
 
+/**
+ * A fight never stands still (Jared, m9-fix-parry): a typed action that attempted nothing (a stance only, a mind trick on a
+ * droid, an ability the character does not know, a redirect with no blaster fire) still spends the moment: the opponent
+ * attacks and the player defends (the defend step, in the stance just set). The reason lines stay; the defend's line follows.
+ */
+function spendTheMoment(r: SequenceResult, before: DuelState, ctx: Parameters<typeof runSequence>[1], day: number, sizes: Parameters<typeof runSequence>[5], force: ForceProfile): SequenceResult {
+  if (r.state.duel.end || attemptedAnything(before, r.state.duel, r.lines)) return r;
+  const d = runSequence(r.state, ctx, day, [{ kind: 'defend' }], 1, sizes, force);
+  return { ...d, results: [...r.results, ...d.results], lines: [...r.lines, ...d.lines.map((l) => `the moment passes: ${l}`)] };
+}
+
+/** Whether a Force action or a sequence attempted anything (an exchange, or a rolled step: D-194, D-199). */
+function attemptedAnything(before: DuelState, after: DuelState, lines: readonly string[]): boolean {
+  return after.log.length !== before.log.length || lines.some((l) => /: (DONE|FAILED) \(/.test(l) && !/^step \d+ stance /.test(l) && !l.includes(`FAILED (${UNKNOWN_PREFIX}`));
+}
+
 /** The beat after a Force action or a sequence: noEffect (quiet, no exchange) when nothing was attempted (D-194). */
 function beatFor(before: DuelState, after: DuelState, beat: 'forceAction' | 'sequence', lines: readonly string[]): [string, boolean] {
   // A feint or taunt rolls dice without an exchange record: it was attempted (D-199).
-  const attempted = after.log.length !== before.log.length || lines.some((l) => /: (DONE|FAILED) \(/.test(l) && !/^step \d+ stance /.test(l) && !l.includes(`FAILED (${UNKNOWN_PREFIX}`));
+  const attempted = attemptedAnything(before, after, lines);
   return attempted ? [beat, true] : ['noEffect', false];
 }
 

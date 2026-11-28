@@ -16,8 +16,9 @@ import { COMBAT_WORD_GROUPS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, OBJE
 
 /**
  * Natural combat words (D-179): the typed text (or a choice's label) read against the configured word groups and form
- * names. Returns a posture action (stance, a take-position attempt, the form named: the handler switches or stays) or null when
- * nothing matches. Whole words and phrases; the earliest stance word wins.
+ * names. Returns a posture action (stance, a take-position attempt, the form named: the handler switches or stays; defend
+ * wording: the defend action, m9-fix-parry) or null when nothing matches. Whole words and phrases; the earliest stance word
+ * wins. Defend words never set a stance: a stance comes only from a stance the player names or the attack and evade groups.
  */
 export function combatWordsAction(text: string): Record<string, unknown> | null {
   // A redirect clause ("deflect the bolts back at the thugs") is the redirect action, not a defend word (m9-fix-deflect).
@@ -30,21 +31,50 @@ export function combatWordsAction(text: string): Record<string, unknown> | null 
   };
   let stance: { value: string; at: number } | null = null;
   let takePosition = false;
+  let defend = false;
   let matched = false;
   for (const g of COMBAT_WORD_GROUPS) {
     const first = Math.min(...g.words.map(at));
     if (first === Infinity) continue;
     matched = true;
     if (g.takePosition) takePosition = true;
+    if (g.defend) defend = true;
     if (g.stance && (!stance || first < stance.at)) stance = { value: g.stance, at: first };
   }
+  // A stance the player names outright ("defensively", "on the offensive").
+  for (const [phrase, value] of Object.entries(NAMED_STANCES)) {
+    const i = at(phrase);
+    if (i !== Infinity && (!stance || i < stance.at)) stance = { value, at: i };
+  }
+  if (defend) return { action: 'posture', defend: true, ...(stance ? { stance: stance.value } : {}), ...(takePosition ? { position: true } : {}), ...(formIn(at) ? { form: formIn(at) } : {}) };
+  const form = formIn(at);
+  if (!matched && !form && !stance) return null;
+  return { action: 'posture', ...(stance ? { stance: stance.value } : {}), ...(takePosition ? { position: true } : {}), ...(form ? { form } : {}) };
+}
+
+/** Stances named outright (m9-fix-parry): the words, not the defend group, set the stance. */
+const NAMED_STANCES: Readonly<Record<string, string>> = {
+  aggressive: 'aggressive', aggressively: 'aggressive', 'on the offensive': 'aggressive',
+  defensive: 'defensive', defensively: 'defensive', 'on the defensive': 'defensive',
+  balanced: 'balanced', 'balanced stance': 'balanced',
+};
+
+/** The earliest form the text names (FORM_WORDS), or null. */
+function formIn(at: (phrase: string) => number): string | null {
   let form: { id: string; at: number } | null = null;
   for (const [phrase, id] of Object.entries(FORM_WORDS)) {
     const i = at(phrase);
     if (i !== Infinity && (!form || i < form.at)) form = { id, at: i };
   }
-  if (!matched && !form) return null;
-  return { action: 'posture', ...(stance ? { stance: stance.value } : {}), ...(takePosition ? { position: true } : {}), ...(form ? { form: form.id } : {}) };
+  return form?.id ?? null;
+}
+
+/** Defend words (m9-fix-parry): a clause with one, and no attack, Force action or redirect, is a defend step. */
+const DEFEND_WORDS = COMBAT_WORD_GROUPS.filter((g) => g.defend).flatMap((g) => g.words);
+export function isDefendClause(clause: string): boolean {
+  // A Force gesture ("hold out my hand") is never a defend word (D-210).
+  const c = withoutGestures(clause);
+  return !isRedirectClause(clause) && DEFEND_WORDS.some((w) => has(c, w));
 }
 
 type StepLike = { kind: string; action?: string } & Record<string, unknown>;
@@ -122,10 +152,20 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
   const steps = askedStance ? steps0 : steps0.filter((x) => x.kind !== 'stance');
   const raw = clausesOf(text).map((c) => {
     const redirect = isRedirectClause(c);
-    return { force: redirect ? null : forceActionIn(c), strike: !redirect && isStrikeClause(c), redirect, object: objectIn(c) };
+    const force = redirect ? null : forceActionIn(c);
+    const strike = !redirect && isStrikeClause(c);
+    // Defending is an action (m9-fix-parry): "parry his strike", "stand my ground", "wait for an opening".
+    const defend = !redirect && !force && !strike && isDefendClause(c);
+    return { force, strike, redirect, defend, object: objectIn(c) };
   });
-  // "lift a heavy rock with the Force and hurl it": the object is named in the clause before the throw (D-216).
-  const clauses = raw.map((c, k) => (c.force === 'throw' && !c.object && k > 0 && !raw[k - 1]!.force ? { ...c, object: raw[k - 1]!.object } : c));
+  // "lift a heavy rock with the Force and hurl it": the object is named in the clause before the throw (D-216). Defend
+  // clauses in a row are one defend ("I stand my ground, waiting for an opening to parry his strike").
+  const clauses = raw.map((c, k) => {
+    const x = c.force === 'throw' && !c.object && k > 0 && !raw[k - 1]!.force ? { ...c, object: raw[k - 1]!.object } : c;
+    return x.defend && k > 0 && raw[k - 1]!.defend ? { ...x, defend: false } : x;
+  });
+  const wantDefend = clauses.filter((c) => c.defend).length;
+  const haveDefend = steps.filter((x) => x.kind === 'defend').length;
   const wantStrikes = clauses.filter((c) => c.strike && !c.force).length;
   const haveStrikes = steps.filter((x) => x.kind === 'strike').length;
   const wantForce = clauses.filter((c) => c.force).length;
@@ -134,7 +174,7 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
   const wantRedirect = clauses.filter((c) => c.redirect).length;
   // The objects named for throws reach steps the intent made without one (D-216).
   const objects = clauses.filter((c) => c.force === 'throw' && c.object).map((c) => c.object!);
-  if (wantStrikes <= haveStrikes && wantForce <= haveForce && wantRedirect === 0) {
+  if (wantStrikes <= haveStrikes && wantForce <= haveForce && wantRedirect === 0 && wantDefend <= haveDefend) {
     let k = 0;
     return steps.map((x) => (x.kind === 'forceAction' && x.action === 'throw' && !x['objectTag'] && objects[k] ? { ...x, objectTag: objects[k++] } : x));
   }
@@ -144,7 +184,7 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
     const i = queue.findIndex(pred);
     if (i < 0) {
       // Nothing to match: the intent's leading stances, tactics and maneuvers keep their place before the inserted step.
-      while (queue[0] && queue[0].kind !== 'forceAction' && queue[0].kind !== 'strike' && queue[0].kind !== 'redirect') out.push(queue.shift()!);
+      while (queue[0] && queue[0].kind !== 'forceAction' && queue[0].kind !== 'strike' && queue[0].kind !== 'redirect' && queue[0].kind !== 'defend') out.push(queue.shift()!);
       return null;
     }
     out.push(...queue.splice(0, i)); // steps the intent put before it (stances, maneuvers) keep their place
@@ -164,10 +204,14 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
     } else if (c.strike) {
       const st = takeUntil((x) => x.kind === 'strike');
       out.push(st ?? { kind: 'strike' });
+    } else if (c.defend) {
+      const d = takeUntil((x) => x.kind === 'defend');
+      out.push(d ?? { kind: 'defend' });
     }
   }
-  // With redirect clauses the text is the authority: no extra redirect, and no strike the words never asked for.
-  out.push(...queue.filter((x) => !(wantRedirect > 0 && (x.kind === 'redirect' || (x.kind === 'strike' && wantStrikes === 0)))));
+  // With redirect or defend clauses the text is the authority: no extra redirect or defend, and no strike the words never
+  // asked for (m9-fix-deflect, m9-fix-parry).
+  out.push(...queue.filter((x) => !((wantRedirect > 0 && x.kind === 'redirect') || (wantDefend > 0 && x.kind === 'defend') || ((wantRedirect > 0 || wantDefend > 0) && x.kind === 'strike' && wantStrikes === 0))));
   return out.slice(0, max);
 }
 
@@ -223,7 +267,10 @@ export function reconcileCombatPayload(text: string | undefined, payload: Record
   const next = reconcileSteps(text, steps, max);
   // Same steps (not only the same count: a misread strike turned into a redirect keeps the length, m9-fix-deflect).
   if (JSON.stringify(next) === JSON.stringify(steps) && a !== 'posture' && a !== 'clarify' && a !== 'continue' && a !== 'aim') return payload;
-  if (!next.some((x) => x.kind === 'strike' || x.kind === 'forceAction' || x.kind === 'redirect')) return payload;
+  const acts = next.some((x) => x.kind === 'strike' || x.kind === 'forceAction' || x.kind === 'redirect');
+  // Defend only (m9-fix-parry): a posture keeps its form and position and defends itself (its defend flag); anything else
+  // becomes the defend sequence ("Parry" read by the intent as a lone defensive stance).
+  if (!acts && !(next.some((x) => x.kind === 'defend') && a !== 'posture')) return payload;
   // A posture's stance goes first; an aim goes on the first strike.
   const pre: StepLike[] = a === 'posture' && payload['stance'] ? [{ kind: 'stance', stance: payload['stance'] }] : [];
   const aim = a === 'aim' ? payload['part'] : undefined;

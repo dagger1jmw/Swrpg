@@ -1,7 +1,7 @@
 // The explicit outcome list for a combat narration (D-197): what the narrator's block states and what the
 // post-narration check reads. Per exchange: HIT (target, location, severity) or NO HIT. Per step: DONE, FAILED or NOT
 // REACHED. Built only from the engine's records; pure.
-import { CARD_ONLY_NOTE, partText, redirectNote } from '../engine/duel';
+import { CARD_ONLY_NOTE, defendNote, partText, redirectNote } from '../engine/duel';
 import { forceReason } from '../engine/combatForce';
 import { BUILD_UP, NARRATION_LENGTH, SUBDUE_TEXT } from '../data/combat.config';
 import { RANGED_WEAPONS } from '../data/weapons';
@@ -67,7 +67,7 @@ export interface CombatFacts {
 
 export interface ShortOfIntent {
   n: number;
-  /** redirect, or the Force action (push, choke, lightning, throw, mindTrick, saberThrow, recall). */
+  /** redirect, defend (m9-fix-parry), or the Force action (push, choke, lightning, throw, mindTrick, saberThrow, recall). */
   kind: string;
   /** What the player asked for, in plain words ("send Thug 1's bolts back"). */
   goal: string;
@@ -191,6 +191,23 @@ export function combatFacts(c: CombatDraft): CombatFacts {
         if (f.side === 'A') shortOfIntent.push({ n: r.n, kind: f.kind, goal: what, result: `it failed (${reason})` });
       }
       continue;
+    }
+    // The defend action (m9-fix-parry): the parry as the player meant it; short of the intent, the attempt and how it fell
+    // short (D-584). A landed blow or a riposte is then the hit line below; a parried blow is NO HIT here.
+    if (r.defend) {
+      const short = r.defend === 'blowLanded' || r.defend === 'pressedBack';
+      const said = defendNote(r.defend, pc, t);
+      if (short) {
+        const result = said.replace(/^.*?: short of the intent, /, '');
+        lines.push(`${head} ${pc} tries to parry ${t}'s attack: SHORT OF THE INTENT (${result}). Tell the attempt, then how it fell short.`);
+        shortOfIntent.push({ n: r.n, kind: 'defend', goal: `parry ${t}'s attack`, result });
+      } else lines.push(`${head} ${said}.`);
+      if (r.defend !== 'blowLanded' && r.defend !== 'riposte') {
+        const ground = r.advAfter > r.advBefore ? `${pc} gains ground` : r.advAfter < r.advBefore ? `${t} gains ground` : 'neither gains ground';
+        lines.push(`${head} NO HIT: ${t}'s blow is parried${r.hit?.by === 'B' && r.hit.avoided ? ' (precognition)' : ''}${r.hit?.by === 'A' && r.hit.avoided ? `; ${pc}'s riposte is avoided` : ''}; ${ground} (margin ${fmt(Math.abs(r.margin))}).${toldNotes(r)}`);
+        if (short) didNotHappen.push(`${pc}'s parry gave ground to ${t} (#${r.n})`);
+        continue;
+      }
     }
     const hit = r.hit && !r.hit.avoided && !r.hit.point ? r.hit : null;
     if (hit) {

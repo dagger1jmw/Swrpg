@@ -172,6 +172,22 @@ export const REDIRECT = {
   formMod: { shien: 1, soresu: -1 } as Readonly<Record<string, number>>,
 } as const;
 
+/**
+ * The defend action (Jared, m9-fix-parry; numbers invented): "parry", "block", "stand my ground", "wait for an opening".
+ * One exchange: the opponent's strike (its attack modifiers) against the player's defence (the defence modifiers only, so a
+ * defensive stance is all gain). By the existing bands on the player's margin: the opponent's strike band (4+ against the
+ * player) lands the blow; inside it the blow is parried and the build-up bands move the track (2-3 lost: pressed back 1;
+ * a tie: toward 0; 2-5: +1; 6-9: the opening, +2); the strike band (10+, the +3 step) is a riposte that lands by the strike
+ * quality bands. Against a minion the cut-down margin (6) is enough (D-158). When the opponent held the strike, a parried
+ * blow recovers at least the missed-strike step.
+ */
+export const DEFEND = {
+  /** The player's margin that ripostes into a duelist (the strike band of the build-up). */
+  riposteMargin: 10,
+  /** The player's margin that ripostes into a minion (CUT_DOWN_MARGIN). */
+  riposteMinionMargin: 6,
+} as const;
+
 // ---- Sparring modes (Jared, D-143; D-144; D-172) ----
 // Routine sparring uses the rank default below (Sith master and apprentice: controlled live blades). Sith-academy stakes
 // (live blades, real wounds) apply to spars at an academy (SITH_ACADEMIES) and to trials; a master can call them for

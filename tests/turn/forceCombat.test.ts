@@ -97,7 +97,7 @@ describe('no silent step drops (D-191)', () => {
   it('the reconciler: attack verbs are strike steps in the text order, nouns and parries are not', () => {
     expect(reconcileSteps(EXACT, [{ kind: 'stance', stance: 'aggressive' }, { kind: 'forceAction', action: 'push' }], 5).map((x) => x.kind)).toEqual(['stance', 'strike', 'forceAction']);
     expect(reconcileSteps('I carve through the droids, then cut down the next one', [], 5).map((x) => x.kind)).toEqual(['strike', 'strike']);
-    expect(reconcileSteps('I parry his strike', [], 5)).toEqual([]);
+    expect(reconcileSteps('I parry his strike', [], 5)).toEqual([{ kind: 'defend' }]);
     expect(reconcileSteps('I push them back', [], 5)).toEqual([]);
     expect(reconcileSteps('I throw my saber at the droids', [], 5)).toEqual([{ kind: 'forceAction', action: 'saberThrow' }]);
   });
@@ -149,20 +149,19 @@ describe('mind trick out of a fight (D-192)', () => {
   });
 });
 
-describe('a typed mind trick on a droid (D-194)', () => {
-  it('a quiet line, no exchange, no narration call', async () => {
+describe('a typed mind trick on a droid (D-194, amended by m9-fix-parry)', () => {
+  it('nothing is attempted and no Force is spent, the reason kept; the moment passes: the droid attacks and the player defends', async () => {
     const intent: FixtureStep = { callType: 'intent', data: { actionType: 'fight', targets: [], references: [], unknownNames: [], forceAbility: 'mindTrick' } };
-    const { deps, provider } = setup([...many(1), intent, ...many(2)]);
+    const { deps } = setup([...many(1), intent, ...many(2)]);
     const s = await knightVsB1(deps, 'mt1');
-    const before = provider.calls.length;
     const t = await playTurn(deps, s, { kind: 'typed', text: 'I wave my hand: you will lower your blasters.' });
     const c = t.record.draft.combat!;
-    expect(c.records).toHaveLength(0);
-    expect(c.quiet).toBe(true);
-    expect(c.beat).toBe('noEffect');
-    expect(c.quietLine).toBe("Droids can't be mind-tricked.");
-    expect(provider.calls.slice(before).map((x) => x.opts.callType)).toEqual(['intent']);
-    expect(t.session.state.health.meters.f).toBe(s.state.health.meters.f);
+    expect(c.notes).toContain("step 1 mind trick: NOT REACHED (droids can't be mind-tricked)");
+    expect(c.records).toHaveLength(1);
+    expect(c.records[0]!.defend).toBeDefined();
+    expect(c.records.some((r) => r.kind === 'force')).toBe(false);
+    expect(c.beat).not.toBe('noEffect');
+    expect(c.notes.some((n) => n.startsWith('the moment passes: step 1 defend (parry): '))).toBe(true);
   });
 });
 

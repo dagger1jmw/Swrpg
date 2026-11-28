@@ -63,9 +63,9 @@ describe('the parser: sending the bolts back is the redirect action (m9-fix-defl
     expect(reconcileCombatPayload(text, { action: 'sequence', steps: [{ kind: 'strike', aim: 'torso' }, { kind: 'strike' }] }, 5)).toEqual({ action: 'sequence', steps: [{ kind: 'redirect' }, { kind: 'strike' }] });
     expect(reconcileCombatPayload(text, { action: 'sequence', steps: [{ kind: 'strike' }] }, 5)).toEqual({ action: 'sequence', steps: [{ kind: 'redirect' }, { kind: 'strike' }] });
   });
-  it('a stance the player names stays; plain deflecting is still the defensive stance (D-179)', () => {
+  it('a stance the player names stays; plain deflecting is the defend action (D-179 as amended by m9-fix-parry)', () => {
     expect(reconcileCombatPayload('Go defensive and deflect the bolts back at the thugs', { action: 'sequence', steps: [{ kind: 'stance', stance: 'defensive' }, { kind: 'strike' }] }, 5)).toEqual({ action: 'sequence', steps: [{ kind: 'stance', stance: 'defensive' }, { kind: 'redirect' }] });
-    expect(combatWordsAction('deflect the bolts')).toEqual({ action: 'posture', stance: 'defensive' });
+    expect(combatWordsAction('deflect the bolts')).toEqual({ action: 'posture', defend: true });
   });
   it('the shooter named is the target (D-212 reads the redirect clause like an attack clause)', () => {
     const ops = [

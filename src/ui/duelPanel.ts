@@ -254,7 +254,10 @@ export interface DuelPanelProps {
 }
 
 /** The warning shown while the opponent holds the strike (advantage -3 or lower; D-199), or null. */
-export const initiativeWarning = (advantage: number): string | null => (advantage <= -STRIKE_AT ? 'Opponent has the initiative: a sequence may be cut short' : null);
+/** The Defend button's action (m9-fix-parry): the combat action typed "parry" resolves to, a sequence of one defend step. */
+export const DEFEND_ACTION: Record<string, unknown> = { action: 'sequence', steps: [{ kind: 'defend' }] };
+
+export const initiativeWarning =(advantage: number): string | null => (advantage <= -STRIKE_AT ? 'Opponent has the initiative: a sequence may be cut short' : null);
 
 /** Mind abilities cannot touch this fighter (D-192): a droid, a lore-immune species, or someone outside the Force. */
 export const mindImmune = (f: { forceTraits?: readonly string[] }): boolean => (f.forceTraits ?? []).some((t) => t === 'droid' || t === 'mindImmune' || t === 'forceInvisible');
@@ -391,6 +394,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         // beats to the next narrated one (a wounding hit, a landed maneuver, someone spent or down).
         act('Next beat', { action: 'continue' }, 'small act', 'Fight to the next beat: usually a quiet one, no AI call'),
         act('To key moment', { action: 'fightOn' }, 'small act', 'Fight on through quiet beats to the next narrated moment (an AI call)'),
+        // Defend (m9-fix-parry): the same action as typed "parry": one exchange, the opponent's strike against your defence.
+        act('Defend', DEFEND_ACTION, 'small act', 'Parry: meet the opponent\'s attack (one exchange; a good parry opens them up, a great one ripostes)'),
         act('Narrate', { action: 'narrate' }, 'small act secondary', 'Narrate the exchanges so far (an AI call), no new exchange'),
         act('Resolve to end', { action: 'resolve' }, 'small act secondary', 'Fight it out to the end now'),
       ];
