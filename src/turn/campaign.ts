@@ -3,6 +3,7 @@
 import { absDayFromDate, DAYS_PER_YEAR, isValidDate, type CalendarDate } from '../engine/calendar';
 import { traitCreationEvents } from '../features/traits';
 import { isYounglingStart, onCoruscant3653, quizAnswerErrors, quizImplies, quizPlan, quizTrack, traitChoiceErrors, type QuizAnswer, type QuizInput, type TraitChoice, type TraitContext } from '../features/traits/selectors';
+import { BACKSTORY_MAX } from '../data/traits';
 import { computeCreation, type CreationInput, type CreationResult } from '../features/character/selectors';
 import { loadEnvelope, makeEnvelope } from '../persist/envelope';
 import { AUTOSAVE_SLOT, type CampaignRecord, type Storage } from '../persist/storage';
@@ -22,6 +23,8 @@ export interface NewCampaignInput {
   startSecond: number;
   /** Optional opening premise (stored on the campaign record). */
   premise?: string;
+  /** The character's past as the player wrote it (D-586): saved on the character, sent to the narrator as its history. */
+  backstory?: string;
   /** Computed creation choices (M3). Absent = an untrained Human outsider (natural baselines only). */
   creation?: Omit<CreationInput, 'name' | 'birthDay' | 'startDay'>;
   /** A start option (D-401 [2]): its id, and whether the character is Imperial-born (D-401 [10]). Absent = a free start. */
@@ -66,6 +69,7 @@ export function validateNewCampaign(input: NewCampaignInput): string[] {
   const name = input.name.trim();
   if (!name) errors.push('Enter a name.');
   if (name.length > 60) errors.push('The name must be at most 60 characters.');
+  if ((input.backstory?.trim().length ?? 0) > BACKSTORY_MAX) errors.push(`The backstory must be at most ${BACKSTORY_MAX} characters.`);
   if (!isValidDate(input.birthDate)) errors.push('The birth date is not a valid date.');
   if (!isValidDate(input.startDate)) errors.push('The start date is not a valid date.');
   if (!Number.isInteger(input.startSecond) || input.startSecond < 0 || input.startSecond > 86_399) errors.push('The start time is not valid.');
@@ -245,6 +249,7 @@ export async function createCampaign(
           }
         : {}),
       ...(input.test ? { testCharacter: true } : {}),
+      ...(input.backstory?.trim() ? { backstory: input.backstory.trim() } : {}),
       ...(startOption ? { start: { optionId: startOption.id, faction: startOption.faction, imperialBorn: input.start?.imperialBorn === true } } : {}),
     },
     ...(c ? { startingXp: xp, startingE: c.startingE, startingCI: input.test ? testCI(c.startingCI, xp, input.test) : c.startingCI, rank: cr!.rank, backstoryFacts: c.facts } : {}),

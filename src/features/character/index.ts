@@ -27,6 +27,7 @@ export const characterFeature: FeatureModule<CharacterSlice, GameState> = {
       testCharacter: c.testCharacter === true,
       ...(c.start !== undefined ? { start: { ...c.start } } : {}),
       ...(c.trainingPath !== undefined ? { trainingPath: c.trainingPath } : {}),
+      ...(c.backstory ? { backstory: c.backstory } : {}),
       ...(c.formPlan !== undefined ? { formPlan: c.formPlan === null ? null : { padawan: { ...c.formPlan.padawan }, knight: { ...c.formPlan.knight } } } : {}),
     };
   },

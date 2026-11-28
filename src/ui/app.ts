@@ -42,6 +42,7 @@ import type { Storage } from '../persist/storage';
 import { applyEvents } from '../state/applyEvents';
 import type { GameState } from '../state/gameState';
 import type { GameEvent, Registry } from '../state/types';
+import { suggestTraitsFromBackstory } from '../turn/backstorySuggest';
 import { START_OPTION_BY_ID, startOptionsFor, startPremiseAt, startThreadsAt } from '../data/startOptions';
 import { createCampaign, creationQuizInput, creationTraitContext, DEFAULT_START_AGE, DEFAULT_START_DATE, DEFAULT_START_SECOND, loadEarlierSave, openingPending, resumeCampaign, validateNewCampaign, type NewCampaignInput } from '../turn/campaign';
 import type { SaveMeta } from '../persist/saveHistory';
@@ -1193,13 +1194,16 @@ export class App {
       updateAge();
     });
     const time = input({ type: 'time', value: formatClock(DEFAULT_START_SECOND) });
-    const premise = el('textarea', { attrs: { placeholder: 'Optional: who you are or how the story should begin (e.g. a Padawan at the Coruscant Temple).' } });
+    const premise = el('textarea', { attrs: { placeholder: "Optional: the situation the story opens in (e.g. a Padawan at the Coruscant Temple, the morning the blockade news arrives). The character's past goes in Backstory, above the traits." } });
     const ageLine = el('p', { class: 'hint' });
     const err = el('div', { class: 'error' });
     const cf = creationForm();
     // Starting traits and the formative quiz (M8 item 16).
     const traitCtx = (): TraitContext | null => creationTraitContext({ name: name.value, birthDate: birth.read(), startDate: startD.read(), startSecond: 0, creation: cf.read(), ...(startPick.value ? { start: { optionId: startPick.value, imperialBorn: imperialBorn.checked } } : {}) });
-    const ts = traitsStep(traitCtx);
+    // "Suggest from my backstory" (D-586): one out-of-character call, counted on the usage meter like any other.
+    const ts = traitsStep(traitCtx, (text, ctx) =>
+      suggestTraitsFromBackstory({ provider: this.provider, router: this.router, recordCall: (model, usage) => this.turnDeps().recordCall?.(model, usage) }, text, ctx),
+    );
     const quizBox = el('div');
     let formative: NewCampaignInput['formative'] | undefined;
     // The quiz's accepted suggestions (m8-fixes G2): shown in the trait dropdowns; at Begin, a slot still holding the suggestion is
@@ -1268,7 +1272,7 @@ export class App {
         quizTraits = Object.keys(sw).length ? sw : undefined;
       }
       const form = formative && formative !== 'declined' ? { answers: formative.answers, ...(quizTraits ? { traits: quizTraits } : {}) } : formative;
-      const req: NewCampaignInput = { name: name.value, birthDate: birth.read(), startDate: startD.read(), startSecond: readTime(), premise: premise.value, creation: cf.read(), ...(startPick.value ? { start: { optionId: startPick.value, imperialBorn: imperialBorn.checked } } : {}), ...(traits ? { traits } : {}), ...(form ? { formative: form } : {}) };
+      const req: NewCampaignInput = { name: name.value, birthDate: birth.read(), startDate: startD.read(), startSecond: readTime(), premise: premise.value, ...(ts.backstory() ? { backstory: ts.backstory() } : {}), creation: cf.read(), ...(startPick.value ? { start: { optionId: startPick.value, imperialBorn: imperialBorn.checked } } : {}), ...(traits ? { traits } : {}), ...(form ? { formative: form } : {}) };
       if (!traits) {
         err.textContent = 'Choose the traits: one origin, one temperament, one scar or tie.';
         return;

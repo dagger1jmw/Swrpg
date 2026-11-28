@@ -3,9 +3,10 @@
 // every effect when the campaign is created or the quiz event is applied.
 import { FORMATIVE_EVENT_BY_ID } from '../data/formativeEvents';
 import { TRAIT_BY_ID, type TraitDef, type TraitKind } from '../data/traits';
-import { backstoryLeans, CONFLICTS, eligibleTraits, scoreQuiz, suggestTraits, traitGreyReason, type QuizAnswer, type QuizPlan, type TraitChoice, type TraitContext } from '../features/traits/selectors';
-import { TRAITS } from '../data/traits';
+import { CONFLICTS, eligibleTraits, scoreQuiz, suggestTraits, traitGreyReason, type QuizAnswer, type QuizPlan, type TraitChoice, type TraitContext } from '../features/traits/selectors';
+import { BACKSTORY_MAX, MENTOR_FIELDS, TRAITS } from '../data/traits';
 import { SKILL_BY_ID } from '../data/skills';
+import type { BackstorySuggestResult } from '../turn/backstorySuggest';
 import { el, input } from './dom';
 
 const option = (value: string, text: string): HTMLOptionElement => el('option', { text, attrs: { value } });
@@ -19,16 +20,25 @@ export interface TraitsStep {
   refresh(): void;
   /** Put the quiz's suggestions in the temperament and scar-or-tie slots. */
   apply(s: { temperament?: string | null; scarOrTie?: string | null }): void;
+  /** The Backstory as written (trimmed; '' when blank). */
+  backstory(): string;
 }
 
-/** The creation step: an origin, a temperament, a scar or tie and an optional flaw-heavy fourth, filtered by the gates. */
-export function traitsStep(ctxOf: () => TraitContext | null): TraitsStep {
+/** Reads the Backstory into trait suggestions (D-586): the model call, wired by the app. */
+export type SuggestFromBackstory = (backstory: string, ctx: TraitContext | null) => Promise<BackstorySuggestResult>;
+
+/**
+ * The creation step: the Backstory (D-586), then an origin, a temperament, a scar or tie and an optional flaw-heavy fourth,
+ * filtered by the gates.
+ */
+export function traitsStep(ctxOf: () => TraitContext | null, suggestFn: SuggestFromBackstory): TraitsStep {
+  const backstory = el('textarea', { attrs: { rows: '5', maxlength: String(BACKSTORY_MAX), placeholder: "Optional: the character's past (family, where they grew up, who trained them, what marked them). The narrator treats it as true; \"Suggest from my backstory\" reads it.", 'aria-label': 'Backstory' } });
   const origin = el('select', { attrs: { 'aria-label': 'Origin' } });
   const temperament = el('select', { attrs: { 'aria-label': 'Temperament' } });
   const scarOrTie = el('select', { attrs: { 'aria-label': 'Scar or tie' } });
   const fourth = el('select', { attrs: { 'aria-label': 'Optional fourth trait (flaw-heavy)' } });
   const homeworld = input({ type: 'text', maxlength: '60', placeholder: 'Optional (e.g. Coruscant)', 'aria-label': 'Homeworld' });
-  const mentorField = el('select', { attrs: { 'aria-label': "Mentor's field" } }, ['tactics', 'piloting', 'repair', 'medicine', 'melee', 'blaster', 'stealth', 'investigation', 'intelligence', 'charisma', 'forceKnowledge', 'meditation'].map((k) => option(k, SKILL_BY_ID.get(k)?.name ?? k)));
+  const mentorField = el('select', { attrs: { 'aria-label': "Mentor's field" } }, MENTOR_FIELDS.map((k) => option(k, SKILL_BY_ID.get(k)?.name ?? k)));
   const mentorBox = el('div', { class: 'field' }, [el('label', { text: "Mentor's field" }), mentorField]);
   const notes = el('p', { class: 'hint' });
   const ctxNow = (): TraitContext | null => {
@@ -72,18 +82,60 @@ export function traitsStep(ctxOf: () => TraitContext | null): TraitsStep {
     if (s.scarOrTie && [...scarOrTie.options].some((o) => o.value === s.scarOrTie && !o.disabled)) scarOrTie.value = s.scarOrTie;
     describeAll();
   };
-  const suggest = el('button', {
+  // "Suggest from my backstory" (D-586): reads the Backstory with one model call and always answers: "Suggesting..." while it
+  // works, then the reason it could not, or the picks (trait slots only; the player can still change them) with a line on each.
+  const suggestNote = el('div', { class: 'hint', attrs: { role: 'status', 'aria-live': 'polite' } });
+  const setOption = (sel: HTMLSelectElement, id: string | undefined): boolean => {
+    if (id === undefined) return false;
+    if (![...sel.options].some((o) => o.value === id && !o.disabled)) return false;
+    sel.value = id;
+    return true;
+  };
+  const suggest: HTMLButtonElement = el('button', {
     class: 'secondary',
     text: 'Suggest from my backstory',
+    attrs: { type: 'button' },
     on: {
       click: () => {
-        const c = ctxNow();
-        if (c) apply(suggestTraits(backstoryLeans(c), c, origin.value));
+        void (async () => {
+          suggest.disabled = true;
+          suggest.textContent = 'Suggesting...';
+          suggestNote.className = 'hint';
+          suggestNote.replaceChildren();
+          let r: BackstorySuggestResult;
+          try {
+            r = await suggestFn(backstory.value, ctxNow());
+          } catch (e) {
+            r = { ok: false, message: `Could not suggest traits: ${e instanceof Error ? e.message : String(e)}` };
+          }
+          suggest.disabled = false;
+          suggest.textContent = 'Suggest from my backstory';
+          if (!r.ok) {
+            suggestNote.className = 'error';
+            suggestNote.textContent = r.message;
+            return;
+          }
+          // The origin first: it opens or closes other traits, so the lists are refilled before the other slots are set.
+          const missed: string[] = [];
+          if (r.picks.origin !== undefined && !setOption(origin, r.picks.origin)) missed.push('origin');
+          refresh();
+          if (r.picks.temperament !== undefined && !setOption(temperament, r.picks.temperament)) missed.push('temperament');
+          if (r.picks.scarOrTie !== undefined && !setOption(scarOrTie, r.picks.scarOrTie)) missed.push('scar or tie');
+          if (r.picks.fourth !== undefined && !setOption(fourth, r.picks.fourth)) missed.push('fourth');
+          describeAll();
+          if (r.picks.mentorField !== undefined && !mentorBox.hidden) setOption(mentorField, r.picks.mentorField);
+          suggestNote.replaceChildren(
+            el('p', { text: 'Suggested from your backstory (change any of them):' }),
+            el('ul', {}, r.reasons.map((x) => el('li', { text: x }))),
+            ...(r.skipped.length || missed.length ? [el('p', { text: `Kept as it was: ${[...r.skipped, ...missed.map((m) => `${m} (not open on the form)`)].join(' ')}` })] : []),
+          );
+        })();
       },
     },
   });
   return {
     fields: [
+      el('div', { class: 'field' }, [el('label', { text: 'Backstory' }), backstory]),
       el('div', { class: 'field-label', text: 'Traits: one origin, one temperament, one scar or tie (an optional flaw-heavy fourth)' }),
       el('div', { class: 'field' }, [el('label', { text: 'Homeworld' }), homeworld]),
       el('div', { class: 'field' }, [el('label', { text: 'Origin' }), origin]),
@@ -92,6 +144,7 @@ export function traitsStep(ctxOf: () => TraitContext | null): TraitsStep {
       el('div', { class: 'field' }, [el('label', { text: 'Fourth (optional)' }), fourth]),
       mentorBox,
       el('div', { class: 'row' }, [suggest]),
+      suggestNote,
       notes,
       el('p', { class: 'hint', text: 'A youngling start plays its first days and takes the formative quiz at the first long skip; an older start takes it before the story begins.' }),
     ],
@@ -101,6 +154,7 @@ export function traitsStep(ctxOf: () => TraitContext | null): TraitsStep {
         : undefined,
     refresh,
     apply,
+    backstory: () => backstory.value.trim(),
   };
 }
 

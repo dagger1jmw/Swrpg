@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TALENT_LEVELS } from '../../data/progression.config';
 import { TALENT_DOMAINS } from '../../data/skills';
+import { BACKSTORY_MAX } from '../../data/traits';
 
 // Character (architecture §2 "character"; character-creation.md §1). v2 (M3) adds species, path,
 // archetype, focus, training start age, talents and the dominant hand. Age is derived.
@@ -39,6 +40,11 @@ export const characterSliceSchema = z.object({
    * standard path. Force skills and forms train faster, past the 4.0x ceiling (progression-numbers §21).
    */
   trainingPath: z.enum(['standard', 'accelerated']).optional(),
+  /**
+   * The player's written Backstory (m9-fix-backstory, D-586): the character's past, sent to the narrator as the character's
+   * history. Absent on older saves and when left blank (no migration: the field is optional).
+   */
+  backstory: z.string().min(1).max(BACKSTORY_MAX).optional(),
 });
 
 export type CharacterSlice = z.infer<typeof characterSliceSchema>;

@@ -393,7 +393,10 @@ function worldStableLines(state: GameState): string[] {
   const chain = selectLocationChain(state, selectCurrentLocationId(state));
   const placeNames = chain.flatMap((l) => [l.name, ...l.aliases, l.region ?? ''].filter(Boolean));
   const bby = -dateFromAbsDay(now.day).year;
+  const backstory = selectCharacter(state).backstory;
   return [
+    // The player's written Backstory (D-586): the character's history, true; build on it, never contradict it.
+    ...(backstory ? [`Character history (the player's backstory; treat as true): ${backstory}`] : []),
     `Jedi Order: ${selectOrderSeat(state) ?? 'no standing Temple at this date'}`,
     ...rankLines(dateFromAbsDay(now.day).year),
     ...worldLines(state, placeNames),

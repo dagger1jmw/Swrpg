@@ -20,7 +20,6 @@ import { speedPartsFor } from '../../src/features/progression/training';
 import { selectStanding } from '../../src/features/ranks/selectors';
 import {
   answerEffects,
-  backstoryLeans,
   eligibleTraits,
   generatedNpcTraits,
   isYounglingStart,
@@ -285,11 +284,10 @@ describe('the formative quiz', () => {
     const c = e.choices.find((x) => x.id === 'join')!;
     expect(answerEffects(e, c, 'a')).toEqual(answerEffects(e, c, 'a'));
   });
-  it('suggests traits from the leanings; "suggest from my backstory" works without a quiz', () => {
+  it('suggests traits from the leanings', () => {
     const s = suggestTraits({ disciplined: 3, curious: 1, rival: 2 }, jediCtx(), 'templeRaised');
     expect(s.temperament).toBe('disciplined');
     expect(s.scarOrTie).toBe('rival');
-    expect(backstoryLeans(jediCtx())['templeRaised']).toBeGreaterThan(0);
   });
   it('at creation it applies once: facts, people, standing; then never again', async () => {
     const input = jediInput({ name: 'Quiz One' });

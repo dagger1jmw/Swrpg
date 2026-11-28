@@ -186,8 +186,8 @@ export function selectTraitLines(s: GameState, presentNpcIds: readonly string[])
 export const selectTraitsEmptyNote = (s: GameState): string => (s.character.testCharacter === true ? 'Test character: no traits (a test start skips the trait choice).' : 'No traits recorded (a save from before traits existed).');
 
 // The pure rules the turn and the UI read (the import rule: they go through the feature's selectors).
+export { backstoryReplySchema, buildBackstoryPrompt, resolveBackstoryReply, slotOptions, type BackstoryReply, type BackstorySuggestion } from './backstorySuggest';
 export {
-  backstoryLeans,
   CONFLICTS,
   eligibleTraits,
   isYounglingStart,

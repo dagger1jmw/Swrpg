@@ -591,23 +591,6 @@ export function suggestTraits(leans: Readonly<Record<string, number>>, ctx: Trai
   return { temperament: pick(['temperament']), scarOrTie: pick(['scar', 'tie']), ranked };
 }
 
-/** "Suggest from my backstory" without a quiz: leanings from the path, the archetype and the background flags (invented reading). */
-export function backstoryLeans(ctx: TraitContext): Record<string, number> {
-  const l: Record<string, number> = {};
-  const add = (id: string, w = 1): void => void (l[id] = (l[id] ?? 0) + w);
-  const addAll = (pairs: readonly (readonly [string, number])[]): void => pairs.forEach(([id, w]) => add(id, w));
-  if (ctx.path === 'jedi') addAll([[ctx.trainingStartAge < 10 ? 'templeRaised' : 'frontierWorld', ctx.trainingStartAge < 10 ? 3 : 1], ['disciplined', 1], ['patient', 1]]);
-  if (ctx.path === 'sith') addAll([['academyRaised', 3], ['ambitious', 1], ['proud', 1]]);
-  if (ctx.path === 'outsider') addAll([['curious', 1], ['reserved', 1], ['outsideMentor', 2]]);
-  if (MILITARY_ARCHETYPES.includes(ctx.archetype)) addAll([['militaryFamily', 2], ['disciplined', 1], ['loyal', 1]]);
-  if (['smuggler', 'bountyHunter', 'crimeLord'].includes(ctx.archetype)) addAll([['spacerBorn', 2], ['witty', 1], ['contact', 2]]);
-  if (['politician', 'scholar'].includes(ctx.archetype)) addAll([['nobleHouse', 2], ['curious', 1], ['patron', 2]]);
-  if (ctx.archetype === 'mandalorian') addAll([['mandalorianClan', 3], ['proud', 1]]);
-  if ((ctx.warYears ?? 0) > 0) add('warVeteran', 3);
-  if (massacresLived(ctx).length) add('massacreSurvivor', 3);
-  return l;
-}
-
 // ---------------------------------------------------------------- NPCs
 
 /** Temperaments a generated NPC draws from, and the chance of a second trait (a scar), invented. */

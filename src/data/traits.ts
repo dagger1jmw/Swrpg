@@ -430,6 +430,10 @@ export const TRAIT_LIMITS = {
 
 /** The outside mentor's teacher bonus on the mentor's field (invented, inside the band). */
 export const MENTOR_LEARNING = 1.1;
+/** The outside mentor's fields (skill ids), offered on the form when that tie is taken. */
+export const MENTOR_FIELDS = ['tactics', 'piloting', 'repair', 'medicine', 'melee', 'blaster', 'stealth', 'investigation', 'intelligence', 'charisma', 'forceKnowledge', 'meditation'] as const;
+/** The Backstory field's length cap in characters (m9-fix-backstory, D-586; invented: a paragraph or two). */
+export const BACKSTORY_MAX = 1000;
 /** The rival's spur: +10% on every skill for this many days after the rival outdoes you (invented span). */
 export const RIVAL_SPUR = { factor: 1.1, days: 30 } as const;
 /** Fears faced before a scar's fear is overcome (invented; the catalog: "after facing it several times"). */

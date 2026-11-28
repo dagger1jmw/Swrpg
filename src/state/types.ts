@@ -174,6 +174,8 @@ export interface InitCtx {
     start?: { optionId: string; faction: string; imperialBorn: boolean };
     /** The accelerated path (D-418). */
     trainingPath?: 'standard' | 'accelerated';
+    /** The player's written Backstory (D-586). */
+    backstory?: string;
   };
   /** Starting trained XP per skill from computed creation (character-creation §2). */
   startingXp?: Readonly<Record<string, number>>;
