@@ -42,7 +42,7 @@ export const CLASS_LIFE: Readonly<Record<string, ClassLife>> = {
   sithFighter: { drive: null, driveTier: 'invented', consumablesDays: 1, crew: 1, note: 'one day of provisions (lore)' },
   davaab: { drive: 2, driveTier: G, crew: 1 },
   liberator: { drive: 2, driveTier: 'invented', crew: 1, note: 'the Republic fighter of the era, after the Aurek' },
-  supremacy: { drive: null, driveTier: 'invented', crew: 1, note: 'a carrier-borne interceptor' },
+  supremacy: { drive: null, driveTier: 'invented', consumablesDays: 1.5, crew: 1, note: 'a carrier-borne interceptor; life support 36 hours (lore)' },
   extinction: { drive: null, driveTier: 'invented', crew: 2 },
   vulture: { drive: null, driveTier: 'invented', crew: 0 },
   delta7: { drive: null, driveTier: 'lore', crew: 1, note: 'no hyperdrive: a booster ring (lore)' },
