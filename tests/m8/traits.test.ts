@@ -84,9 +84,10 @@ describe('the catalog (44 traits) and the pool', () => {
       for (const r of t.reactions ?? []) expect(Math.abs(r.shift), t.id).toBeLessThanOrEqual(2);
     }
   });
-  it('has the five sets: Initiate 9, Padawan 10, Sith 9, military 9, civilian 13', () => {
+  // m9-padawan-tune (D-611): the Initiate set gains the pre-Ruusan scene of the master's crystal (the Gathering's era twin).
+  it('has the five sets: Initiate 10, Padawan 10, Sith 9, military 9, civilian 13', () => {
     const n = (sets: string[]) => FORMATIVE_EVENTS.filter((e) => sets.includes(e.set)).length;
-    expect([n(['initiate']), n(['padawan']), n(['sith']), n(['military']), n(['street', 'noble', 'spacer', 'anyone'])]).toEqual([9, 10, 9, 9, 13]);
+    expect([n(['initiate']), n(['padawan']), n(['sith']), n(['military']), n(['street', 'noble', 'spacer', 'anyone'])]).toEqual([10, 10, 9, 9, 13]);
     for (const e of FORMATIVE_EVENTS) {
       expect(e.choices.length, e.id).toBeGreaterThanOrEqual(3);
       expect(e.choices.length, e.id).toBeLessThanOrEqual(4);

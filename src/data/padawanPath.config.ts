@@ -6,7 +6,9 @@
 // SW_Lightsabers_Crystals_Materials_AllEras); for the SWTOR era Ilum is a trek for Jedi building lightsabers
 // (SW_Ilum_Temple_CrystalCaves ruling 2), no Gathering is attested (SW_Jedi_Daily_Life_Training_OldRepublic "not found"). The
 // Apprentice Tournament is attested at the Coruscant Temple (The Jedi Path; undated), and lore batch 13 ruling 1 did not adopt it
-// for 3,681-3,653 BBY. Both are marked invented before 1,000 BBY (Jared's design, 29 Nov 2026) and queued for research.
+// for 3,681-3,653 BBY. m9-padawan-tune (Jared, 30 Nov 2026; D-611): before the Ruusan Reformation neither is held: the second
+// Initiate test is the build with the master's crystals (the lore's pre-Ruusan form) and the masters choose on the record; both
+// stay on the research queue.
 
 /** The Gathering: the training-age window, and before the Initiate Trials (they open at 10 with the competence). */
 export const GATHERING = {
@@ -57,7 +59,10 @@ export const TOURNAMENT = {
   opponents: 3,
   /** Generated Knights and Masters watching, besides the canon Jedi at the home base. */
   generatedMasters: 9,
-  /** Before this calendar year the tournament is invented (lore batch 13 ruling 1; research queue). */
+  /**
+   * Held from this calendar year (the Ruusan Reformation, D-611): before it there is no tournament and the masters choose on the
+   * record on the same yearly day. Its attestation before 1,000 BBY stays on the research queue (lore batch 13 ruling 1).
+   */
   attestedFrom: -1000,
 } as const;
 
@@ -97,11 +102,105 @@ export const SELECTION_WEIGHTS = { record: 0.6, tournament: 0.4 } as const;
 export const FIELD_BAND = 0.35;
 /** How many of the best-scoring masters roll to choose, in order. */
 export const TOP_MASTERS = 3;
-/** A master's chance to choose: the year of monthly selection chances (S / 940 a month), times this fit factor at the top fit. */
-export const CHOOSE_FIT = { min: 0.3, max: 0.8 } as const;
+
+/**
+ * m9-padawan-tune (Jared, 30 Nov 2026; D-609): stronger is chosen sooner. A master's chance to choose rises smoothly with how strong
+ * the Initiate is for that master (record and tournament 60/40; before the Ruusan Reformation the record alone): linear from `min`
+ * at strength 0 to `max` at strength 1 (invented; calibrated so the Average is chosen about 65% at its first tournament with three
+ * masters rolling). It replaces D-606's year of S / 940 chances times a fit factor 0.3-0.8. It never falls as the record or the
+ * tournament rises; the fit (field match, temperament, unconventionality) decides which masters roll, not how likely.
+ */
+export const CHOOSE_CHANCE = { min: 0.03, max: 0.61 } as const;
+/**
+ * The same line for a choosing on the record alone (before the Ruusan Reformation, D-611): the record's strength is the percentile
+ * among Initiates (the Average's about 0.2), not lifted by the tournament's restraint and composure, so the line is set for the
+ * same Average target (about 65% at the first selection; invented, calibrated).
+ */
+export const CHOOSE_CHANCE_RECORD = { min: 0.21, max: 0.61 } as const;
+/**
+ * The record's strength for a master (D-609): the form's percentile among Initiates of the stage weighed by the master's field
+ * level and the Force's (Force Control and Force Sense) by the rest (a field-heavy master looks at the blade, a Temple master at
+ * the Force); plus what standing adds besides the skill percentile (deeds, relationships, missions, the quiz) as a share of 100,
+ * capped here (invented).
+ */
+export const RECORD_STRENGTH = { standingExtraCap: 0.3 } as const;
+/** Each type keeps at least TOP_MASTERS candidates within the field band of any lean: generated ones fill the gap at this spacing. */
+export const MASTER_TOPUP_SPREAD = 0.08;
+
+/**
+ * Before the Ruusan Reformation (Jared, 30 Nov 2026; D-611; SW_Jedi_Daily_Life_Training_OldRepublic, Initiate Trials, pre-Ruusan:
+ * "the second test was originally building a lightsaber with crystals provided by the Master"): no Gathering, the build is the
+ * second Initiate Trial, no Apprentice Tournament; the masters choose on the record alone.
+ */
+export const RUUSAN_YEAR = -1000;
+/** A date before the Reformation (calendar year). */
+export const preRuusan = (year: number): boolean => year < RUUSAN_YEAR;
+
+/**
+ * Ambition and temper (Jared, 30 Nov 2026; D-610): the temperaments read on this rule and their track (Reckless rides on the
+ * Hot-headed track). Proud is the candidate to join the Ambitious track (reported, not added).
+ */
+export const TEMPER_TRACK: Readonly<Record<string, 'ambition' | 'fire'>> = { ambitious: 'ambition', hotHeaded: 'fire', reckless: 'fire' };
+export const TEMPER = {
+  /** "Talent backs it": the talent score (the record percentile 60%, the tournament's win share 40%) at or above this (top 15%; invented). */
+  backsAt: 0.85,
+  /** Too far ahead to wait another year: the bar for early selection by an absent master (top 3%; invented). */
+  earlyAt: 0.97,
+  /** Talent not backing it: the first selection's chance multiplier (-15% relative; invented). */
+  firstPenalty: 0.85,
+  /** At each later selection the penalty halves with a neutral record (invented). */
+  penaltyDecay: 0.5,
+  /** The level-headedness record moves the multiplier by up to this either way (L from -1 to 1; invented). */
+  recordWeight: 0.25,
+  /** The multiplier stays in this band: a trait delays selection, never denies it (D-610 c). */
+  floor: 0.6,
+  ceiling: 1.2,
+  /** Pushed-through exchanges in one tournament that read as reckless from this many (invented). */
+  recklessPushes: 8,
+  /** A talented track Initiate: unconventional masters score up to this much higher (invented). */
+  unconventionalBonus: 0.2,
+} as const;
+
+/** Early selection by an absent master (D-610 a): a monthly check, code-owned, in every era. */
+export const EARLY_SELECTION = {
+  /** The chance a month that a suited master is away and chooses (invented). */
+  monthly: 0.08,
+  /** Days left on the master's mission or front posting when they choose [min, max] (invented). */
+  missionDaysLeft: [20, 200] as const,
+  /** With at least this many days left and the character free (home, no mission or posting), the code sends the Padawan to join. */
+  escortFromDays: 30,
+} as const;
+
+/** Generated masters' data flags (D-610): the shares flagged unorthodox, High Master and Council member (invented). */
+export const MASTER_FLAGS = { unorthodoxShare: 0.1, highMasterShare: 0.06, councilShare: 0.04 } as const;
+/** Canon Jedi the lore records as unorthodox (Legends). None is on the current rosters' home bases; kept for later rosters. */
+export const CANON_UNORTHODOX: Readonly<Record<string, string>> = {
+  'lore:qui-gon-jinn': 'SW_Characters_11_RepublicEra_RiseOfEmpire: "maverick Jedi Master, discoverer of Anakin"',
+};
+
+/**
+ * The Service Corps chance encounter (Jared, 30 Nov 2026; D-612; Obi-Wan and Qui-Gon, Jedi Apprentice): the Corps chance
+ * (SELECTION.corpsChance, 2% a month) is unchanged; when it fires a Knight or Master on a mission crosses the character's path at
+ * the posting and a crisis tests them in play. The ratings are DC 10 + rating / 10 (invented).
+ */
+export const CORPS_ENCOUNTER = { composureRating: 25, judgementRating: 20, staysDays: 14 } as const;
+export const CORPS_APPROACHES = ['steady', 'bold', 'wait'] as const;
+/** The crises by Corps (the mission and the meeting are code-picked). */
+export const CORPS_CRISES: Readonly<Record<string, readonly string[]>> = {
+  agricultural: ['a blight spreading through the granary fields before the harvest', 'a flood breaking the irrigation dikes at night'],
+  medical: ["a fever outbreak in the station's wards with too few healers", 'a transport crash bringing in more wounded than the station can hold'],
+  educational: ['a fire in the archive wing with students still inside', "a frightened Force-sensitive child whose power is tearing the classroom apart"],
+  exploration: ['a survey team lost in a storm beyond the outpost', 'a crashed scout ship leaking fuel near the camp'],
+};
+export const CORPS_MISSIONS: readonly string[] = ['tracking smugglers through the sector', "carrying the Council's word to the sector governor", 'hunting a rogue Force user reported nearby', 'escorting relief supplies along the hyperlane'];
 
 /** Names for the generated tournament entrants and watching masters (invented, Old Republic style). */
 export const ENTRANT_NAMES: readonly string[] = ['Tavi Orrun', 'Mira Sel', 'Joss Varrik', 'Lenna Quill', 'Daro Venn', 'Kesh Ambrel', 'Sila Toor', 'Vond Arix', 'Nima Kell', 'Pell Rhoss', 'Aren Tolis', 'Yuna Desh'];
-export const MASTER_NAMES: readonly string[] = ['Master Ralon Teague', 'Master Ilsa Varn', 'Knight Dorrin Hale', 'Master Celis Oran', 'Knight Tarek Mund', 'Master Veya Solin', 'Knight Orris Kal', 'Master Hessa Lune', 'Knight Bram Ostel', 'Master Quen Darrow', 'Knight Lira Fenn', 'Master Taddeus Rhyne'];
+export const MASTER_NAMES: readonly string[] = [
+  'Master Ralon Teague', 'Master Ilsa Varn', 'Knight Dorrin Hale', 'Master Celis Oran', 'Knight Tarek Mund', 'Master Veya Solin', 'Knight Orris Kal', 'Master Hessa Lune', 'Knight Bram Ostel', 'Master Quen Darrow', 'Knight Lira Fenn', 'Master Taddeus Rhyne',
+  // m9-padawan-tune (D-609): enough names to draw each year's watchers without repeats (a repeat dropped a master from the pool).
+  'Master Orla Venn', 'Knight Caddo Rill', 'Master Seris Kao', 'Knight Mirel Dask', 'Master Torvin Hale', 'Knight Juno Arrant', 'Master Belis Oret', 'Knight Varo Senn', 'Master Ytha Corin', 'Knight Ressa Brin', 'Master Kellan Voss', 'Knight Ilen Marr',
+  'Master Doran Kesh', 'Knight Sabe Toral', 'Master Fenna Rhol', 'Knight Corwin Ast', 'Master Lisset Vaar', 'Knight Tamsin Ord',
+];
 /** Temperaments a generated master is drawn from. */
 export const MASTER_TEMPERAMENTS: readonly string[] = ['patient', 'disciplined', 'reserved', 'compassionate', 'cautious', 'idealistic', 'witty', 'loyal', 'proud', 'stubborn'];

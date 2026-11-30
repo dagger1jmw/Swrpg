@@ -1,8 +1,8 @@
 // Side panel (D-100): tabs Character, Possessions and Tactics (m8-ship-life), People (with the review queue, architecture §7), Places,
 // Threads, Memory, Debug (M2 debug view). Rendering and player actions only: reads state through
 // selectors, sends player events back to the app.
-import { CAVE_APPROACHES, selectGathering, selectLastMasterReason, selectTournamentOpen } from '../features/padawanPath/selectors';
-import { HILT_DESIGN } from '../data/padawanPath.config';
+import { CAVE_APPROACHES, selectCorpsEncounter, selectGathering, selectLastMasterReason, selectLastTemperNote, selectTournamentOpen, selectTournamentRun } from '../features/padawanPath/selectors';
+import { CORPS_APPROACHES, HILT_DESIGN } from '../data/padawanPath.config';
 import { formPlanEditor } from './formPlanEditor';
 import { DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS } from '../features/character/selectors';
 import type { ContextReport, SectionReport } from '../turn/context';
@@ -685,22 +685,40 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
       el('div', { class: 'train-row' }, CAVE_APPROACHES.map((a) => el('button', { class: 'small', text: label[a] ?? a, attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'gatheringCaveEntered', approach: a }) } }))),
     );
   }
-  if (g && (g.status === 'crystal' || g.status === 'rebuild')) {
+  // Before the Ruusan Reformation (D-611): the teaching master's crystal; the build is the second Initiate Trial.
+  if (g?.status === 'trialFailed') rows.push(el('div', { class: 'hint', text: `The lightsaber build failed, and with it this attempt at the Trials. ${g.givenBy ?? 'Your master'}'s ${g.crystalName} crystal is kept for the retake.` }));
+  if (g && (g.status === 'crystal' || g.status === 'rebuild' || g.status === 'trialBuild')) {
     const pick = (label: string, options: readonly string[]): HTMLSelectElement => el('select', { attrs: { 'aria-label': label } }, options.map((o) => el('option', { text: o, attrs: { value: o } }))) as HTMLSelectElement;
     const style = pick('Hilt style', HILT_DESIGN.style);
     const material = pick('Material', HILT_DESIGN.material);
     const length = pick('Length', HILT_DESIGN.length);
     const emitter = pick('Emitter', HILT_DESIGN.emitter);
     rows.push(
-      el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'Your crystal: ' }), `${g.crystalName}, ${g.colour}`]),
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'Your crystal: ' }), `${g.crystalName}, ${g.colour}${g.status === 'trialBuild' && g.givenBy ? ` (from ${g.givenBy})` : ''}`]),
       g.status === 'rebuild' ? el('div', { class: 'hint', text: `The first build failed; the crystal is kept. Rebuilt on the next free day (${g.rebuildDay !== null ? formatDate(g.rebuildDay) : 'soon'}).` }) : null,
+      g.status === 'trialBuild' ? el('div', { class: 'hint', text: 'The second Initiate Trial: build your lightsaber (no Gathering before the Ruusan Reformation). A failed build fails this attempt at the Trials.' }) : null,
       el('div', { class: 'hint', text: 'Design the hilt (a curved hilt suits Makashi; the rest is your own look). The build tests Repair and Force Control.' }),
       el('div', { class: 'train-row' }, [style, material, length, emitter]),
-      el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } as never }) } }),
+      el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : g.status === 'trialBuild' ? 'Build the lightsaber (the second trial)' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } as never }) } }),
     );
   }
-  if (selectTournamentOpen(s)) rows.push(el('button', { text: 'Fight in the Apprentice Tournament', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'tournamentFought' }) } }));
+  // The tournament is played on the duel panel, round by round (D-608); Resolve to end there resolves the rest of a round.
+  if (selectTournamentOpen(s)) rows.push(el('button', { text: 'Fight in the Apprentice Tournament', attrs: { title: 'Two one-on-one bouts and the free-for-all, played on the duel panel (Resolve to end resolves the rest of a round)', ...(busy ? { disabled: 'true' } : {}) }, on: { click: () => send({ type: 'tournamentFought' }) } }));
+  const run = selectTournamentRun(s);
+  if (run) rows.push(el('div', { class: 'hint', text: `The Apprentice Tournament: round ${run.round + 1} of 3 (${run.round === 2 ? 'the free-for-all' : `against ${run.opponents[run.round] ?? 'an entrant'}`}), on the duel panel.` }));
+  // The Service Corps encounter (D-612): the Knight and the crisis, and how to meet it.
+  const enc = selectCorpsEncounter(s);
+  if (enc) {
+    const words: Readonly<Record<string, string>> = { steady: 'Take charge, calmly', bold: 'Rush in', wait: 'Hold back for the Knight' };
+    rows.push(
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'At your Corps posting: ' }), `${enc.knight.name}, a Jedi ${enc.knight.type} ${enc.mission}, is here when ${enc.crisis}.`]),
+      el('div', { class: 'train-row' }, CORPS_APPROACHES.map((a) => el('button', { class: 'small', text: words[a] ?? a, attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'corpsEncounterMet', approach: a }) } }))),
+    );
+  }
   const reason = selectLastMasterReason(s);
   if (reason) rows.push(el('div', { class: 'hint', text: reason }));
+  // A selection that chose no one: what the masters saw (D-610 b).
+  const temper = s.ranks.rank === 'initiate' ? selectLastTemperNote(s) : null;
+  if (temper) rows.push(el('div', { class: 'hint', text: `At the last selection ${temper}.` }));
   return rows;
 }

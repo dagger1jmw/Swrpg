@@ -2,6 +2,7 @@
 // The gates, the creation check, the hooks (rolls, learning, reactions, alignment pressures, start money), the quiz's plan
 // and scoring, the suggestions, and the traits of NPCs (canon from the lore list, generated ones from a seed).
 import { pathsInWords } from '../../data/pathWords';
+import { RUUSAN_YEAR } from '../../data/padawanPath.config';
 import { SPECIES_BY_ID, trainingAge } from '../../data/species';
 import {
   FEAR_FACED_TO_OVERCOME,
@@ -379,6 +380,11 @@ function eventFits(e: FormativeEvent, q: QuizInput, lo: number, hi: number): boo
   if (!overlaps(lo, hi, e.ages[0], e.ages[1])) return false;
   // A milestone scene needs the milestone in state, not just the age band (A12); a short window may then hold fewer than four scenes.
   if (e.milestone && !(q.milestones ?? []).includes(e.milestone)) return false;
+  // The era at the scene's own year (D-611): the Gathering from the Ruusan Reformation, the master's crystal before it.
+  if (e.era) {
+    const year = q.birthYear + fromTraining(q, (Math.max(lo, e.ages[0]) + Math.min(hi, e.ages[1])) / 2);
+    if ((year < RUUSAN_YEAR) !== (e.era === 'preRuusan')) return false;
+  }
   switch (e.needs) {
     case 'sacking': {
       const age = toTraining(q, -3653 - q.birthYear);

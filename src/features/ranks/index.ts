@@ -25,6 +25,7 @@ import { serviceEntryCheck, servicePromotionCheck } from '../../engine/serviceRa
 import { programmeEndDay, programmeEntry } from '../../engine/programmes';
 import { PAST_INITIATE, PROGRAMME_TACTICS } from '../../data/tactics';
 import { DAYS_PER_YEAR } from '../../engine/calendar';
+import { preRuusan } from '../../data/padawanPath.config';
 import { selectCharacter } from '../character/selectors';
 import type { SpeciesId } from '../../data/entities.config';
 import { covertEscalation, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialsHeldUntil } from './rules';
@@ -110,6 +111,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const t = e['trial'] as TrialId;
         const block = selectTrialBlock(ctx.state, t);
         if (block) return { reject: `${TRIALS[t].name}: ${block}` };
+        // Before the Ruusan Reformation the second test is the lightsaber build (D-611): while it waits, the Trials are under way.
+        if (t === 'initiate' && ctx.state.padawanPath?.gathering.status === 'trialBuild') return { reject: `${TRIALS[t].name}: the second test, the lightsaber build, is under way (design the hilt on the Rank card)` };
         const def = TRIALS[t];
         // Flesh starts the scene fatigued: efficiency at f 0.8 (rolls.md §1: x(1 - 0.25 (1 - e)), e(0.8) = 0.367).
         const fatigue = def.startF !== undefined ? 1 - 0.25 * (1 - efficiency(def.startF)) : 1;
@@ -117,6 +120,15 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const r = rollTrial(ctx.state.meta.rngState, def, levelOf, 0, dateFromAbsDay(ctx.state.clock.now.day).year);
         const day = ctx.state.clock.now.day;
         const prev = slice.trials[t] ?? NO_RECORD;
+        const card0 = [
+          ...r.rolls.map((x) => `${x.skill} ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}`),
+          ...(r.competence ? [`Forms II-VI at ${r.competence.floor}+: ${r.competence.met} of ${r.competence.of} (need ${r.competence.need})`] : []),
+        ].join('; ');
+        // Before the Reformation (D-611): passing the first test opens the second, the build with the teaching master's crystal; the
+        // Trials pass or fail on the build (initiateBuildResolved).
+        if (t === 'initiate' && r.passed && preRuusan(dateFromAbsDay(day).year)) {
+          return { slice, rng: r.rng, emit: [{ type: 'trialBuildBegun' }], notes: [`${def.name}: the first test passed (${card0}); the second test is the lightsaber build`] };
+        }
         const rec = r.passed ? { ...prev, passed: true, lastDay: day } : { ...prev, fails: prev.fails + 1, lastDay: day };
         // The Initiate Trials have no failure limit (D-602): the age-13 Council of Reassignment is the only end.
         const third = !r.passed && !def.noFailureLimit && rec.fails >= TRIAL_RULES.maxFailures;
@@ -131,6 +143,21 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
           emit: [flag],
           notes: [`${def.name}: ${r.passed ? 'PASSED' : 'FAILED'} (${card})${third ? `; a third failure: choose the Service Corps, to remain a Padawan in service, or to leave the Order` : ''}${!r.passed && !third ? `; the next attempt from ${formatDate(day + retakeWaitDays(t))}` : ''}`],
         };
+      },
+    },
+    /**
+     * Engine: the second Initiate Trial before the Ruusan Reformation, the lightsaber build, is decided (D-611). A pass passes the
+     * Trials; a failure is a failed Trials attempt with the normal retake wait.
+     */
+    initiateBuildResolved: {
+      schema: z.object({ type: z.literal('initiateBuildResolved'), passed: z.boolean() }),
+      sources: ['engine'],
+      handle: (slice, e, ctx) => {
+        const day = ctx.state.clock.now.day;
+        const prev = slice.trials['initiate'] ?? NO_RECORD;
+        if (prev.passed) return { slice };
+        if (e['passed'] === true) return { slice: { ...slice, trials: { ...slice.trials, initiate: { ...prev, passed: true, lastDay: day } } }, emit: [{ type: 'flagSet', flag: 'initiateTrialsPassed' }], notes: [`${TRIALS.initiate.name}: PASSED (the lightsaber is built)`] };
+        return { slice: { ...slice, trials: { ...slice.trials, initiate: { ...prev, fails: prev.fails + 1, lastDay: day } } }, emit: [{ type: 'flagSet', flag: 'trialFailed:initiate' }], notes: [`${TRIALS.initiate.name}: FAILED (the lightsaber build failed); the next attempt from ${formatDate(day + retakeWaitDays('initiate'))}`] };
       },
     },
     /** The player's choice after a third failed trial (ranks.md §1). */
@@ -473,9 +500,17 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     } else if (slice.rank === 'initiate' && slice.corps) {
       let u: number;
       [u, rng] = nextFloat(rng);
-      if (u < SELECTION.corpsChance) {
-        emit.push({ type: 'padawanChosen' });
-        notices.push('A Knight on a mission has taken an interest in you: you are chosen as a Padawan.');
+      // The chance is unchanged and never raised (D-612). For a Jedi it opens a played encounter (the Padawan path stages it): a
+      // Knight on a mission crosses the character's path and chooses only if they show growth there.
+      if (u < SELECTION.corpsChance && !(s.padawanPath?.corps?.status === 'due')) {
+        if (s.character.path === 'jedi') {
+          emit.push({ type: 'corpsEncounterBegun' });
+          notices.push('A Jedi Knight on a mission crosses your path at your Corps posting, and a crisis comes with them: meet it on the Rank card.');
+          told ??= 'A Knight crosses your path';
+        } else {
+          emit.push({ type: 'padawanChosen' });
+          notices.push('A Knight on a mission has taken an interest in you: you are chosen as a Padawan.');
+        }
       }
     }
     if (slice.rank === 'padawan') {
@@ -493,7 +528,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
       const p = selectPaceForAge(s);
       for (const m of paceMilestonesDue({ years: p.years, pace: p.pace, aheadYears: selectAheadYears(s), reached: slice.milestones ?? [] })) emit.push({ type: 'paceMilestoneReached', milestone: m });
     }
-    return emit.length ? { slice: fading, emit, notices, rng, ...stop } : { slice: fading, rng, ...(notices.length ? { notices } : {}), ...stop };
+    const stopNow = told !== undefined ? { interrupt: told } : {};
+    return emit.length ? { slice: fading, emit, notices, rng, ...stopNow } : { slice: fading, rng, ...(notices.length ? { notices } : {}), ...stopNow };
   },
   selectors: { rank: selectRank, rankName: selectRankName },
 };

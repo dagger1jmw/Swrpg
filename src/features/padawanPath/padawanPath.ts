@@ -1,7 +1,9 @@
-// The Padawan path slice (m9-padawan-path; spec padawan-path.md; D-604 to D-607): the Gathering, the Apprentice Tournaments and
-// the master's choosing. Engine-owned; the narrator reads it and never writes it.
+// The Padawan path slice (m9-padawan-path; spec padawan-path.md; D-604 to D-607; m9-padawan-tune D-608 to D-612): the Gathering
+// (or before the Ruusan Reformation the master's crystal and the build as the second Initiate Trial), the Apprentice Tournaments
+// (or the selection days on the record), the tournament being played, the temper record, an absent master's early choice, and the
+// Service Corps encounter. Engine-owned; the narrator reads it and never writes it (it may only log a temper moment, D-610).
 import { z } from 'zod';
-import { HILT_DESIGN } from '../../data/padawanPath.config';
+import { CORPS_APPROACHES, HILT_DESIGN } from '../../data/padawanPath.config';
 
 export const hiltDesignSchema = z.object({
   style: z.enum(HILT_DESIGN.style),
@@ -10,7 +12,11 @@ export const hiltDesignSchema = z.object({
   emitter: z.enum(HILT_DESIGN.emitter),
 });
 
-export const GATHERING_STATUSES = ['pending', 'due', 'crystal', 'rebuild', 'built', 'skipped'] as const;
+/**
+ * notHeld: no Gathering in the era (before the Ruusan Reformation, D-611). trialBuild: the master's crystal chose the character and
+ * the build (the second Initiate Trial) waits for the design; trialFailed: the build failed, the crystal is kept for the retake.
+ */
+export const GATHERING_STATUSES = ['pending', 'due', 'crystal', 'rebuild', 'built', 'skipped', 'notHeld', 'trialBuild', 'trialFailed'] as const;
 export const CAVE_APPROACHES = ['face', 'still', 'withdraw'] as const;
 export type CaveApproach = (typeof CAVE_APPROACHES)[number];
 
@@ -31,6 +37,8 @@ export const gatheringSchema = z.object({
   design: hiltDesignSchema.nullable(),
   attempts: z.number().int().min(0),
   rebuildDay: z.number().int().nullable(),
+  /** Before the Reformation (D-611): the teaching master who gave the crystal (a named NPC). Absent: none. */
+  givenBy: z.string().optional(),
 });
 export type Gathering = z.infer<typeof gatheringSchema>;
 
@@ -47,13 +55,32 @@ export const profileSchema = z.object({
   /** The free-for-all: bouts won there and whether the player stood to the end. */
   ffaWon: z.number().int(),
   ffaStood: z.boolean(),
+  /** Exchanges fought pushing through (the temper record reads it, D-610). Absent on older records. */
+  pushes: z.number().int().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
+
+/** One round's numbers (engine/tournamentStats.ts RoundStats). */
+export const roundStatsSchema = z.object({
+  bouts: z.number().int(),
+  won: z.number().int(),
+  lost: z.number().int(),
+  margin: z.number(),
+  forceUses: z.number().int(),
+  strikes: z.number().int(),
+  serious: z.number().int(),
+  behind: z.boolean(),
+  recovered: z.boolean(),
+  pushes: z.number().int(),
+  surrenders: z.number().int(),
+  ffa: z.boolean(),
+});
 
 export const tournamentRecordSchema = z.object({
   year: z.number().int(),
   day: z.number().int(),
-  profile: profileSchema,
+  /** A tournament's profile; null on a selection day on the record alone (before the Reformation, D-611). */
+  profile: profileSchema.nullable(),
   opponents: z.array(z.string()),
   chosenBy: z.string().nullable(),
   /** The master's name, type and field level, and the one-line reason (the panel). */
@@ -61,14 +88,65 @@ export const tournamentRecordSchema = z.object({
   reason: z.string().nullable(),
   /** Which entrants the other masters took (NPC Initiates follow the same rules). */
   others: z.array(z.object({ entrant: z.string(), master: z.string() })),
+  /** tournament (from 1,000 BBY) or record (a selection day before it, D-611). Absent on older records: a tournament. */
+  kind: z.enum(['tournament', 'record']).optional(),
+  /** What the masters saw of the character's temper (D-610), for the Rank card. Absent: nothing to say. */
+  temperNote: z.string().optional(),
 });
 export type TournamentRecord = z.infer<typeof tournamentRecordSchema>;
+
+/** The tournament being played on the duel panel (D-608): the round under way and the finished rounds' numbers. */
+export const tournamentRunSchema = z.object({
+  year: z.number().int(),
+  day: z.number().int(),
+  /** The training age at the start (the entrants are built at it). */
+  age: z.number(),
+  round: z.number().int().min(0).max(2),
+  opponents: z.array(z.string()),
+  rounds: z.array(roundStatsSchema),
+});
+export type TournamentRun = z.infer<typeof tournamentRunSchema>;
+
+/** A temper moment the narrator logged (D-610): a calm one or an outburst, with the day. */
+export const temperEntrySchema = z.object({ day: z.number().int(), kind: z.enum(['calm', 'outburst']), why: z.string().max(120) });
+
+/** A master chosen early from afar (D-610 a): how the new Padawan reaches them. */
+export const joiningSchema = z.object({
+  master: z.string(),
+  world: z.string(),
+  mode: z.enum(['escort', 'collect']),
+  /** collect: the day the master's mission ends and they collect the Padawan. escort: the day the mission was sent (or null). */
+  untilDay: z.number().int(),
+  sent: z.boolean(),
+});
+
+/** The Service Corps chance encounter (D-612). */
+export const corpsEncounterSchema = z.object({
+  day: z.number().int(),
+  status: z.enum(['due', 'chosen', 'passed', 'leftUnmet']),
+  knight: z.object({ name: z.string(), type: z.string(), field: z.number(), species: z.string(), age: z.number() }),
+  mission: z.string(),
+  crisis: z.string(),
+  approach: z.enum(CORPS_APPROACHES).nullable(),
+  /** The checks' lines and what decided it, once met. */
+  outcome: z.string().nullable(),
+});
+export type CorpsEncounter = z.infer<typeof corpsEncounterSchema>;
 
 export const padawanPathSliceSchema = z.object({
   gathering: gatheringSchema,
   /** The year whose tournament notice and stop were told (each once). */
   told: z.object({ notice: z.number().int().nullable(), day: z.number().int().nullable() }),
   tournaments: z.array(tournamentRecordSchema).max(10),
+  /** The tournament under way on the duel panel (D-608). Absent or null: none. */
+  current: tournamentRunSchema.nullable().optional(),
+  /** Temper moments (D-610), the last 20. Absent: none. */
+  temper: z.array(temperEntrySchema).max(20).optional(),
+  /** The last month the absent-master check ran (D-610 a), and an early choice's joining. Absent: none. */
+  earlyCheck: z.number().int().optional(),
+  joining: joiningSchema.nullable().optional(),
+  /** The Service Corps encounter (D-612), the last one. Absent: none. */
+  corps: corpsEncounterSchema.nullable().optional(),
 });
 export type PadawanPathSlice = z.infer<typeof padawanPathSliceSchema>;
 

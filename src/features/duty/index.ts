@@ -197,6 +197,25 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       sources: ['engine'],
       handle: (slice, e, ctx): R => ({ slice: { ...slice, log: logged(slice, ctx.state.clock.now.day, `held back: ${String(e['why'])}`) } }),
     },
+    /**
+     * Engine only (m9-padawan-tune, D-610 a): a master who chose the character early from a mission sends for them. The code assigns
+     * the joinMaster mission to the master's world with the master in the party (escorted travel); the turn plays it like any mission.
+     */
+    joinMasterSent: {
+      schema: z.object({ type: z.literal('joinMasterSent'), world: z.string().min(1).max(80) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        if (slice.status === 'mission') return { reject: 'already on a mission' };
+        const s = ctx.state;
+        const day = s.clock.now.day;
+        const id = `mission-${slice.seq + 1}`;
+        const world = String(e['world']);
+        // joinMaster has no elsewhere travel stage, so the build draws nothing from the stream.
+        const { mission } = buildMission(s, { type: MISSION_TYPES['joinMaster']!, world, base: missionBase(s, selectHomeBase(s)), id }, s.meta.rngState);
+        const m: Mission = { ...mission, party: { ...mission.party, masterId: s.ranks.masterId } };
+        return { slice: { ...slice, status: 'mission', since: day, mission: m, seq: slice.seq + 1, proposal: null, log: logged(slice, day, `sent to join the master: ${short(m)}`) }, notes: [`mission assigned: ${short(m)} (escorted, to join your master)`] };
+      },
+    },
     /** Engine only (B5b): posted to a front in a total war; the forward base is home while posted. */
     postingAssigned: {
       schema: z.object({ type: z.literal('postingAssigned'), posting: postingSchema }),

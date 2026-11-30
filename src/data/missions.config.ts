@@ -171,8 +171,21 @@ export const MISSION_TYPES: Readonly<Record<string, MissionTypeDef>> = {
     ],
     complications: ['a delegate walks out', 'an assassin strikes', 'the terms leak', 'old grievances flare'],
   },
+  /**
+   * Joining a master who chose the character from afar (m9-padawan-tune, D-610 a): the code sends the new Padawan, escorted, to the
+   * master's mission world; then the first work at the master's side. Never drawn or proposed (not in the weights or the ids).
+   */
+  joinMaster: {
+    id: 'joinMaster', name: 'joining your master', objective: 'join your new master on {world} and take up the work at their side', fromPosting: false,
+    stages: [
+      S('report', 'report to your master', 'check', { approaches: ['persuade', 'reason', 'sense', 'endure'], rating: 10, hours: [1, 3] }),
+      S('work', "the work at your master's side", 'check', { approaches: ['investigate', 'sense', 'endure', 'tactics', 'persuade', 'athletics'], rating: 20, hours: [3, 8] }),
+    ],
+    complications: ['the escort is delayed', 'the master is called away for a day', 'the work is harder than it looked'],
+  },
 };
-export const MISSION_TYPE_IDS = Object.keys(MISSION_TYPES);
+/** The types the code draws and the narrator may propose (joinMaster is only ever sent by the code). */
+export const MISSION_TYPE_IDS = Object.keys(MISSION_TYPES).filter((id) => id !== 'joinMaster');
 
 /**
  * Which types come to whom, by path and war (weights; invented). A posting's missions are drawn from the types launched from a

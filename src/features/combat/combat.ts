@@ -86,6 +86,11 @@ export const activeFightSchema = z.object({
   instructorsStop: z.boolean().optional(),
   betrayal: z.array(z.string()).optional(),
   escalatedFrom: z.string().optional(),
+  /**
+   * An Apprentice Tournament round played on the duel panel (m9-padawan-tune item 1, D-608): the round (0, 1: one-on-one; 2: the
+   * free-for-all). Its end reports the round's numbers to the Padawan path. Absent = not a tournament round.
+   */
+  tournament: z.object({ round: z.number().int().min(0).max(2), ffa: z.boolean() }).optional(),
 });
 export type ActiveFight = z.infer<typeof activeFightSchema>;
 

@@ -1,7 +1,6 @@
 // m9-padawan-path (Jared, 29 Nov 2026; D-604 to D-607): the Gathering, the Apprentice Tournament and master selection (Jedi).
 import { describe, expect, it } from 'vitest';
 import { CURVED_HILT_MAKASHI, GATHERING } from '../../src/data/padawanPath.config';
-import { absDayFromDate, DAYS_PER_YEAR } from '../../src/engine/calendar';
 import { seedRng } from '../../src/engine/rng';
 import { selectTrainingAge } from '../../src/features/character/selectors';
 import { buildPlayerFighter } from '../../src/features/combat/selectors';
@@ -14,7 +13,17 @@ import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { playTurn, type Session } from '../../src/turn/pipeline';
 import { devCharacter } from '../support/fightHarness';
-import { deps, jared, narrative } from '../repro/_jared';
+import { deps, narrative } from '../repro/_jared';
+import { jaredAt } from '../support/padawan';
+import { createCampaign } from '../../src/turn/campaign';
+import { createMemoryStorage } from '../../src/persist/storage';
+import { JARED_INPUT } from '../repro/_jared';
+
+// m9-padawan-tune (D-611): the Gathering and the tournament are held from the Ruusan Reformation (1,000 BBY), so these tests play
+// Jared's character 3,639 years later (born 30 BBY, a Temple Initiate in 22 BBY); the 3,661 BBY rite is tested in padawanTune.
+const jared = (id: string) => jaredAt(id, 3639).then((state) => ({ state }));
+const POST = { year: -100, month: 1, day: 1 };
+const jaredSession = async (id: string): Promise<Session> => createCampaign(REGISTRY, createMemoryStorage(), { ...JARED_INPUT, birthDate: { ...JARED_INPUT.birthDate, year: -30 }, startDate: { ...JARED_INPUT.startDate, year: -22 } }, { campaignId: id, branchId: 'b1' }, 'x');
 
 const player = (s: GameState, events: unknown[]) => applyEvents(REGISTRY, s, events as never, { source: 'player' });
 const engine = (s: GameState, events: unknown[]) => applyEvents(REGISTRY, s, events as never, { source: 'engine' });
@@ -36,7 +45,7 @@ function onTournamentDay(s0: GameState, year: number): GameState {
 }
 
 describe('the Gathering (D-604)', () => {
-  it('happens once, in the training-age window, before the Trials, at Ilum with a crystal of the date', async () => {
+  it('happens once, in the training-age window, before the Trials, at Ilum with a crystal of the date (attested in 22 BBY)', async () => {
     const s = toGathering((await jared('pp-g')).state);
     const g = selectGathering(s)!;
     expect(g.status).toBe('due');
@@ -45,7 +54,7 @@ describe('the Gathering (D-604)', () => {
     expect(t).toBeLessThanOrEqual(GATHERING.window[1] + 0.05);
     expect(selectTrialBlock(s, 'initiate')).not.toBeNull();
     expect(g.site).toBe('Ilum');
-    expect(g.invented).toBe(true);
+    expect(g.invented).toBe(false);
     const c = player(s, [{ type: 'gatheringCaveEntered', approach: 'face' }]);
     expect(c.rejected).toEqual([]);
     const after = selectGathering(c.state)!;
@@ -106,23 +115,24 @@ describe('the Gathering (D-604)', () => {
 
 describe('the Apprentice Tournament and the choosing (D-605, D-606)', () => {
   it('three rounds, all spars on the duel engine: two one-on-one bouts and a free-for-all', async () => {
-    const s = onTournamentDay(await devCharacter('initiate', 11), -3660);
+    const s = onTournamentDay(await devCharacter('initiate', 11, POST), -100);
     expect(selectTournamentOpen(s)).toBe(true);
     const t = runTournament(s);
     expect(t.opponents).toHaveLength(3);
     expect(t.profile.bouts).toBeGreaterThanOrEqual(3);
     expect(t.events.every((e) => e.type === 'fightResolved' && e['stakes'] === 'spar')).toBe(true);
-    const r = player(s, [{ type: 'tournamentFought' }]);
+    // Resolved in code at once (the resolve option; the played rounds are tested in padawanTune).
+    const r = player(s, [{ type: 'tournamentFought', resolve: true }]);
     expect(r.rejected).toEqual([]);
     expect(r.state.padawanPath.tournaments).toHaveLength(1);
     // Once a year.
-    expect(player(r.state, [{ type: 'tournamentFought' }]).rejected.length).toBe(1);
+    expect(player(r.state, [{ type: 'tournamentFought', resolve: true }]).rejected.length).toBe(1);
   }, 60_000);
 
   it('the type always matches, over many seeds', async () => {
     for (const arch of ['jediGuardian', 'jediConsular', 'jediSentinel']) {
-      const b = await devCharacter('initiate', 11);
-      const s = onTournamentDay({ ...b, character: { ...b.character, archetype: arch } }, -3660);
+      const b = await devCharacter('initiate', 11, POST);
+      const s = onTournamentDay({ ...b, character: { ...b.character, archetype: arch } }, -100);
       const type = initiateType(s);
       for (let i = 0; i < 40; i++) {
         const c = chooseMaster(s, null, seedRng(`type-${arch}-${i}`));
@@ -132,9 +142,9 @@ describe('the Apprentice Tournament and the choosing (D-605, D-606)', () => {
   }, 60_000);
 
   it('a Force-strong, combat-effective Initiate gets a field-heavy master of the same type', async () => {
-    const b = await devCharacter('initiate', 12);
+    const b = await devCharacter('initiate', 12, POST);
     const strong = { ...b, progression: { ...b.progression, skills: { ...b.progression.skills, shiiCho: { xp: 3e5, rust: 0, lastPracticedDay: null }, forceControl: { xp: 2e5, rust: 0, lastPracticedDay: null }, forceSense: { xp: 2e5, rust: 0, lastPracticedDay: null } } } } as GameState;
-    const s = onTournamentDay(strong, -3660);
+    const s = onTournamentDay(strong, -100);
     expect(fieldLean(s, { bouts: 6, won: 5, margin: 0.4, forceUses: 3, restraint: 0.8, composure: 0.7, ffaWon: 1, ffaStood: true })).toBeGreaterThan(0.6);
     let chosen = 0;
     for (let i = 0; i < 40; i++) {
@@ -168,7 +178,7 @@ describe('the Apprentice Tournament and the choosing (D-605, D-606)', () => {
 
 describe('the full Jedi Initiate path: creation at 7, the Gathering, the Trials, the tournament, a named master (fixture AI)', () => {
   it('reaches Padawan with the master named and the reason on record', { timeout: 300_000 }, async () => {
-    let session: Session = await jared('pp-path');
+    let session: Session = await jaredSession('pp-path');
     const reply = narrative('The days pass at the Temple.');
     const { deps: d } = deps(Array.from({ length: 500 }, () => reply));
     let gathered = false;
@@ -189,7 +199,7 @@ describe('the full Jedi Initiate path: creation at 7, the Gathering, the Trials,
         continue;
       }
       if (selectTournamentOpen(s)) {
-        session = { ...session, state: player(s, [{ type: 'tournamentFought' }]).state };
+        session = { ...session, state: player(s, [{ type: 'tournamentFought', resolve: true }]).state };
         continue;
       }
       session = (await playTurn(d, session, { kind: 'choice', choice: { label: 'Skip ahead', intent: { actionType: 'train' }, pacingHint: 'montage', spanDays: 31 } as never })).session;
@@ -206,43 +216,4 @@ describe('the full Jedi Initiate path: creation at 7, the Gathering, the Trials,
   });
 });
 
-describe('calibration (reported): the share chosen at each tournament, and the masters', () => {
-  it('the Average and Jared', async () => {
-    const out: string[] = [];
-    const N = 60;
-    const measure = async (label: string, make: (age: number) => Promise<GameState>, ages: number[]) => {
-      let left = N;
-      const types: Record<string, number> = {};
-      const fields: number[] = [];
-      for (const [k, age] of ages.entries()) {
-        const s0 = await make(age);
-        const year = absDayFromDate({ year: -3661 + Math.floor(age - ages[0]!), month: 1, day: 1 }) / DAYS_PER_YEAR;
-        void year;
-        let chosen = 0;
-        for (let i = 0; i < N; i++) {
-          const s = onTournamentDay({ ...s0, meta: { ...s0.meta, rngState: seedRng(`${label}-${age}-${i}`) } }, -3661 + k);
-          const t = runTournament(s);
-          const c = chooseMaster({ ...s, meta: { ...s.meta, rngState: t.rng } }, t.profile, t.rng);
-          if (c.master) {
-            chosen++;
-            types[c.master.type] = (types[c.master.type] ?? 0) + 1;
-            fields.push(c.master.field);
-          }
-        }
-        const share = chosen / N;
-        out.push(`${label} tournament ${k + 1} (training age ${age}): ${(share * 100).toFixed(0)}% chosen there, ${((left / N) * share * 100).toFixed(0)}% of all`);
-        left = left * (1 - share);
-      }
-      out.push(`${label}: never chosen by 13 ${((left / N) * 100).toFixed(0)}%; master types ${JSON.stringify(types)}; field levels median ${fields.sort((a, b) => a - b)[Math.floor(fields.length / 2)]?.toFixed(2)}`);
-    };
-    await measure('the Average', (age) => devCharacter('initiate', age), [11, 12, 12.9]);
-    const jaredAt = async (age: number): Promise<GameState> => {
-      let s = (await jared(`cal-${age}`)).state;
-      for (let i = 0; i < 400 && selectTrainingAge(s) < age; i++) s = skipDays(s, 30);
-      return s;
-    };
-    await measure('Jared', jaredAt, [10.3, 11.3, 12.3]);
-    console.info(`[padawan-path] ${out.join(' | ')}`);
-    expect(out.length).toBeGreaterThan(0);
-  }, 600_000);
-});
+// The calibration moved to padawanTuneCalibration.test.ts (m9-padawan-tune, D-613): every character on its own timeline.

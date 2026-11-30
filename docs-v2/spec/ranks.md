@@ -1,5 +1,7 @@
 # Ranks, Order requirements and milestones (v1)
 
+**Amended by m9-padawan-tune (30 Nov 2026; D-608 to D-613):** before the Ruusan Reformation (1,000 BBY) the second Initiate test is the lightsaber build with the teaching master's crystal (a failed build is a failed attempt with the 123-day retake), and the masters choose on the record on the yearly selection day (no tournament); the chance to be chosen rises with strength; Ambitious, Hot-headed and Reckless Initiates are read by talent and temper; an absent master can choose a far-ahead track Initiate early; the Corps chance (2% a month, unchanged) opens a played encounter in which the Knight chooses only on growth shown (spec padawan-path.md sections 3 and 5-9).
+
 **Amended by m9-padawan-path (29 Nov 2026; D-604 to D-607):** for Jedi Initiates who passed the Trials, the yearly Apprentice Tournament and master selection (spec padawan-path.md) replace the monthly selection roll; the Service Corps at 13 and the Corps chance stay; the Sith keep the roll.
 
 **Amended by m9-fix-trials (29 Nov 2026; D-602):** the Initiate Trials open only when every requirement is met (the Forms II-VI competence included); their checks are shaped by readiness (DC 5 + the minimum / 10, a bonus rising to 3 points at Form I 34 and Force Control 25; a natural 1 fails): about 64% at the minimums, about 90% well above; a failure waits 123 days and there is no failure limit (the age-13 Council of Reassignment is the only end). The Knight Trials keep the year's wait and the three failures.

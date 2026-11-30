@@ -65,6 +65,11 @@ export interface FormativeEvent {
    * The form is raised to it after the quiz (shown in its "what changed" line), and a campaign is refused with less.
    */
   implies?: { warYears?: number };
+  /**
+   * The scene's era (m9-padawan-tune, D-611): the Gathering only from the Ruusan Reformation (1,000 BBY), the teaching master's
+   * crystal and the build as the second Initiate Trial only before it. Read at the scene's own year. Absent: any era.
+   */
+  era?: 'preRuusan' | 'postRuusan';
   choices: readonly FormativeChoice[];
 }
 
@@ -124,7 +129,16 @@ export const FORMATIVE_EVENTS: readonly FormativeEvent[] = [
     ],
   },
   {
-    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13], milestone: 'gatheringDone',
+    id: 'init.masterCrystal', set: 'initiate', title: 'The crystal from your master', ages: [9, 13], milestone: 'initiateTrialsPassed', era: 'preRuusan',
+    text: 'For the second trial your teaching master sets out the Order\'s crystals, and one of them answers you; then the build.',
+    choices: [
+      { id: 'patient', label: 'Wait until the crystal is truly yours', leans: ['patient', 'disciplined'], fact: 'Waited in meditation until the master\'s crystal answered, then built the lightsaber as the second trial.' },
+      { id: 'bold', label: 'Take the brightest at once', leans: ['proud', 'ambitious'], fact: 'Reached for the brightest of the master\'s crystals at once for the second trial.' },
+      { id: 'ask', label: 'Ask the master what the crystals mean', leans: ['curious', 'idealistic'], fact: 'Asked the teaching master about each crystal before one answered for the second trial.' },
+    ],
+  },
+  {
+    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13], milestone: 'gatheringDone', era: 'postRuusan',
     text: 'In the crystal cave a vision frightens you.',
     choices: [
       { id: 'face', label: 'Face it and press on', leans: ['idealistic', 'proud'], fact: 'Faced a frightening vision in the crystal cave and pressed on.' },

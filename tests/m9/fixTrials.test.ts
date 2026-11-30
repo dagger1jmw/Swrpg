@@ -102,6 +102,11 @@ describe('m9-fix-trials: the Initiate Trials match readiness', () => {
       const reply = narrative('The days pass at the Temple.');
       const { deps: d } = deps(Array.from({ length: 400 }, () => reply));
       for (let i = 0; i < 120 && session.state.ranks.rank === 'initiate' && session.state.ranks.corps === null; i++) {
+        // m9-padawan-tune (D-611): before the Ruusan Reformation the second test is the lightsaber build.
+        if (session.state.padawanPath.gathering.status === 'trialBuild') {
+          session = { ...session, state: player(session.state, [{ type: 'lightsaberDesigned', design: { style: 'straight', material: 'durasteel', length: 'standard', emitter: 'plain' } }]).state };
+          continue;
+        }
         if (selectTrialBlock(session.state, 'initiate') === null) {
           session = { ...session, state: player(session.state, [{ type: 'trialAttempted', trial: 'initiate' }]).state };
           continue;

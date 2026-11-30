@@ -2,6 +2,8 @@
 
 Decisions D-604 to D-607. Spec: docs-v2/spec/padawan-path.md. Tests: tests/m9/padawanPath.test.ts.
 
+**Superseded in part by m9-padawan-tune (30 Nov 2026; D-608 to D-613; reports/m9-padawan-tune.md):** the calibration below was measured with the clock moved back across the years (the characters' training ages were wrong); the bouts are now played; the chance and the eras changed.
+
 ## What was built
 
 - **The Gathering:** once, at a training age drawn in 9-10, before the Trials; notice and skip stop; Ilum (from 3,951 BBY; Dantooine before); the cave's obstacle from the traits, a trait moment for the approach that grows past it; the crystal chosen by rarity and the Force profile; the design screen; the Repair and Force Control build with the rebuild on the next free day; the lightsaber as a possession. Played from the Rank card (the cave's three approaches, then the design screen), told to the narrator from THE GATHERING and THE CRYSTAL lines.

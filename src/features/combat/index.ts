@@ -7,6 +7,7 @@ import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
 import { STRIKE_AT, strikeIntentFor, INTERRUPT_CATEGORIES, INTERRUPT_CAUSES, INTERRUPT_FIGHTER_WORDS, INTERRUPT_RESTATES, CAPTOR_RULES, FATE_ACT_NOTE, FATE_BY_STAKES, FATE_CHOICE_EXPIRY, FATE_ROLL, HEROIC_ACT, MANEUVERS, NPC_FATES, SPARRING_MODES, STANCES, TACTICS, FORM_CHANGE_COST, isNarratedBeat, type BeatReason, type FateKind, type InterruptCategory, type InterruptCause, type NpcFate } from '../../data/combat.config';
 import { afterBout, newSession, runSession, sessionOutcome, type SparSessionState } from '../../engine/sparSession';
+import { roundStats } from '../../engine/tournamentStats';
 import { hazardOnAll, rollBoutHazards } from '../../engine/terrainHazard';
 import { BODY_PARTS, WEAPON_KINDS, type BodyPart, type HazardType, type WeaponKind } from '../../data/health.config';
 import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear } from '../../data/npcGen.config';
@@ -347,6 +348,8 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
     ...(heldOff.length ? { heldOff } : {}),
     ...(hold ? { hold } : {}),
   };
+  // An Apprentice Tournament round (D-608): its numbers go to the Padawan path, read from the same log as a round resolved in code.
+  if (active.tournament) emit.push({ type: 'tournamentRoundEnded', round: active.tournament.round, stats: roundStats(duel, active.session ?? newSession(), active.tournament.ffa) });
   // A plan is spent by the fight it was for.
   const plans = (slice.plans ?? []).filter((p) => !duel.opponents.some((o) => o.id === p.npcId));
   return { slice: { ...slice, active: null, fates, ...(slice.plans ? { plans } : {}), last: { ...last, duel: shown, captors } }, emit, notes, rng };
@@ -636,6 +639,53 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
       },
     },
     /**
+     * Engine: an Apprentice Tournament round begins on the duel panel (m9-padawan-tune item 1, D-608): a sparring session with
+     * training sabers against the round's NPC entrants (built by the Padawan path, not persisted people), played beat by beat.
+     */
+    tournamentBoutBegun: {
+      schema: z.object({ type: z.literal('tournamentBoutBegun'), round: z.number().int().min(0).max(2), ffa: z.boolean(), opponents: z.array(z.any()).min(1).max(3) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx) => {
+        if (slice.active) return { reject: 'a fight is already in progress' };
+        const s = ctx.state;
+        const opponents = e['opponents'] as Fighter[];
+        const dctx = buildContext(s, ['flatFloor'], 'spar', 'trainingSaber');
+        const player = { ...buildPlayerFighter(s, false), weapon: 'trainingSaber' as const };
+        const duel = startDuel(player, opponents, s.meta.rngState);
+        const meta: ActiveFight['meta'] = { pc: { npcId: null, minionKind: null, rank: selectRank(s) } };
+        for (const o of opponents) meta[o.id] = { npcId: null, minionKind: null, rank: 'initiate' };
+        const id = `fight-${slice.seq}`;
+        const active: ActiveFight = {
+          id,
+          startedAbs: absNow(s),
+          stakes: 'spar',
+          sparring: 'trainingSaber',
+          terrainTags: ['flatFloor'],
+          ctx: { ...dctx, situations: [...dctx.situations], hazards: dctx.hazards ?? [], positionAttempt: dctx.positionAttempt ?? 0, hazardEvery: dctx.hazardEvery ?? null, cover: dctx.cover ?? false, forceNegated: dctx.forceNegated ?? false },
+          duel,
+          patternUses: {},
+          objects: {},
+          objectSizes: {},
+          meta,
+          exchangeSkills: [],
+          lastNarrated: 0,
+          segmentStart: 0,
+          beat: null,
+          hidden: false,
+          session: { ...newSession(), playing: true },
+          truceOffer: null,
+          tournament: { round: Number(e['round']), ffa: e['ffa'] === true },
+        };
+        const round = Number(e['round']);
+        return {
+          slice: { ...slice, pending: null, active, fates: [], seq: slice.seq + 1 },
+          rng: duel.rng,
+          emit: [{ type: 'pacingSet', level: 'moment' }],
+          notes: [`the Apprentice Tournament, round ${round + 1} of 3 (${e['ffa'] === true ? 'the free-for-all' : 'one-on-one'}): ${opponents.map((o) => o.name).join(', ')}; training sabers, played beat by beat (Resolve to end resolves the rest of this round)`],
+        };
+      },
+    },
+    /**
      * A spar ends and a real fight opens (m9-playtest-fixes A1d, D-589). player: the player chooses to strike for real (Order
      * standing is lost and the partner records the hostility; the dark side's pressure waits for the alignment system, a stub
      * today). engine: a backed reveal or a traitor's attack.
@@ -737,7 +787,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             return { slice: c.slice, emit: c.emit, notes: c.notes, rng: c.rng };
           }
           const passive = ['continue', 'fightOn', 'resolve', 'narrate'].includes(action);
-          if (!session.playing && passive) {
+          // A tournament round is played beat by beat; Resolve to end resolves the rest of the round in code (D-608).
+          if ((!session.playing && passive) || (active.tournament && action === 'resolve')) {
             const c = resolveSessionRest(slice, s, active, session, before, duel, day, notes);
             return { slice: c.slice, emit: c.emit, notes: c.notes, rng: c.rng };
           }

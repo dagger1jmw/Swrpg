@@ -74,7 +74,9 @@ export function selectSeniorRelationships(s: GameState): number {
 }
 
 // ---- The skill percentile (D-66): the seeded population of NPC Initiates of the same age ----
-const POP_CACHE = new Map<string, number[]>();
+/** One NPC of the selection population: the highest form, the Force (mean of Force Control and Force Sense) and the composite. */
+export interface PopulationMember { form: number; force: number; comp: number }
+const POP_CACHE = new Map<string, { members: PopulationMember[]; comp: number[] }>();
 /**
  * The composite (mean of the highest form, Force Control and Force Sense) of `size` NPC Jedi of age `age` (Human) and the rank
  * (Initiates by default; D-430: a Padawan is ranked among Padawans),
@@ -83,12 +85,20 @@ const POP_CACHE = new Map<string, number[]>();
  * and the forms of that year (D-459, D-463), not 1 ABY's.
  */
 export function initiatePopulation(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0): number[] {
+  initiatePopulationDetail(seed, age, size, rank, today);
+  return POP_CACHE.get(popKey(seed, age, size, rank, today))!.comp;
+}
+
+const popKey = (seed: string, age: number, size: number, rank: string, today: number): string => `${seed}:${Math.round(age * 12)}:${size}:${rank}:${dateFromAbsDay(today).year}`;
+
+/** The same population with each member's form and Force parts (m9-padawan-tune D-609: strength by a master's field level). */
+export function initiatePopulationDetail(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0): PopulationMember[] {
   const draw = `${seed}:${Math.round(age * 12)}:${size}:${rank}`;
-  const key = `${draw}:${dateFromAbsDay(today).year}`;
+  const key = popKey(seed, age, size, rank, today);
   const hit = POP_CACHE.get(key);
-  if (hit) return hit;
+  if (hit) return hit.members;
   let rng = seedRng(`initiates:${draw}`);
-  const out: number[] = [];
+  const out: PopulationMember[] = [];
   for (let i = 0; i < size; i++) {
     let u: number;
     [u, rng] = nextFloat(rng);
@@ -107,11 +117,26 @@ export function initiatePopulation(seed: string, age: number, size: number = SEL
     }
     const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, dominantHand: 'right', npc: true, ignoreTalentLimit: true } as Parameters<typeof computeCreation>[0]);
     const l = r.levels as Record<string, number>;
-    out.push((Math.max(0, ...FORM_IDS.map((f) => l[f] ?? 0)) + (l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 3);
+    const form = Math.max(0, ...FORM_IDS.map((f) => l[f] ?? 0));
+    const force = ((l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 2;
+    out.push({ form, force, comp: (form + (l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 3 });
   }
   if (POP_CACHE.size > 64) POP_CACHE.delete(POP_CACHE.keys().next().value!);
-  POP_CACHE.set(key, out);
+  POP_CACHE.set(key, { members: out, comp: out.map((m) => m.comp) });
   return out;
+}
+
+/**
+ * The character's percentiles among Initiates of the same age (m9-padawan-tune D-609): the composite (D-66's), the highest form
+ * and the Force (Force Control and Force Sense). 0..1.
+ */
+export function selectRecordPercentiles(s: GameState, size: number = SELECTION.population): { comp: number; form: number; force: number } {
+  const form = selectHighestForm(s);
+  const fc = selectLevelExact(s, 'forceControl');
+  const fs = selectLevelExact(s, 'forceSense');
+  const rank = s.ranks.rank === 'padawan' || s.ranks.rank === 'knight' || s.ranks.rank === 'master' ? s.ranks.rank : 'initiate';
+  const pop = initiatePopulationDetail(s.meta.campaignId, selectTrainingAge(s), size, rank, s.clock.now.day);
+  return { comp: percentileOf((form + fc + fs) / 3, pop.map((m) => m.comp)), form: percentileOf(form, pop.map((m) => m.form)), force: percentileOf((fc + fs) / 2, pop.map((m) => m.force)) };
 }
 
 /** The character's composite and its percentile among Initiates of the same age (D-66). */

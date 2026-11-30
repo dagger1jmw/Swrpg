@@ -131,9 +131,10 @@ describe('A9: the Trials, told and skippable to', () => {
 
 describe('A12: milestone scenes need the milestone', () => {
   // m9-padawan-path (D-604): the Gathering scene's milestone is the Gathering itself (gatheringDone), no longer the Trials.
+  // m9-padawan-tune (D-611): the Gathering is held from the Ruusan Reformation, so the scene is read in a later era (born 40 BBY).
   it('the Gathering is drawn only once the Gathering is played', async () => {
     const { quizPlan } = await import('../../src/features/traits/selectors');
-    const q = { track: 'jedi' as never, fromAge: 7, toAge: 12.5, birthYear: -3669, origin: 'templeRaised', forceSensitive: true, atCoruscant3653: false, seed: 's' };
+    const q = { track: 'jedi' as never, fromAge: 7, toAge: 12.5, birthYear: -40, origin: 'templeRaised', forceSensitive: true, atCoruscant3653: false, seed: 's' };
     for (let i = 0; i < 30; i++) {
       expect(quizPlan({ ...q, seed: `s${i}` }).events).not.toContain('init.gathering');
     }
@@ -199,7 +200,9 @@ describe('the full Initiate path: creation at 7, the Trials at 10, Padawan with 
         // attempt, found by search.
         let passed = session.state;
         for (let k = 0; k < 200; k++) {
-          const r = player({ ...session.state, meta: { ...session.state.meta, rngState: seedRng(`trial-${k}`) } }, [{ type: 'trialAttempted', trial: 'initiate' }]);
+          let r = player({ ...session.state, meta: { ...session.state.meta, rngState: seedRng(`trial-${k}`) } }, [{ type: 'trialAttempted', trial: 'initiate' }]);
+          // m9-padawan-tune (D-611): in 3,661 BBY (before the Ruusan Reformation) the second test is the lightsaber build.
+          if (r.state.padawanPath.gathering.status === 'trialBuild') r = player(r.state, [{ type: 'lightsaberDesigned', design: { style: 'straight', material: 'durasteel', length: 'standard', emitter: 'plain' } }]);
           passed = r.state;
           if (r.state.flags.set.includes('initiateTrialsPassed')) break;
         }
