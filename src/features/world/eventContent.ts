@@ -1,0 +1,79 @@
+// What a significant rolled world event is (m9-playtest-fixes A6, D-595): the code picks its content from state (who, why,
+// where), fitted to the rank, so the narrator tells it and never invents it. A summons, a visitor's news or trouble nearby for an
+// Initiate is a clan master's or instructor's call, an assessment, a Temple duty, the Trials opening, news from the Temple:
+// never a mission, a posting, a promotion or a departure (missions come only from duty's roll). The pick is drawn from its own
+// seed (campaign, day, kind), so the campaign's dice are not moved by it. The lists are invented.
+import { nextFloat, seedRng } from '../../engine/rng';
+import type { GameState } from '../../state/gameState';
+import { selectHomeBase } from '../duty/selectors';
+import { selectLocationChain } from '../locations/selectors';
+import { selectNpc, selectNpcs } from '../npcs/selectors';
+import { selectTrialBlock } from '../ranks/selectors';
+
+export interface EventContent {
+  /** The whole line for the report and the narrator (max 200 characters). */
+  summary: string;
+  /** The code's choice to answer it (a summons), or null. */
+  answer: string | null;
+  /** NPCs involved. */
+  refs: string[];
+}
+
+const pick = <T>(list: readonly T[], u: number): T => list[Math.min(list.length - 1, Math.floor(u * list.length))]!;
+
+/** A senior of the character's own Order whom the character knows: the master first, else a Master or Knight. */
+function seniorOf(s: GameState): { id: string | null; name: string } {
+  const masterId = s.ranks.masterId;
+  if (masterId && selectNpc(s, masterId)?.status === 'active') return { id: masterId, name: selectNpc(s, masterId)!.name };
+  const order = s.character.path === 'sith' ? 'sith' : 'jediOrder';
+  const roles = s.character.path === 'sith' ? ['sithLord'] : ['jediMaster', 'jediKnight'];
+  const known = selectNpcs(s).filter((n) => n.status === 'active' && n.factionId === order && roles.includes(n.role)).sort((a, b) => a.id.localeCompare(b.id));
+  if (known.length) return { id: known[0]!.id, name: known[0]!.name };
+  const r = s.ranks.rank;
+  if (s.character.path === 'sith') return { id: null, name: r === 'acolyte' ? 'an Overseer of the academy' : 'your Lord' };
+  return { id: null, name: r === 'initiate' ? "your clan's instructor" : r === 'padawan' ? 'the Temple Battlemaster' : 'a member of the Council' };
+}
+
+const REASONS: Readonly<Record<string, readonly string[]>> = {
+  initiate: ['an assessment of your lightsaber forms', 'an assessment of your Force control', 'a Temple duty: helping in the Archives for the day', 'a Temple duty: tending the Room of a Thousand Fountains', 'a Temple duty: watching over the youngest clan at their lessons', 'a word about your conduct in the training halls'],
+  acolyte: ['an assessment of your warblade forms', 'an assessment before the Overseers', 'a duty at the academy: the tomb-keepers need hands', 'a word about your standing among the acolytes'],
+  padawan: ['a lesson your master has set aside time for', 'an assessment by the Battlemaster', 'a Temple duty: helping teach a clan of younglings', 'a Temple duty: a shift guarding the Archives'],
+  apprentice: ["a lesson from your master", 'a test your master has prepared', 'a duty in your master’s holdings'],
+  other: ['a word with you in person', 'an errand that needs a trusted hand', 'a question only you can answer'],
+};
+
+const NEWS: Readonly<Record<string, readonly string[]>> = {
+  initiate: ['news from the Temple: a clanmate passed the Initiate Trials', 'news from the Temple: an old Master has returned from the field', 'news of the galaxy, heard in the Temple halls', 'news from the Temple: the clans are to be reorganised'],
+  acolyte: ['news from the academy: an acolyte was killed in a duel', 'rumours of a Lord seeking apprentices', 'news of the war, heard in the academy halls'],
+  other: ['news of the galaxy', 'word of someone you know', 'news from home'],
+};
+
+const TROUBLE: Readonly<Record<string, readonly string[]>> = {
+  home: ['a training accident in the halls', 'a quarrel among the younglings', 'a malfunctioning training droid in the salle', 'a fire in a workshop'],
+  away: ['a brawl in the street', 'a speeder crash nearby', 'a fire in a nearby building', 'a thief caught in the crowd'],
+};
+
+export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }): EventContent {
+  const [u] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:${kind}:content`));
+  const rank = s.ranks.rank;
+  const home = selectHomeBase(s);
+  const here = selectLocationChain(s, s.locations.currentId)[0]?.name ?? 'here';
+  const where = home ? home.name : here;
+  if (kind === 'summons') {
+    const who = seniorOf(s);
+    // The Trials opening is the summons when they have just opened for an Initiate (A9).
+    const trials = rank === 'initiate' && selectTrialBlock(s, 'initiate') === null;
+    const why = trials ? 'the Initiate Trials are open to you' : pick(REASONS[rank] ?? REASONS['other']!, u);
+    return { summary: `${who.name} summons the character to ${where}: ${why}`.slice(0, 200), answer: `Answer the summons (${who.name})`.slice(0, 80), refs: who.id ? [who.id] : [] };
+  }
+  if (kind === 'visitor') {
+    const news = pick(NEWS[rank] ?? NEWS['other']!, u);
+    return { summary: `${base.summary.replace(/ with urgent news$/, '')} with ${news}`.slice(0, 200), answer: null, refs: base.refs };
+  }
+  if (kind === 'trouble') {
+    const atHome = home !== null && selectLocationChain(s, s.locations.currentId).some((l) => l.name === home.name);
+    const what = pick(TROUBLE[atHome ? 'home' : 'away']!, u);
+    return { summary: `Trouble breaks out nearby: ${what} (${here})`.slice(0, 200), answer: null, refs: [] };
+  }
+  return { summary: base.summary, answer: null, refs: base.refs };
+}

@@ -61,9 +61,13 @@ function combatState(s: GameState): string | null {
   return selectGriefMult(s) < 1 ? 'grief' : null;
 }
 
-export function buildPlayerFighter(s: GameState): Fighter {
+/**
+ * The player's fighter. `live`: a real fight, where the player carries the rank's real loadout by the same rule as an NPC (D-242:
+ * an Initiate or acolyte carries a lightsaber; m9-playtest-fixes A1f, D-589: never one side with a training saber).
+ */
+export function buildPlayerFighter(s: GameState, live = false): Fighter {
   const c = selectCharacter(s);
-  const loadout = loadoutFor(selectArchetype(s), selectRank(s));
+  const loadout = loadoutFor(selectArchetype(s), live ? null : selectRank(s));
   const { skillId, form } = fightingSkill(loadout, (id) => selectLevelExact(s, id), c.mainFormId);
   const caps = selectCapacities(s);
   const blade = loadout.weapon === 'lightsaber' ? bladeColorFor(selectPath(s), selectArchetype(s), c.name) : null;

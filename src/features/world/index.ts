@@ -4,6 +4,7 @@
 // who or what is involved; the AI narrates it (worldEventsTold marks them told after the narration).
 // Since M8 Phase A (D-466) it also runs the world-event tag network: every time step brings it up to date
 // (network.ts), and the AI only ever narrates what it decided.
+import { significantContent } from './eventContent';
 import { touchesCharacter } from '../duty/selectors';
 import { z } from 'zod';
 import { WORLD_EVENT_CHANCE, WORLD_EVENT_KINDS, WORLD_LOG_MAX, type WorldEventKind } from '../../data/worldEvents.config';
@@ -36,7 +37,7 @@ function eligible(k: WorldEventKind, s: GameState, npcs: number, threads: number
 }
 
 /** One day's roll (pure): the event, if any, and the RNG after it. */
-export function rollWorldEvent(s: GameState, rng: RngState, day: number): { event: Omit<WorldEvent, 'id' | 'narratedTurn'> | null; rng: RngState } {
+export function rollWorldEvent(s: GameState, rng: RngState, day: number): { event: Omit<WorldEvent, 'id' | 'narratedTurn'> | null; rng: RngState; reason?: string } {
   let r = rng;
   let u: number;
   [u, r] = nextFloat(r);
@@ -72,6 +73,11 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
     refs.push(t.id);
     summary = summary.replace('{thread}', t.title);
   }
+  // A significant event's content is the code's, from state and fitted to the rank (A6, D-595); the stop's reason stays the kind's.
+  if (significant) {
+    const c = significantContent(s, pick.id, day, { summary, refs });
+    return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: summary };
+  }
   return { event: { day, kind: pick.id, significant, refs, summary }, rng: r };
 }
 
@@ -102,6 +108,7 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
         significant: z.boolean(),
         refs: z.array(z.string()),
         summary: z.string().max(200),
+        answer: z.string().max(80).optional(),
       }),
       sources: ['engine'],
       handle: (slice, e) => {
@@ -113,6 +120,7 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
           significant: e['significant'] === true,
           refs: [...(e['refs'] as string[])],
           summary: String(e['summary']),
+          ...(typeof e['answer'] === 'string' ? { answer: e['answer'] } : {}),
           narratedTurn: null,
         };
         return { slice: { ...slice, log: [...slice.log, ev].slice(-WORLD_LOG_MAX), nextSeq: slice.nextSeq + 1 } };
@@ -322,7 +330,7 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     if (r.event) {
       emit.push({ type: 'worldEventRolled', ...r.event });
       notices.push(`World: ${r.event.summary}.`);
-      if (r.event.significant) interrupt ??= r.event.summary;
+      if (r.event.significant) interrupt ??= r.reason ?? r.event.summary;
     }
     return { slice: next, rng: r.rng, ...(emit.length ? { emit, notices } : {}), ...(interrupt !== undefined ? { interrupt } : {}) };
   },
@@ -332,7 +340,9 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     const rolled = untold.length
       ? [`WORLD EVENTS TO TELL (engine-rolled; narrate them, never invent outcomes beyond them): ${untold.map((e) => `${e.id} ${e.significant ? '[significant] ' : ''}${e.summary}${e.refs.length ? ` (${e.refs.join(', ')})` : ''}`).join('; ')}`]
       : [];
-    const lines = [...rolled, ...handoffLines(selectTimelineHandoff(s, network)), ...selectCaptivityNews(s)];
+    // The engine's own summons (A6, D-595): who, why and where are the code's; told until it is a day old.
+    const summons = s.world.log.filter((e) => e.kind === 'summons' && e.day >= s.clock.now.day - 1).map((e) => `SUMMONS (the code's; who, why and where are fixed, and it is never a mission or a posting): ${e.summary}.`);
+    const lines = [...rolled, ...summons, ...handoffLines(selectTimelineHandoff(s, network)), ...selectCaptivityNews(s)];
     return lines.length ? lines.join('\n') : null;
   },
 });

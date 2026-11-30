@@ -44,6 +44,11 @@ import { selectLocationChain } from '../locations/selectors';
 import { pursuitSchema, type Pursuit } from './combat';
 import { selectCanBeat, selectCanPlan, selectDuelistBar, selectDuelTier, selectFightSecurity, selectPlanWins } from '../world/selectors';
 import { fateIsLive, selectActiveFight, selectCombat, selectPlanReady } from './selectors';
+import { decideStakes, instructorsStopFor, selectHostilityBacked } from './stakes';
+import { selectEnemyFaction, selectTraitorAgainstPlayer } from '../npcs/selectors';
+import { selectAtHome } from '../duty/selectors';
+import { STRIKE_FOR_REAL } from '../../data/allegiances';
+import { EXCHANGE_SECONDS } from '../../data/combat.config';
 
 const absNow = (s: GameState): number => s.clock.now.day * 86_400 + s.clock.now.second;
 const npcRefKinds = { opponentRef: ['npc'], opponentRefs: ['npc'], engagedElsewhereRefs: ['npc'], wantAliveRefs: ['npc'], npcRef: ['npc'] } as const;
@@ -108,7 +113,7 @@ function startFight(s: GameState, spec: PendingFight, fightId: string): { active
   if (asked === 'academy' && selectPath(s) !== 'sith') notes.push('academy stakes are Sith only: controlled live blades instead');
   const sparring = spec.stakes === 'spar' ? (asked === 'academy' && selectPath(s) !== 'sith' ? 'controlled' : (asked ?? sparringModeFor(s))) : null;
   const ctx = buildContext(s, spec.terrainTags, spec.stakes, sparring);
-  let player = buildPlayerFighter(s);
+  let player = buildPlayerFighter(s, spec.stakes !== 'spar');
   if (sparring === 'trainingSaber' && (player.weapon === 'lightsaber' || player.weapon === 'trainingSaber')) player = { ...player, weapon: 'trainingSaber' };
   const sparOpps = sparring === 'trainingSaber' ? opponents.map((o) => (o.weapon === 'lightsaber' ? { ...o, weapon: 'trainingSaber' as const } : o)) : opponents;
   // An ambush claim becomes a perception contest (rolls §5): defender d20 + Force Sense / 10 vs attacker d20 + stealth / 10.
@@ -285,6 +290,15 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
       if (active.stakes === 'lethal') playerFate = u < table.lethal[0] ? 'killingStrike' : u < table.lethal[0] + table.lethal[1] ? 'captured' : 'left';
       else playerFate = u < table.serious[0] ? 'captured' : 'left';
     }
+    // Never taken captive in the character's own home base, except by a traitor or an enemy force (m9-playtest-fixes A1f, D-589).
+    if (playerFate === 'captured' && selectAtHome(s)) {
+      const wid = winnerMeta?.npcId ?? null;
+      const enemyForce = winnerMeta?.minionKind ? true : wid !== null && (selectTraitorAgainstPlayer(s, wid) !== null || selectEnemyFaction(s, wid) || selectHostilityBacked(s, wid) !== null);
+      if (!enemyForce) {
+        playerFate = 'left';
+        notes.push('no captivity in the home base: the opponent leaves the player where they fell');
+      }
+    }
     // Captors want a prisoner alive (Jared, D-225): a dying captive is stabilized, unless the captor captures to execute.
     const stabilized = playerFate === 'captured' && isDying(duel.a.wounds as Wound[]) && !captor.capturesToExecute;
     if (stabilized) emit.push({ type: 'woundsStabilized', by: 'the captors' });
@@ -408,6 +422,16 @@ function settle(slice: CombatSlice, s: GameState, active: ActiveFight, before: D
     const c = conclude(slice, s, nextActive, outcomeOf(after), after.end.reason);
     return { ...c, emit: [...emit, ...c.emit], notes: [...extraNotes, ...c.notes] };
   }
+  // Inside the Temple the instructors stop a real fight at the first wound (m9-playtest-fixes A1e, D-589).
+  if (nextActive.instructorsStop && woundLanded(before, after)) {
+    const c = conclude(slice, s, nextActive, 'interrupted', 'stopped by the Temple instructors at the first wound');
+    return { ...c, emit: [...emit, ...c.emit], notes: [...extraNotes, 'the Temple instructors step in at the first wound and stop the fight', ...c.notes] };
+  }
+  // A marked traitor in a spar turns the bout into an attack (code-timed: the first segment after the mark holds).
+  if (nextActive.session && !nextActive.session.ended && Object.values(nextActive.meta).some((m) => m.npcId !== null && selectTraitorAgainstPlayer(s, m.npcId) !== null)) {
+    const c = escalateSpar(slice, s, nextActive, after, 'a marked traitor turns the bout into an attack');
+    return { ...c, emit: [...emit, ...c.emit], notes: [...extraNotes, ...c.notes] };
+  }
   return { slice: { ...slice, active: nextActive }, emit, notes: extraNotes, rng: after.rng };
 }
 
@@ -416,6 +440,31 @@ function stopSession(slice: CombatSlice, s: GameState, active: ActiveFight, duel
   const stopped: SparSessionState = { ...session, bouts: duel.exchange > session.boutStart ? [...session.bouts, { winner: null, reason: why, exchanges: duel.exchange - session.boutStart }] : session.bouts, ended: 'stopped', playing: false };
   return conclude(slice, s, { ...active, duel, session: stopped }, sessionOutcome(stopped), `sparring session (${why})`);
 }
+
+/**
+ * A spar escalates only by ending (m9-playtest-fixes A1d, D-589): the code closes the spar and opens a serious fight with the same
+ * fighters and place, one exchange later, carrying wounds, Vitality, fatigue and the Force meters over. Never an in-place switch.
+ */
+function escalateSpar(slice: CombatSlice, s: GameState, active: ActiveFight, duel: DuelState, why: string): ReturnType<typeof conclude> {
+  const session = active.session ?? newSession();
+  const stop = stopSession(slice, s, active, duel, session, 'interrupted');
+  const refs = Object.values(active.meta).map((m) => m.npcId).filter((id): id is string => id !== null && selectNpc(s, id)?.status !== 'deceased');
+  const sNow: GameState = { ...s, meta: { ...s.meta, rngState: stop.rng } };
+  const spec: PendingFight = { opponentRefs: refs, minionGroups: [], stakes: 'serious', terrainTags: active.terrainTags.filter((x) => TERRAIN_IDS.includes(x)), ambushClaim: false, engagedElsewhere: [], sparringMode: null, wantAlive: [] };
+  const id = `fight-${stop.slice.seq}`;
+  const r = startFight(sNow, spec, id);
+  const d = r.active.duel as DuelState;
+  const carryA = { ...d.a, vitality: duel.a.vitality, wounds: duel.a.wounds, lasting: duel.a.lasting, meters: { ...duel.a.meters } };
+  const carryOpps = d.opponents.map((o) => { const was = duel.opponents.find((x) => x.id === o.id); return was ? { ...o, vitality: was.vitality, wounds: was.wounds, lasting: was.lasting, meters: { ...was.meters } } : o; });
+  const gap = Math.round((EXCHANGE_SECONDS.min + EXCHANGE_SECONDS.max) / 2);
+  const traitors = refs.filter((ref) => selectTraitorAgainstPlayer(s, ref) !== null);
+  const next: ActiveFight = { ...r.active, duel: { ...d, a: carryA, opponents: carryOpps, seconds: gap }, escalatedFrom: active.id, ...(traitors.length ? { betrayal: traitors.map((ref) => selectNpc(s, ref)!.name) } : {}), ...(instructorsStopFor(s, 'serious', traitors, refs) ? { instructorsStop: true } : {}) };
+  const reveal: GameEvent[] = traitors.filter((ref) => !selectTraitorAgainstPlayer(s, ref)!.revealed).map((ref) => ({ type: 'allegianceRevealed', npcRef: ref }));
+  return { slice: { ...stop.slice, active: next, seq: stop.slice.seq + 1 }, emit: [...stop.emit, ...reveal, ...r.emit], notes: [...stop.notes, `the spar becomes a real fight (${why}): fight ${id}, serious, one exchange later; wounds, fatigue and Force meters carry over`, ...(traitors.length ? [`BETRAYAL: ${traitors.map((ref) => selectNpc(s, ref)!.name).join(', ')} turns the bout into an attack: narrate it as a betrayal`] : []), ...r.notes], rng: r.rng };
+}
+
+/** A new wound on anyone this segment (the instructors' first wound, A1e). */
+const woundLanded = (before: DuelState, after: DuelState): boolean => after.a.wounds.length > before.a.wounds.length || after.opponents.some((o) => o.wounds.length > (before.opponents.find((x) => x.id === o.id)?.wounds.length ?? 0));
 
 const stepSchema = z.object({
   kind: z.enum(SEQUENCE_STEP_KINDS),
@@ -474,7 +523,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
       partFields: { ships: ['ship', 'command'], sparringMode: 'training', engagedElsewhereRefs: 'people', wantAliveRefs: 'capture', 'minionGroups.wantAlive': 'capture' },
       refFields: ['opponentRefs', 'engagedElsewhereRefs', 'wantAliveRefs'],
       refKinds: npcRefKinds,
-      handle: (slice, e) => {
+      handle: (slice, e, ctx) => {
         if (slice.active) return { reject: 'a fight is already in progress' };
         // A ship battle (D-517): the battles feature checks the words against the dated classes and builds it, or refuses.
         const ships = typeof e['ships'] === 'string' ? e['ships'].trim() : '';
@@ -504,14 +553,17 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         }
         const opponentRefs = e['opponentRefs'] as string[];
         if (!opponentRefs.length && !groups.length) return { reject: 'combatStarted needs opponents' };
+        // The code decides the stakes (m9-playtest-fixes A1, D-589): the narrator's are a request, granted only where state allows.
+        const decided = decideStakes(ctx.state, { opponentRefs, minionGroups: groups, asked: e['stakes'] as CombatStakes });
+        if (decided.stakes !== e['stakes']) notes.push(`stakes: the narrator asked ${String(e['stakes'])}; the code's are ${decided.stakes} (${decided.reason})`);
         const pending = pendingFightSchema.parse({
           opponentRefs,
           minionGroups: groups,
-          stakes: e['stakes'],
+          stakes: decided.stakes,
           terrainTags,
           ambushClaim: e['ambushClaim'] === true,
           engagedElsewhere: (e['engagedElsewhereRefs'] as string[] | undefined) ?? [],
-          sparringMode: e['stakes'] === 'spar' ? ((e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null) : null,
+          sparringMode: decided.stakes === 'spar' && e['stakes'] === 'spar' ? ((e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null) : null,
           wantAlive: ((e['wantAliveRefs'] as string[] | undefined) ?? []).filter((r) => opponentRefs.includes(r)),
         });
         return { slice: { ...slice, pending }, notes: [...notes, 'fight deferred to the next turn (D-29)'], ...(unread.length ? { emit: unread } : {}) };
@@ -541,10 +593,21 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         if (slice.active) return { reject: 'a fight is already in progress' };
         const spec: PendingFight | null = e['fromPending']
           ? slice.pending
-          : { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: ((e['minionGroups'] as { kind: string; count: number; weapon?: WeaponKind; wantAlive?: boolean }[] | undefined) ?? []).map((g) => ({ kind: g.kind, count: Math.min(MINION_COUNT.max, Math.max(MINION_COUNT.min, g.count)), ...(g.weapon ? { weapon: g.weapon } : {}), ...(g.wantAlive ? { wantAlive: true } : {}) })), stakes: (e['stakes'] as CombatStakes) ?? 'serious', terrainTags: ((e['terrainTags'] as string[]) ?? []).filter((t) => TERRAIN_IDS.includes(t)), ambushClaim: false, engagedElsewhere: [], sparringMode: (e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null, wantAlive: (e['wantAliveRefs'] as string[] | undefined) ?? [] };
+          : { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: ((e['minionGroups'] as { kind: string; count: number; weapon?: WeaponKind; wantAlive?: boolean }[] | undefined) ?? []).map((g) => ({ kind: g.kind, count: Math.min(MINION_COUNT.max, Math.max(MINION_COUNT.min, g.count)), ...(g.weapon ? { weapon: g.weapon } : {}), ...(g.wantAlive ? { wantAlive: true } : {}) })), stakes: (e['stakes'] as CombatStakes | undefined) ?? decideStakes(ctx.state, { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: (e['minionGroups'] as unknown[] | undefined) ?? [] }).stakes, terrainTags: ((e['terrainTags'] as string[]) ?? []).filter((t) => TERRAIN_IDS.includes(t)), ambushClaim: false, engagedElsewhere: [], sparringMode: (e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null, wantAlive: (e['wantAliveRefs'] as string[] | undefined) ?? [] };
         if (!spec) return { reject: 'no pending fight' };
+        // A marked traitor opens serious from the first exchange (m9-playtest-fixes A1c, D-589), whatever began it (a spar, the
+        // next bout, the NPC's own request); the opening records the reveal.
+        const traitors = spec.opponentRefs.filter((ref) => selectTraitorAgainstPlayer(ctx.state, ref) !== null);
+        const opened: PendingFight = traitors.length && (spec.stakes === 'spar' || spec.stakes === 'skirmish') ? { ...spec, stakes: 'serious', sparringMode: null } : spec;
         const id = `fight-${slice.seq}`;
-        const r = startFight(ctx.state, spec, id);
+        const r = startFight(ctx.state, opened, id);
+        const reveal: GameEvent[] = traitors.filter((ref) => !selectTraitorAgainstPlayer(ctx.state, ref)!.revealed).map((ref) => ({ type: 'allegianceRevealed', npcRef: ref }));
+        if (traitors.length) {
+          r.active = { ...r.active, betrayal: traitors.map((ref) => selectNpc(ctx.state, ref)!.name) };
+          r.notes.push(`BETRAYAL: ${traitors.map((ref) => { const m = selectTraitorAgainstPlayer(ctx.state, ref)!; return `${selectNpc(ctx.state, ref)!.name} secretly serves ${m.serves}${m.note ? ` (${m.note})` : ''}`; }).join('; ')}: narrate the opening as a betrayal`);
+        }
+        if (instructorsStopFor(ctx.state, opened.stakes, traitors, opened.opponentRefs, opened.minionGroups.length > 0)) r.active = { ...r.active, instructorsStop: true };
+        r.emit.unshift(...reveal);
         if (!r.active.duel.opponents.length) return { reject: 'no opponent could join the fight' };
         const played = e['playOut'] === true && r.active.session ? { ...r.active, session: { ...r.active.session, playing: true } } : r.active;
         // A field fight (m9-tune A3): begun on a mission, with real stakes, not a dev command's.
@@ -570,6 +633,51 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           return { slice: c.slice, emit: [...r.emit, ...c.emit], notes: [...r.notes, `the player character cannot fight (${text}): the fight ends at once`, ...c.notes], rng: c.rng };
         }
         return { slice: begun, emit: r.emit, notes: r.notes, rng: r.rng };
+      },
+    },
+    /**
+     * A spar ends and a real fight opens (m9-playtest-fixes A1d, D-589). player: the player chooses to strike for real (Order
+     * standing is lost and the partner records the hostility; the dark side's pressure waits for the alignment system, a stub
+     * today). engine: a backed reveal or a traitor's attack.
+     */
+    sparEscalated: {
+      schema: z.object({ type: z.literal('sparEscalated'), why: z.string().max(160), by: z.enum(['player', 'traitor', 'narrator']) }),
+      sources: ['player', 'engine'],
+      handle: (slice, e, ctx) => {
+        const active = slice.active;
+        if (!active || active.stakes !== 'spar') return { reject: 'no spar in progress to escalate' };
+        const duel = { ...(active.duel as DuelState), rng: ctx.state.meta.rngState };
+        const c = escalateSpar(slice, ctx.state, active, duel, String(e['why']));
+        const extra: GameEvent[] = [];
+        if (e['by'] === 'player') {
+          const partners = Object.values(active.meta).map((m) => m.npcId).filter((id): id is string => id !== null);
+          for (const id of partners) extra.push({ type: 'hostilityRecorded', npcRef: id, why: 'struck for real in a spar' });
+          if (ctx.state.character.path === 'jedi' || ctx.state.character.path === 'sith') extra.push({ type: 'orderStandingLost', cause: 'struck a sparring partner for real', points: STRIKE_FOR_REAL.standing });
+        }
+        return { slice: c.slice, emit: [...c.emit, ...extra], notes: c.notes, rng: c.rng };
+      },
+    },
+    /**
+     * The narrator says an NPC's hostility comes out (a sparring partner turns on the player). Accepted only when state backs it (a
+     * traitor mark, a recorded hostility or grudge, an enemy faction); refused and logged otherwise. During a spar with that NPC the
+     * spar escalates by ending (A1d).
+     */
+    hostilityRevealed: {
+      schema: z.object({ type: z.literal('hostilityRevealed'), npcRef: z.string(), why: z.string().max(160) }),
+      sources: ['ai'],
+      narrative: (s) => s.combat.active !== null && s.combat.active.stakes === 'spar',
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const npc = selectNpc(ctx.state, id);
+        if (!npc) return { reject: `unknown npc ${id}` };
+        const backed = selectHostilityBacked(ctx.state, id);
+        if (!backed) return { reject: `hostilityRevealed refused: nothing in state backs a hostility from ${npc.name} (no hidden allegiance, recorded grudge or enemy faction)` };
+        const emit: GameEvent[] = [{ type: 'hostilityRecorded', npcRef: id, why: `${String(e['why']).slice(0, 100)} (${backed})` }];
+        const active = slice.active;
+        if (active && active.stakes === 'spar' && Object.values(active.meta).some((m) => m.npcId === id)) emit.push({ type: 'sparEscalated', why: `${npc.name}'s hostility comes out (${backed})`, by: 'narrator' });
+        return { slice, emit, notes: [`${npc.name}'s hostility accepted (${backed})`] };
       },
     },
     /**

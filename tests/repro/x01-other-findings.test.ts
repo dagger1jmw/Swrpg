@@ -27,7 +27,9 @@ describe('X2: a dialogue or investigate check from a choice rolls at level 0', (
   it('asking with a known NPC as the target uses a skill of the character', async () => {
     const k = withKalo((await jared('x2')).state);
     const s = advanceTime(REGISTRY, k.state, { seconds: 60, reason: 'scene', source: 'turnDraft' }).state;
-    const r = resolveTurn(REGISTRY, s, { actionType: 'dialogue', targets: [k.kalo], references: [], unknownNames: [] } as never, { text: 'Ask Kalo if he is excited to leave the Temple' });
+    // Corrected for m9-playtest-fixes A5 (D-593): a plain question to a friend rolls nothing now, so the check here is a contested
+    // one (talking Kalo into something he has reason to refuse).
+    const r = resolveTurn(REGISTRY, s, { actionType: 'dialogue', targets: [k.kalo], references: [], unknownNames: [], contested: true } as never, { text: 'Talk Kalo into sneaking out of the Temple with you' });
     const card = r.draft.checks[0]!;
     expect(card, 'a check was rolled').toBeDefined();
     expect(card.skillId, `skill ${card.skillId}, level bonus ${card.levelBonus}`).not.toBeNull();

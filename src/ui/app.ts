@@ -943,6 +943,7 @@ export class App {
       ctx: selectTraitContext(s),
       origin: q.origin,
       current: { temperament: created(['temperament']), scarOrTie: created(['scar', 'tie']) },
+      window: { from: q.fromAge, to: q.toAge },
       onDone: (d) => void finish([{ type: 'formativeQuizTaken', answers: d.answers, ...(d.traits ? { traits: d.traits } : {}) }]),
       onDecline: () => void finish([{ type: 'formativeQuizTaken', answers: [] }]),
     });

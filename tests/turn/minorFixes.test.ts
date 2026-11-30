@@ -57,6 +57,8 @@ describe("18: a surrender puts the player at the opponent's mercy (D-218)", () =
     s = { ...s, meta: { ...s.meta, rngState: seedRng(seed) } };
     s = applyEvents(REGISTRY, s, [{ type: 'npcIntroduced', name: 'Duelist 4', species: 'human', faction, role, ageApprox: 35, description: 'an armed duelist' }], { source: 'ai' }).state;
     const id = Object.values(s.npcs.byId).find((n) => n.name === 'Duelist 4')!.id;
+    // m9-playtest-fixes A1 (D-589): a lethal fight with a fellow Jedi needs a hostility in state (a renegade's grudge here).
+    if (faction === 'jediOrder') s = applyEvents(REGISTRY, s, [{ type: 'hostilityRecorded', npcRef: id, why: 'a renegade (test)' }], { source: 'engine' }).state;
     s = applyEvents(REGISTRY, s, [{ type: 'combatStarted', opponentRefs: [id], stakes: 'lethal', terrainTags: ['flatFloor'] }], { source: 'ai' }).state;
     s = resolveTurn(REGISTRY, s, null, { beat: { action: 'narrate' } as CombatActionInput }).state;
     return resolveTurn(REGISTRY, s, null, { beat: { action: 'tactic', tactic: 'surrender' } as CombatActionInput }).state.combat.last!.playerFate;

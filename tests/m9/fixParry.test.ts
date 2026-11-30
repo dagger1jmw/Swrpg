@@ -3,6 +3,7 @@
 // steel to create an opening" and "Parry" each became only "stance (defensive)", shown as "0 exchanges · no effect ·
 // Nothing happens"; repeating it did nothing. Root cause: the defend words were a stance-only word group (D-179) and the
 // intent read them as a lone stance step; a sequence with only a stance attempted nothing, so the beat was noEffect.
+import { withJediPartner } from '../support/spar';
 import { describe, expect, it } from 'vitest';
 import { DEFEND, MISSED_STRIKE_STEP, STRIKE_AT, STRIKE_MIN_MARGIN } from '../../src/data/combat.config';
 import { resolveExchange, startDuel, type DefendOutcome, type DuelState, type ExchangeRecord, type Fighter } from '../../src/engine/duel';
@@ -188,7 +189,10 @@ describe('the defend exchange: the opponent strikes, the player defends, the exi
 async function inFight(spar = false): Promise<GameState> {
   let s = await devCharacter('knight', 30);
   s = { ...s, meta: { ...s.meta, rngState: seedRng(spar ? 'parry-spar' : 'parry') } };
-  s = applyEvents(REGISTRY, s, [{ type: 'combatStarted', opponentRefs: [], minionGroups: [{ kind: 'thug', count: 2 }], stakes: spar ? 'spar' : 'serious', terrainTags: ['flatFloor'], ...(spar ? { sparringMode: 'trainingSaber' as const } : {}) }], { source: 'ai' }).state;
+  // m9-playtest-fixes A1 (D-589): two thugs are an armed force, never sparring partners; a spar is with a partner of the Order in a salle.
+  const partner = spar ? withJediPartner(s) : null;
+  if (partner) s = partner.state;
+  s = applyEvents(REGISTRY, s, [{ type: 'combatStarted', opponentRefs: partner ? [partner.id] : [], minionGroups: partner ? [] : [{ kind: 'thug', count: 2 }], stakes: spar ? 'spar' : 'serious', terrainTags: ['flatFloor'], ...(spar ? { sparringMode: 'trainingSaber' as const } : {}) }], { source: 'ai' }).state;
   // A spar starts on the turn that acts (a narrate beat would resolve a montage session at once, D-168).
   return spar ? s : resolveTurn(REGISTRY, s, null, { beat: { action: 'narrate' } as CombatActionInput }).state;
 }

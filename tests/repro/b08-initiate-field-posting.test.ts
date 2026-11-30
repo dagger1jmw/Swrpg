@@ -31,12 +31,13 @@ const CHOICES = ['Ask where you will be sent for your field assignment', 'Board 
 
 describe('B8: an Initiate is posted to the front by the narrator', () => {
   it('the mission guard catches the sentences the narrator used', () => {
-    const missed = NARRATED.filter((s) => !hintsAtMission(s));
+    // Corrected for m9-playtest-fixes A7 (D-594): the guard reads the rank and duty, so it is asked for an Initiate's turn.
+    const missed = NARRATED.filter((s) => !hintsAtMission(s, { noMissions: true }));
     expect(missed, `${missed.length} of ${NARRATED.length} sentences pass the guard`).toEqual([]);
   });
 
   it('the mission guard catches the choices the narrator offered', () => {
-    const missed = CHOICES.filter((s) => !hintsAtMission(s));
+    const missed = CHOICES.filter((s) => !hintsAtMission(s, { noMissions: true }));
     expect(missed, `${missed.length} of ${CHOICES.length} choices pass the guard`).toEqual([]);
   });
 

@@ -84,7 +84,8 @@ export const dutySliceSchema = z.object({
   /** The day after a mission's end: a home day whatever the setting (opt-2 D5b). */
   homeDay: z.number().int().nullable(),
   /** A skip stopped before its end (a home day, an assignment, news): the day it was going to, for "Resume the skip". */
-  resume: z.object({ targetDay: z.number().int() }).nullable(),
+  /** label: the skip's own name, kept when it is resumed (m9-playtest-fixes A10, D-598). */
+  resume: z.object({ targetDay: z.number().int(), label: z.string().max(80).optional() }).nullable(),
   /** A home base recorded when duty first saw the character (not for a Jedi: the Order's seat of the year is theirs). */
   home: z.object({ name: z.string().max(80), planet: z.string().max(80).nullable() }).nullable(),
   log: z.array(z.object({ day: z.number().int(), what: z.string().max(160) })),

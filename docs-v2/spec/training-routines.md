@@ -1,5 +1,7 @@
 # Training routines (v1)
 
+**Amended by m9-playtest-fixes (29 Nov 2026; D-591, D-592, D-596, D-598):** a locked block trains the skill it names (a picker for activities with more than one primary; the fallback is the first option); one priority per skill. The young Initiate's Order row scales by age (3 h to 12.5, 3.5 h at 13) so standard leaves 1 h and push 2 h (the default template gives the saber class those hours back); the preview states the split and names starved priorities. Taught Order blocks need their teacher (instructors at the home base, the master present), else solo. A skip trains the rest of its first day; one day count (calendar days) for the card, the chapter and the narrator.
+
 Built in M4: the scheduler (src/features/routines/scheduler.ts), the day loop (src/state/advanceRoutine.ts),
 the preview (src/state/routinePreview.ts) and the report (src/state/montageReport.ts). Choices made while
 building: D-128 (defaults), D-129 (AI suggestions), D-130 (timed day segments), D-137 (relationships), D-140

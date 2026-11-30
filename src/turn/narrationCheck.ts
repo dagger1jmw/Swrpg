@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -514,6 +514,12 @@ export interface KnownWounds {
   captors?: { kind: string | null; noun: string; group: string } | null;
   /** A mission's check stage that waited this turn and was not rolled (m9-release A2): its label. */
   stageWaiting?: string | null;
+  /** The mission guard's scope (m9-playtest-fixes A6, A7): a rank with no missions; the engine's own summons this turn. */
+  mission?: MissionScope;
+  /** The stored location changed this turn (m9-playtest-fixes A8): narrated travel is checked against it. */
+  locationChanged?: boolean;
+  /** The stored place's name, for the travel check's text. */
+  placeName?: string;
 }
 
 function misplacedIssues(narrative: string, draft: TurnDraft, known: KnownWounds): NarrationIssue[] {
@@ -741,8 +747,30 @@ const MISSION_HINT = /\b(?:your|a|the|another)\s+(?:next|new|fresh|upcoming|comi
  */
 const MISSION_SUMMONS = /\bsummons\b|\bsummon(?:ed|ing|s)?\s+(?:you|him|her|them|the\s+knight|the\s+padawan)\b|\bsummon(?:ed|ing|s)?\b[^.!?]{0,40}\b(?:council|masters|command|general|commander)\b|\b(?:council|masters|commander|general)\b[^.!?]{0,30}\b(?:calls?\s+for\s+you|has\s+called\s+(?:for\s+)?you|requests?\s+your\s+presence|wish(?:es)?\s+to\s+see\s+you|wants?\s+to\s+see\s+you|asks?\s+(?:to\s+see|for)\s+you)\b|\byour\s+presence\s+is\s+(?:requested|required)\b|\breport\s+(?:at\s+once\s+|immediately\s+)?to\s+the\s+(?:high\s+)?(?:council|commander|general|command)\b|\b(?:new|fresh)\s+orders\b/i;
 
-/** Text that assigns, offers or hints at a mission (A7) or calls the character to one (m9-release A4): a narration's sentence or a choice. */
-export const hintsAtMission = (text: string): boolean => MISSION_HINT.test(text) || MISSION_SUMMONS.test(text);
+/**
+ * For a rank that gets no missions (m9-playtest-fixes A7, D-594), the idea, not a phrase: a deployment, a posting, a field
+ * assignment, the front, a staging area, a departure from the home base, a promotion or an assigned master (invented list, read
+ * only on those turns, where none of it can be true).
+ */
+const NO_MISSION_IDEA = /\b(?:deploy(?:ed|ing|ment|ments|s)?|postings?|posted\s+(?:to|at|on)|field\s+(?:assignments?|conditions|dut(?:y|ies)|operations?|deployments?|postings?|work|service)|front\s+lines?|(?:to|at|for|toward|towards)\s+the\s+front\b(?!\s+of)|staging\s+(?:areas?|grounds?|points?)|transport\s+(?:bays?|designation)|depart(?:ure|ures|s|ed|ing)?|leav(?:e|es|ing)\s+(?:for|the\s+temple|the\s+academy|coruscant)|beyond\s+the\s+(?:sanctuary|temple|academy)|advance\s+your\s+training|next\s+step\s+in\s+your\s+(?:apprenticeship|training)|promot(?:e|ed|es|ing|ion|ions)|liaison\s+dut(?:y|ies)|tactical\s+support|station\s+commander|assignments?|assigned\s+(?:to|as|a\s+master|you)|(?:your|a)\s+new\s+master|take\s+you\s+as\s+(?:a\s+|his\s+|her\s+|their\s+)?(?:padawan|apprentice)|where\s+you\s+will\s+be\s+sent|sent\s+(?:to|out|straight|away))\b/i;
+/** Any summons, for a no-missions rank: the engine's own summons is exempt (A6). */
+const ANY_SUMMONS = /\bsummon\w*/i;
+
+/** What the mission guard reads (A6, A7): a rank with no missions; the engine's own summons in play this turn. */
+export interface MissionScope {
+  noMissions?: boolean;
+  engineSummons?: boolean;
+}
+
+/**
+ * Text that assigns, offers or hints at a mission (A7) or calls the character to one (m9-release A4): a narration's sentence or a
+ * choice. The scope (m9-playtest-fixes A6, A7) exempts the engine's own summons and, for a rank with no missions, catches the idea.
+ */
+export const hintsAtMission = (text: string, scope: MissionScope = {}): boolean => {
+  if (MISSION_HINT.test(text)) return true;
+  if (!scope.engineSummons && (MISSION_SUMMONS.test(text) || (scope.noMissions === true && ANY_SUMMONS.test(text)))) return true;
+  return scope.noMissions === true && NO_MISSION_IDEA.test(text);
+};
 
 /**
  * A waiting stage told as decided (m9-release A2): spotted, an alarm, slipping in unseen, when the code rolled nothing on the stage
@@ -757,10 +785,45 @@ function stageIssues(narrative: string, stage: string | null | undefined): Narra
 }
 
 const MISSION_TEXT = 'only the code assigns missions: do not assign, offer or hint at a new mission, assignment or posting (none was assigned this turn)';
+const NO_MISSIONS_TEXT = 'this rank gets no missions: the character lives at the home base; never deploy, post, promote, assign a master or send them away (the code alone does)';
 
-function missionIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
+function missionIssues(narrative: string, draft: TurnDraft, scope: MissionScope = {}): NarrationIssue[] {
   if (draft.applied.some((a) => a.event.type === 'missionAssigned')) return [];
-  return sentencesOf(narrative).filter((s) => hintsAtMission(s)).map((sentence) => ({ kind: 'missionOffered' as const, text: MISSION_TEXT, sentence }));
+  return sentencesOf(narrative).filter((s) => hintsAtMission(s, scope)).map((sentence) => ({ kind: 'missionOffered' as const, text: scope.noMissions ? NO_MISSIONS_TEXT : MISSION_TEXT, sentence }));
+}
+
+/**
+ * Departure or arrival words when the stored location did not change (m9-playtest-fixes A8, D-596; invented list): boarding a
+ * transport, a lift-off, a jump to hyperspace, setting out for or arriving at another world.
+ */
+const DEPART_ARRIVE = /\b(?:board(?:s|ed|ing)?\s+(?:the|a|an)\s+(?:\w+\s+){0,2}(?:transport|shuttle|ship|freighter|cruiser|vessel|liner|starship|gunship)|(?:lifts?|lifted|lifting)\s+off|(?:jump(?:s|ed|ing)?|plung(?:e|es|ed|ing)|enter(?:s|ed|ing)?|leap(?:s|t|ed)?)\s+(?:in)?to\s+hyperspace|void\s+of\s+hyperspace|depart(?:s|ed|ing)?\s+for|set(?:s|ting)?\s+out\s+for|bound\s+for\s+the|arriv(?:e|es|ed|ing)\s+(?:at|on)\s+(?:the\s+)?(?:planet|world|staging|station|spaceport|docking|front|fleet))\b/i;
+
+function travelIssues(narrative: string, draft: TurnDraft, known: KnownWounds): NarrationIssue[] {
+  if (known.locationChanged !== false || (draft.travel && draft.travel.ok)) return [];
+  const text = `the character did not travel: the stored place is still ${known.placeName ?? 'where they were'}; narrate no boarding, lift-off, hyperspace jump or arrival elsewhere`;
+  return sentencesOf(narrative).filter((s) => DEPART_ARRIVE.test(s)).map((sentence) => ({ kind: 'travelNotStored' as const, text, sentence }));
+}
+
+const DAY_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five', 'twenty-six', 'twenty-seven', 'twenty-eight', 'twenty-nine', 'thirty'];
+const DAY_COUNT = new RegExp(`\\b(\\d{1,3}|${[...DAY_WORDS].reverse().join('|')})\\s+(?:full\\s+|long\\s+|more\\s+)?days?\\b`, 'gi');
+
+/** A jump's narrated day count that differs from the days it completed (m9-playtest-fixes A10, D-598): "thirteen days" for one. */
+function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
+  const done = draft.jump?.report?.daysCompleted;
+  if (done === undefined) return [];
+  const text = `the skip completed ${done} day${done === 1 ? '' : 's'}: never narrate a different number of days`;
+  const out: NarrationIssue[] = [];
+  for (const s of sentencesOf(narrative)) {
+    for (const m of s.matchAll(DAY_COUNT)) {
+      const w = m[1]!.toLowerCase();
+      const n = /^\d+$/.test(w) ? Number(w) : DAY_WORDS.indexOf(w);
+      if (n > 0 && n !== done) {
+        out.push({ kind: 'dayCountWrong', text, sentence: s });
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -775,8 +838,10 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...misplacedIssues(narrative, draft, known));
   issues.push(...lastingIssues(narrative, lastingViews(draft.combat && !draft.combat.quiet ? draft.combat : null, known.lasting ?? [])));
   issues.push(...captorIssues(narrative, known.captors ?? null));
-  issues.push(...missionIssues(narrative, draft));
+  issues.push(...missionIssues(narrative, draft, known.mission ?? {}));
   issues.push(...stageIssues(narrative, known.stageWaiting));
+  issues.push(...travelIssues(narrative, draft, known));
+  issues.push(...dayCountIssues(narrative, draft));
   return issues;
 }
 
@@ -806,7 +871,7 @@ export function rewordable(narrative: string, issues: readonly NarrationIssue[],
 export function settleNarration(narrative: string, draft: TurnDraft, issues: readonly NarrationIssue[], recheck: Recheck): NarrationSettled {
   const reworded = rewordable(narrative, issues, recheck);
   if (reworded !== null) return { narrative: reworded, how: 'reworded' };
-  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && !(i.kind === 'woundMisplaced' && !draft.combat));
+  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && !(i.kind === 'woundMisplaced' && !draft.combat));
   if (draft.combat && combatWrong) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
   const bad = new Set(issues.map((i) => i.sentence));
   // Paragraphs kept, as in the repair.

@@ -172,7 +172,7 @@ export interface QuizDone {
  * The quiz screens: one scene at a time (3 or 4 fixed choices and an optional line of the player's own), then the
  * suggestions to accept or keep. Self-contained: it redraws its own box.
  */
-export function quizScreens(plan: QuizPlan, opts: { seed: string; ctx: TraitContext; origin: string; current?: { temperament: string; scarOrTie: string }; onDone(d: QuizDone): void; onDecline(): void }): HTMLElement {
+export function quizScreens(plan: QuizPlan, opts: { seed: string; ctx: TraitContext; origin: string; current?: { temperament: string; scarOrTie: string }; window?: { from: number; to: number }; onDone(d: QuizDone): void; onDecline(): void }): HTMLElement {
   const box = el('div', { class: 'card quiz' });
   const answers: QuizAnswer[] = [];
   const draw = (): void => {
@@ -182,6 +182,8 @@ export function quizScreens(plan: QuizPlan, opts: { seed: string; ctx: TraitCont
       const note = input({ type: 'text', maxlength: '120', placeholder: 'Optional: a line of your own (colour for the narrator)', 'aria-label': 'Your note' });
       box.replaceChildren(
         el('p', { class: 'hint', text: `Formative years: scene ${i + 1} of ${plan.events.length}` }),
+        // A12 (D-600): the scenes are memories of the years already behind the character, never something happening now.
+        ...(opts.window ? [el('p', { class: 'hint', text: `These scenes are from the years you skipped (age ${Math.floor(opts.window.from)} to ${Math.floor(opts.window.to)}): memories, not what happens next.` })] : []),
         el('strong', { text: e.title }),
         el('p', { text: e.text }),
         ...e.choices.map((c) => el('button', { class: 'choice', text: c.label, on: { click: () => (answers.push({ eventId: e.id, choiceId: c.id, ...(note.value.trim() ? { note: note.value.trim() } : {}) }), draw()) } })),

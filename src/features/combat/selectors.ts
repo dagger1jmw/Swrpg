@@ -21,6 +21,7 @@ export const selectPlanReady = (s: GameState, npcId: string): boolean => planRea
 export const selectFates = (s: GameState): CombatSlice['fates'] => s.combat.fates.filter((f) => fateIsLive(s, f));
 export { npcPursuer, resolveHoldTurn, selectConcealment, selectHoldSetting, selectNpcTier, type HoldTurn } from './holds';
 export type { ActiveFight, FightSummary, PendingFight } from './combat';
+export { decideStakes, saysStrikeForReal, selectAtTrainingPlace, selectHostilityBacked, selectTempleUnderAttack } from './stakes';
 /** The level the player fights at with their loadout's skill (a form, the blaster, melee or Agility). */
 export const selectPlayerFightingLevel = (s: GameState): number => buildPlayerFighter(s).level;
 /**

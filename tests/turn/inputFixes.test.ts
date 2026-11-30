@@ -1,5 +1,6 @@
 // Input fixes from combat pass 1 (D-199): typed words end a sparring session; a typed rest with care starts a care
 // period and rests instead of training; a failed feint is a beat with its dice; the initiative warning.
+import { inSalle } from '../support/spar';
 import { describe, expect, it } from 'vitest';
 import type { Intent } from '../../src/ai/schemas/intent';
 import { PROMPTS } from '../../src/ai/prompts';
@@ -18,7 +19,8 @@ const beat = (action: string): { beat: CombatActionInput } => ({ beat: { action 
 const fightIntent: Intent = { actionType: 'fight', targets: [], references: [], unknownNames: [] };
 
 async function sparring(): Promise<GameState> {
-  const base = await devCharacter('padawan', 16);
+  // m9-playtest-fixes A1 (D-589): a spar happens in a training place.
+  const base = inSalle(await devCharacter('padawan', 16));
   let s = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name: 'Master Oren Vash', species: 'human', faction: 'jediOrder', role: 'jediMaster', ageApprox: 50, description: '' }], { source: 'ai' }).state;
   const id = Object.values(s.npcs.byId).find((n) => n.name === 'Master Oren Vash')!.id;
   s = applyEvents(REGISTRY, s, [{ type: 'combatStarted', opponentRefs: [id], minionGroups: [], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state;

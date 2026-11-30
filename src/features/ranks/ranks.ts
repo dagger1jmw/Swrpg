@@ -39,6 +39,13 @@ export const ranksSliceSchema = z.object({
   service: z.object({ ladderId: z.string(), rung: z.number().int().min(0), since: z.number().int(), deeds: z.number().int().min(0), enlisted: z.boolean().optional() }).optional(),
   /** A training programme the character is enrolled in (m8-skills, D-513; data/trainingProgrammes.ts), to its end day. */
   programme: z.object({ id: z.string(), startDay: z.number().int(), endDay: z.number().int() }).optional(),
+  /**
+   * The Initiate's milestones told (m9-playtest-fixes A9, D-599): the day the Trials opened and the day of the warning a year before
+   * the Council of Reassignment. Each told once, with a skip stop. Absent = not told.
+   */
+  told: z.object({ trialsOpen: z.number().int().optional(), corpsWarning: z.number().int().optional() }).optional(),
+  /** The Knight who chose the character as a Padawan (A9), offered as the master in one press until set. Absent = none. */
+  chosenBy: z.string().optional(),
 });
 export type RanksSlice = z.infer<typeof ranksSliceSchema>;
 

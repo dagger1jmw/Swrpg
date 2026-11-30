@@ -57,10 +57,23 @@ export const PADAWAN_FORCE_HOURS: readonly (readonly [number, number])[] = [
   [17, 1],
 ];
 
+/**
+ * The young Initiate's scaled hours (m9-playtest-fixes A4, D-592; invented, to tune): the saber block is 1 h to 10 and 1.5 h by 13
+ * (the row is 3 h to 12.5, 3.5 h at 13), so with the budget of a child (easy 3 / standard 4 / push 5 to 10) a standard day leaves at
+ * least 1 h for the player's priorities and push at least 2 h, and easy is never over its budget, at every Initiate age (the flat
+ * 4 h left standard 0 h and put easy 1 h over). Study keeps its hour: it opens the saber gate (Force Knowledge 4, D-460). With no
+ * priorities of the player's, the default template gives the saber class its cut hours back first (scheduler), so the Average and
+ * NPCs keep their curve (Jared, 29 Nov 2026).
+ */
+export const INITIATE_SABER_HOURS: readonly (readonly [number, number])[] = [
+  [10, 1],
+  [13, 1.5],
+];
+
 export const ORDER_REQUIREMENTS: Readonly<Record<string, readonly RequirementBlock[]>> = {
   // D-459 (Jared): the saber block follows the Initiate lightsaber curriculum (data/initiateCurriculum.ts).
   initiate: [
-    { activityId: '$initiateSaber', hours: 2, instructor: 'instructor', primary: '$curriculum' },
+    { activityId: '$initiateSaber', hours: 2, instructor: 'instructor', primary: '$curriculum', hoursByAge: INITIATE_SABER_HOURS },
     { activityId: 'forceControlDrill', hours: 0.5, instructor: 'instructor', primary: 'forceControl' },
     { activityId: 'senseAwareness', hours: 0.5, instructor: 'instructor', intensity: 'standard' },
     { activityId: 'forceLore', hours: 1, instructor: 'instructor' },

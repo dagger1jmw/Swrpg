@@ -1,6 +1,7 @@
 // M5 step 5d: the combat feature (architecture §2-3; rolls.md §3-6; combat-xp §1-3; D-143..D-157): deferred start,
 // beats, health sync, combat XP from the real duel log, fates and death, combatEnded, engagement, sparring modes.
 import { TEST_YEAR } from '../support/dates';
+import { withJediPartner } from '../support/spar';
 import { describe, expect, it } from 'vitest';
 import { absDayFromDate, addSeconds, toAbsSecond } from '../../src/engine/calendar';
 import { FATE_CHOICE_EXPIRY } from '../../src/data/combat.config';
@@ -60,7 +61,8 @@ describe('starting a fight', () => {
     expect(p.state.combat.pending!.minionGroups[0]!.count).toBe(12);
   });
   it('a spar uses the rank default mode (D-144): a Padawan spars with controlled live blades', () => {
-    const { s, id } = withNpc(fresh('padawan', 30), 'Tavik', 'padawan', 16);
+    // m9-playtest-fixes A1 (D-589): a spar is with a partner of the Order in a training place (Tavik was of the Sith Empire).
+    const { state: s, id } = withJediPartner(fresh('padawan', 30), 'Tavik', 'padawan', 16);
     const f = begin(s, [id], 'spar');
     expect(f.combat.active!.sparring).toBe('controlled');
   });
@@ -308,8 +310,12 @@ describe('sparring stakes (D-144 as amended by D-172)', () => {
       startingXp: { juyo: xpForLevel(40), forceSense: xpForLevel(40), endurance: xpForLevel(40), willpower: xpForLevel(40) },
       rank: 'apprentice',
     });
+  // m9-playtest-fixes A1 (D-589): the Sith apprentice spars with the master (the master's lesson); the Jedi with a Jedi partner.
   const spar = (s0: GameState, mode?: string) => {
-    const { s, id } = withNpc(s0, 'Darth Kain', 'sithLord', 60);
+    const jedi = s0.character.path === 'jedi';
+    const made = jedi ? withJediPartner(s0, 'Bela Tor') : (() => { const w = withNpc(s0, 'Darth Kain', 'sithLord', 60); return { state: engine(w.s, [{ type: 'masterSet', npcRef: w.id }]).state, id: w.id }; })();
+    const s = made.state;
+    const id = made.id;
     const p = ai(s, [{ type: 'combatStarted', opponentRefs: [id], stakes: 'spar', terrainTags: ['flatFloor'], ...(mode ? { sparringMode: mode } : {}) }]);
     expect(p.rejected).toEqual([]);
     return engine(p.state, [{ type: 'fightBegun', fromPending: true }]);

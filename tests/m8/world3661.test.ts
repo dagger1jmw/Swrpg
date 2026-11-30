@@ -409,13 +409,13 @@ describe('a scene outcome, end to end', () => {
   it('the orders seen, carried out and believed: the engine sets the flags and the strike comes closer to failing', () => {
     let s = meet(defector(), 'lore:adraas').s;
     s = applyEvents(REG, s, [{ type: 'locationIntroduced', name: 'Korriban', kind: 'planet', region: 'x', description: 'x', moveHere: true }], { source: 'ai' }).state;
-    for (let i = 0; i < 200 && !(s.flags.set.includes('sceneOutcome:strike-proof') && net(s).progress[TAG]?.known['know.strike']?.met); i++) s = turn(s, { actionType: 'investigate', skillId: 'investigation' });
+    for (let i = 0; i < 200 && !(s.flags.set.includes('sceneOutcome:strike-proof') && net(s).progress[TAG]?.known['know.strike']?.met); i++) s = turn(s, { actionType: 'investigate', skillId: 'investigation', contested: true });
     expect(s.flags.set).toContain('sceneOutcome:strike-proof');
     s = go(s, s.clock.now.day + 1);
     expect(net(s).progress[TAG]!.known['know.proof']!.met).toBe(true);
     const zym = meet(s, 'lore:zym');
     s = zym.s;
-    for (let i = 0; i < 200 && !s.flags.set.includes('sceneOutcome:coruscant-warned') && s.clock.now.day < at(3653, 6, 1); i++) s = turn(s, { actionType: 'dialogue', targets: [zym.id], skillId: 'charisma' });
+    for (let i = 0; i < 200 && !s.flags.set.includes('sceneOutcome:coruscant-warned') && s.clock.now.day < at(3653, 6, 1); i++) s = turn(s, { actionType: 'dialogue', targets: [zym.id], skillId: 'charisma', contested: true });
     expect(s.flags.set).toContain('sceneOutcome:coruscant-warned');
     s = go(s, s.clock.now.day + 1);
     expect(net(s).progress[TAG]!.points).toBeGreaterThanOrEqual(3); // the flag is a major fact
@@ -423,14 +423,14 @@ describe('a scene outcome, end to end', () => {
   it('a Jedi on Coruscant cannot learn the target, whatever they sense or ask', () => {
     let s = meet(game(at(3654, 8)), 'lore:adraas').s;
     s = applyEvents(REG, s, [{ type: 'locationIntroduced', name: 'Korriban', kind: 'planet', region: 'x', description: 'x', moveHere: true }], { source: 'ai' }).state;
-    for (let i = 0; i < 20; i++) s = turn(s, { actionType: 'investigate', skillId: i % 2 ? 'forceSense' : 'investigation' });
+    for (let i = 0; i < 20; i++) s = turn(s, { actionType: 'investigate', skillId: i % 2 ? 'forceSense' : 'investigation', contested: true });
     expect(net(s).progress[TAG]).toBeUndefined();
   });
   it('without foreknowledge the same warning counts for nothing', () => {
     let s = game(at(3654, 8));
     const zym = meet(s, 'lore:zym');
     s = zym.s;
-    for (let i = 0; i < 30; i++) s = go(resolveTurn(REG, s, { actionType: 'dialogue', targets: [zym.id], references: [], unknownNames: [], skillId: 'charisma' } as never).state, s.clock.now.day + 1);
+    for (let i = 0; i < 30; i++) s = go(resolveTurn(REG, s, { actionType: 'dialogue', targets: [zym.id], references: [], unknownNames: [], skillId: 'charisma', contested: true } as never).state, s.clock.now.day + 1);
     expect(s.flags.set).toEqual([]);
     expect(net(s).progress['E.3653.temple_strike#cond.unaware']).toBeUndefined();
   });

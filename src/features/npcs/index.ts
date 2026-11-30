@@ -28,6 +28,7 @@ import { factionFromWords, roleFromWords } from '../../data/entityWords';
 import { roleForYear } from '../../data/npcGen.config';
 import { migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type Npc, type NpcHealth, type NpcsSlice } from './npcs';
 import { resolveNpcRef, selectNpcAgeOrDefault, selectNpcGen, selectNpcLevels, selectNpcs } from './selectors';
+import { selectTraitorMark } from './allegiance';
 
 export const npcIntroducedSchema = z.object({
   type: z.literal('npcIntroduced'),
@@ -498,6 +499,56 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
         if (owner && owner !== id) return { reject: `"${alias}" already names ${owner}` };
         if (owner === id) return { slice };
         return { slice: update(slice, id, { aliases: [...npc.aliases, alias] }) };
+      },
+    },
+    /**
+     * Engine (m9-playtest-fixes A1, D-589): a hidden allegiance comes out (a fight against the traitor opened). The mark is copied
+     * onto the NPC with the day, so the player now knows it; a hostility is recorded with it.
+     */
+    allegianceRevealed: {
+      schema: z.object({ type: z.literal('allegianceRevealed'), npcRef: z.string() }),
+      sources: ['engine'],
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const npc = slice.byId[id];
+        if (!npc) return { reject: `unknown npc ${id}` };
+        const mark = selectTraitorMark(ctx.state, id);
+        if (!mark) return { reject: `${npc.name} has no hidden allegiance` };
+        if (mark.revealed) return { slice };
+        const day = selectNow(ctx.state).day;
+        const allegiance = { serves: mark.serves, sinceDay: mark.sinceDay, source: mark.source, revealedDay: day, ...(mark.note ? { note: mark.note.slice(0, 200) } : {}) };
+        const hostility = npc.hostility ?? { sinceDay: day, why: `revealed as secretly serving ${mark.serves}` };
+        return { slice: update(slice, id, { allegiance, hostility }), notes: [`${npc.name}'s hidden allegiance revealed: serves ${mark.serves}${mark.note ? ` (${mark.note})` : ''}`] };
+      },
+    },
+    /** Engine: a betrayal the code recorded in play (a deed): the NPC secretly serves another side from today. */
+    traitorMarked: {
+      schema: z.object({ type: z.literal('traitorMarked'), npcRef: z.string(), serves: z.enum(FACTIONS), why: z.string().max(200) }),
+      sources: ['engine'],
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const npc = slice.byId[id];
+        if (!npc) return { reject: `unknown npc ${id}` };
+        const day = selectNow(ctx.state).day;
+        return { slice: update(slice, id, { allegiance: { serves: e['serves'] as Npc['factionId'], sinceDay: day, source: 'deed', revealedDay: null, note: String(e['why']) } }), notes: [`${npc.name}: a hidden allegiance recorded (${String(e['why'])})`] };
+      },
+    },
+    /** Engine: a hostility recorded on the NPC (a partner struck for real, a backed reveal). Kept once set. */
+    hostilityRecorded: {
+      schema: z.object({ type: z.literal('hostilityRecorded'), npcRef: z.string(), why: z.string().max(160) }),
+      sources: ['engine'],
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const npc = slice.byId[id];
+        if (!npc) return { reject: `unknown npc ${id}` };
+        if (npc.hostility) return { slice };
+        return { slice: update(slice, id, { hostility: { sinceDay: selectNow(ctx.state).day, why: String(e['why']) } }), notes: [`${npc.name}: hostility recorded (${String(e['why'])})`] };
       },
     },
   },

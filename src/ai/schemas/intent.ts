@@ -46,6 +46,7 @@ export const intentSchema = z.object({
   unknownNames: z.array(z.string().max(60)).max(10).describe('Names the player used that are not in the valid IDs list'),
   skillId: z.string().max(60).optional(),
   proposedDifficulty: z.enum(DIFFICULTIES).optional(),
+  contested: z.boolean().optional().describe('dialogue or investigate: true only when someone resists or something is hidden'),
   requestedPacing: z.enum(PACING_LEVELS).optional(),
   requestedSpan: requestedSpanSchema.optional().describe('Only when the player states or clearly implies a duration'),
   activity: activityIntentSchema.optional().describe('Only for train or study'),

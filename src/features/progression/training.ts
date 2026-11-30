@@ -33,6 +33,7 @@ import { FORCE_XP_TRIAL } from '../../engine/forceXpTrial';
 import { forceSessionRating, recordChallenge, trialMeditation } from './forceXpTrialHook';
 import { transferXp } from '../../engine/forms';
 import { saberGateOpen } from '../../data/initiateCurriculum';
+import { selectSpillGate } from './spillGate';
 import { computeTrainingXp, type SessionSplit, type TrainingResult } from '../../engine/computeXp';
 import { levelExact, tierOf, levelWithNatural, xpForLevel } from '../../engine/curve';
 import { tirednessLabel } from '../../engine/fatigue';
@@ -666,6 +667,7 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
     levelOf: (id) => selectLevelExact(s, id),
     xpOf: (id) => selectSkillXp(s, id),
     naturalOf: (id) => selectNatural(s, id),
+    mayLearn: selectSpillGate(s),
     clamp,
     rng: s.meta.rngState,
     ...(challengeMult !== 1 ? { challengeMult } : {}),

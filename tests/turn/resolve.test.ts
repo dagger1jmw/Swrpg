@@ -58,7 +58,8 @@ describe('resolve (architecture §4 step b)', () => {
   });
 
   it('the resolved block states each check outcome and the engine time', () => {
-    const { draft } = resolveTurn(REGISTRY, state, { ...base, actionType: 'investigate', requestedSpan: { amount: 10, unit: 'minutes' } });
+    // contested (m9-playtest-fixes A5, D-593): a search for something hidden rolls.
+    const { draft } = resolveTurn(REGISTRY, state, { ...base, actionType: 'investigate', contested: true, requestedSpan: { amount: 10, unit: 'minutes' } });
     const text = resolvedBlock(draft);
     expect(text).toContain(`DC 15`);
     expect(text).toContain(draft.checks[0]!.grade.toUpperCase());

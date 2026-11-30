@@ -14,6 +14,8 @@ export const worldEventSchema = z.object({
   /** Entity IDs involved (an NPC or a thread). */
   refs: z.array(z.string()),
   summary: z.string().max(200),
+  /** The code's choice to answer it (a summons: m9-playtest-fixes A6, D-595). Absent = none. */
+  answer: z.string().max(80).optional(),
   /** The turn whose narration told it (null = not narrated yet). */
   narratedTurn: z.number().int().nullable(),
 });

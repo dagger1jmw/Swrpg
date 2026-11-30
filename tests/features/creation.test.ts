@@ -208,7 +208,8 @@ describe('focus sliders reach the closed form (play-test fix, D-115)', () => {
   });
 
   it('the Order-fixed phases move only by their fill hours (budget minus Order hours, over the 6 h Knight day)', () => {
-    expect(fillFactor('initiate', 4, 9)).toBe(0);
+    // m9-playtest-fixes A4 (D-592): the young Initiate's Order row is 3 h, so a standard day (4 h) leaves 1 h of fill over the 6 h day.
+    expect(fillFactor('initiate', 4, 9)).toBeCloseTo(1 / 6, 9);
     expect(fillFactor('padawan', 12, 20.5)).toBeGreaterThan(0.1);
     // D-431: the young Padawan's 4 fixed hours leave more fill.
     expect(fillFactor('padawan', 12, 20.5)).toBeLessThan(0.3);

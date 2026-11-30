@@ -39,16 +39,17 @@ function hoursOver(state: GameState, r: unknown, days: number): { hours: Record<
 }
 
 describe('B3: an Initiate’s routine priorities', () => {
-  it('push, no locked block (passes: documents what the player gets): 1 h a day shared by all 8 priorities', async () => {
+  // Corrected for m9-playtest-fixes A4 (D-592): this documented the old 1 h; the young Initiate's Order row is now 3 h, so push
+  // leaves 2 h a day for the priorities, and the preview states the split.
+  it('push, no locked block: 2 h a day for the priorities, the split stated', async () => {
     const s = (await jared('b3')).state;
     const pv = previewRoutine(REGISTRY, s, routine('push') as never);
     expect(pv.ok).toBe(true);
     expect(pv.budget).toBe(5);
     const fill = pv.typicalDay.filter((x) => x.kind === 'train' && !x.fixed).reduce((a, x) => a + x.hours, 0);
-    expect(fill).toBe(1);
-    const { hours, trainingDays } = hoursOver(s, routine('push'), 60);
-    // About 0.5 h every fourth training day for a "regular" power.
-    for (const p of POWERS) expect(hours[p]! / trainingDays, p).toBeLessThan(0.2);
+    expect(fill).toBe(2);
+    expect(pv.split).toBe('Order 3 h · locked 0 h · your priorities 2 h');
+    const { hours } = hoursOver(s, routine('push'), 60);
     for (const p of POWERS) expect(hours[p], p).toBeGreaterThan(0);
   });
 

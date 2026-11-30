@@ -1,5 +1,7 @@
 # Duty, missions, skips and home days (v1)
 
+**Amended by m9-playtest-fixes (29 Nov 2026; D-594, D-595, D-596):** a rank with no missions (an Initiate, an acolyte, a civilian) is never moved off the home base by the narrator (moves refused and logged), and the mission guard reads the rank and catches the idea (deployment, posting, departure, promotion, assigned master), with a RANK line in STATE. A significant rolled event's content (who, why, where) is the code's and fitted to the rank; the engine's own summons is exempt from the guard and comes with the code's "Answer the summons" choice. A trip with no map destination is refused, never a skip of the home routine.
+
 Jared, 26 Nov 2026 (opt-2 D). Decision: D-538. Report: docs-v2/reports/opt-2.md (D). **Every number here is invented, to tune**; the list is in section 8.
 
 **Amended by m9-missions (27 Nov 2026; [missions.md](missions.md), D-547 to D-553):** a mission is now a code-owned record with stages, travel and an end at base (missions.md); its thread no longer ends it. While posted in a total war, home is the forward base. The daily roll runs only at home (at base) and not on leave. The Padawan scale is 1.2, and only for a Padawan without a master (a Padawan with a master shares the master's). The DUTY line forbids assigning, offering or hinting at a mission. Dev: `/mission`, `/allhands`, `/home`.

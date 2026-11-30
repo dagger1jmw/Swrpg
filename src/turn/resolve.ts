@@ -1,6 +1,6 @@
 // Step b of the turn (architecture §4): RESOLVE. Pure. Produces the frozen TurnDraft once; every
 // retry of the narration reuses it, so dice are never re-rolled.
-import { CHECK_RULES, type ActionType } from '../data/checks.config';
+import { CHECK_RULES, DEFAULT_CHECK_SKILL, type ActionType } from '../data/checks.config';
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
 import { JUMP_LEVELS, PACING_LEVELS, PACING_RANGES, type JumpLevel, type PacingLevel } from '../data/pacing.config';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../data/activities';
@@ -39,6 +39,8 @@ import { carePlan } from './medicine';
 import { planTravel, runTravelBlockade, shipTrip, watchTravelBlockade, type TravelOutcome } from './travel';
 import { missionAfterTurn, tryMissionStage } from './missionTurn';
 import type { GameEvent, Registry, ResolvedAction } from '../state/types';
+import { decideStakes, saysStrikeForReal } from '../features/combat/selectors';
+import { STRIKE_FOR_REAL } from '../data/allegiances';
 import { selectCheckTraitMod, selectNpcMindTrickResist } from '../features/traits/selectors';
 import { selectActiveBattle, selectBattleStep, selectBattleWaitsOnFight, selectGroundBattle, selectGroundWaitsOnFight, selectLastEndedBattle, selectLastGround } from '../features/battles/selectors';
 import type { GroundInput } from './record';
@@ -333,8 +335,21 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   // A fight intent starts a duel directly: its single entry point (D-29); fights are duels, not a check (M5).
   const npcTargets = intent ? intent.targets.filter((t) => selectNpc(state, t) !== null) : [];
   if (!state.combat.active && !state.combat.hold && intent?.actionType === 'fight' && npcTargets.length) {
-    startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: 'serious' }]).flatMap((a) => a.notes));
+    // The code decides the stakes from state (m9-playtest-fixes A1, D-589): a sparring partner in a training place is a spar; a
+    // hostile, a traitor or the player striking for real is a real fight.
+    const decided = decideStakes(state, { opponentRefs: npcTargets, byPlayer: true, forReal: opts.text ? saysStrikeForReal(opts.text) : false });
+    startNotes.push(`stakes ${decided.stakes}: ${decided.reason}`);
+    if (decided.struckForReal) {
+      const consequences: GameEvent[] = npcTargets.map((id) => ({ type: 'hostilityRecorded', npcRef: id, why: 'attacked by the player' }));
+      if (state.character.path === 'jedi' || state.character.path === 'sith') consequences.push({ type: 'orderStandingLost', cause: 'attacked a fellow member of the Order', points: STRIKE_FOR_REAL.standing });
+      startNotes.push(...apply(consequences).flatMap((a) => a.notes));
+    }
+    startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: decided.stakes }]).flatMap((a) => a.notes));
     started = state.combat.active !== null;
+  }
+  // Striking a sparring partner for real ends the spar and opens a real fight (A1d): never an in-place switch.
+  if (state.combat.active?.stakes === 'spar' && !opts.beat && opts.text && saysStrikeForReal(opts.text)) {
+    startNotes.push(...apply([{ type: 'sparEscalated', why: 'the player strikes for real', by: 'player' }], 'player').flatMap((a) => a.notes));
   }
   // "Play the next bout" after an auto-resolved spar (D-177): the same partners, played out with the beats.
   const rematch = state.combat.last?.rematch;
@@ -379,7 +394,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     const done = apply([...retarget, { type: 'combatAction', ...payload }], 'player');
     const notes = done.flatMap((a) => a.notes);
     const after = state;
-    const secondsAfter = after.combat.active ? (after.combat.active.duel as { seconds: number }).seconds : after.combat.last?.id === fightId ? ((after.combat.last.duel as { seconds: number } | undefined)?.seconds ?? secondsBefore) : secondsBefore;
+    // A spar escalated this turn (A1d): its own seconds, then the real fight's (which opened one exchange later).
+    const escalated = after.combat.active?.escalatedFrom === fightId && after.combat.last?.id === fightId;
+    const secondsAfter = escalated ? ((after.combat.last!.duel as { seconds: number } | undefined)?.seconds ?? secondsBefore) + (after.combat.active!.duel as { seconds: number }).seconds : after.combat.active ? (after.combat.active.duel as { seconds: number }).seconds : after.combat.last?.id === fightId ? ((after.combat.last.duel as { seconds: number } | undefined)?.seconds ?? secondsBefore) : secondsBefore;
     const seconds = Math.max(0, secondsAfter - secondsBefore);
     combat = combatDraft(before, after, started, [...startNotes, ...notes]);
     // A boarding fight just ended: its result goes back into the ship battle (D-517), told with the fight's end.
@@ -450,6 +467,18 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     if (spanSeconds === null && isJumpLevel(intent.requestedPacing)) spanSeconds = DEFAULT_JUMP_DAYS[intent.requestedPacing] * 86_400;
     // Travel between map worlds (M7, D-405): the engine's trip time, or no time when the trip is refused.
     travel = planTravel(state, intent);
+    // A trip with no destination on the map (m9-playtest-fixes A8, D-596): a mission's target or a posting's base supplies one;
+    // otherwise it is never run as a plain skip of the routine at home: refused, and the player is asked for a map destination.
+    if (intent.actionType === 'travel' && travel === null) {
+      const m = state.duty.mission;
+      const supplied = m && m.phase === 'outbound' ? m.targetWorld : state.duty.posting && state.duty.posting.arrived === false ? state.duty.posting.base.planet : null;
+      if (supplied) travel = planTravel(state, { ...intent, unknownNames: [...intent.unknownNames, supplied] });
+      if (travel === null && spanSeconds !== null && isJumpLevel(pacingForSpan(spanSeconds, intent.requestedPacing).level)) {
+        report.push('travel refused: no destination on the galaxy map; name the world to travel to (days of travel are never run as a skip at home)');
+        notices.push('Travel needs a destination on the galaxy map: name the world you are going to.');
+        spanSeconds = null;
+      }
+    }
     // Running a blockade (M8 item 4, D-469): the approach is played before the trip's time passes.
     const attempt = travel && !travel.ok ? runTravelBlockade(state, intent, travel) : null;
     const watch = travel ? null : watchTravelBlockade(state, intent, spanSeconds !== null ? spanSeconds / 3600 : null);
@@ -519,7 +548,10 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       // A trip ends on the morning nearest its arrival (m9-release A3; a montage runs the days to a wake time).
       const target = trip ? tripTargetDay(state, jumpSpan.seconds) : jumpTargetDay(state.clock.now.day, jumpSpan.seconds, intent.requestedSpan, jumpSpan.clampedFrom !== undefined);
       // Rest and care over days (D-199): the care period starts first, and the days are rest and recovery, not training.
-      const resting = intent.actionType === 'rest' || intent.actionType === 'heal' || intent.actionType === 'sleep' || intent.healing !== undefined;
+      // A skip tagged "rest" by a character with nothing to recover from runs the routine like any montage (m9-playtest-fixes
+      // A11, D-597): the same "Skip ahead" label trained 14 days or none by the tag alone.
+      const recovering = selectWounds(state).some((w) => w.healProgress < 1) || selectIsDying(state);
+      const resting = (intent.actionType === 'rest' && recovering) || intent.actionType === 'heal' || intent.actionType === 'sleep' || intent.healing !== undefined;
       // Care over the jump (medicine.md, D-511): the events, the surgery roll and the bill come from the care plan.
       if ((intent.actionType === 'heal' || intent.healing) && (selectWounds(state).length || state.health.lasting.length) && !selectIsDying(state)) {
         const plan = carePlan(state, intent.healing ?? { source: 'admit' }, jumpSpan.seconds / 3600, { dying: false });
@@ -534,7 +566,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       rejected.push(...j.run.rejected);
       // Where the skip was going (opt-2 D5): kept when it stopped early, for "Resume the skip"; cleared when it ran to its end.
       const stoppedEarly = j.run.interrupted !== undefined && state.clock.now.day < target;
-      if (stoppedEarly || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly ? target : null }]);
+      // The skip's own name, kept for "Resume the skip" (A10, D-598): a named skip ("Skip ahead: the Trials"), never a resume label.
+      const skipName = opts.text && !/^(resume the skip|skip ahead$)/i.test(opts.text.trim()) ? opts.text.trim().slice(0, 80) : null;
+      if (stoppedEarly || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly ? target : null, ...(stoppedEarly && skipName ? { label: skipName } : {}) }]);
       jump = { level, report: j.report };
       narrationLevel = level;
       timeAdvanced = {
@@ -605,13 +639,14 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       const card = mindContestCard(state, intent.forceAbility, mindTarget);
       checks.push(card.card);
       state = { ...state, meta: { ...state.meta, rngState: card.rng } };
-    } else if (!handled && isCheckRequired(intent.actionType, intent.targets.length)) {
+    } else if (!handled && isCheckRequired(intent.actionType, intent.targets.length, { ...(intent.contested !== undefined ? { contested: intent.contested } : {}), ...(intent.proposedDifficulty ? { difficulty: intent.proposedDifficulty } : {}) })) {
       const { difficulty, clampedFrom } = clampDifficulty(intent.actionType, intent.proposedDifficulty);
       const notes: string[] = [];
       if (clampedFrom) notes.push(`difficulty ${clampedFrom} clamped to ${difficulty} for ${intent.actionType}`);
       const ruleNote = CHECK_RULES[intent.actionType].note;
       if (ruleNote) notes.push(ruleNote);
-      const skillId = intent.skillId ?? null;
+      // A5 (D-593): the action type's own skill when the intent names none (dialogue Charisma, investigate Investigation).
+      const skillId = intent.skillId ?? DEFAULT_CHECK_SKILL[intent.actionType] ?? null;
       // M3: real skill levels, rust and e(f_phys) (the D-56 stubs are gone); an unknown skill rolls at level 0.
       const validSkill = skillId !== null && isSkillId(skillId);
       if (skillId !== null && !validSkill) notes.push(`unknown skill ${skillId}: level 0`);

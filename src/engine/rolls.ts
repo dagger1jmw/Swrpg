@@ -2,6 +2,7 @@
 // seeded RNG. There is no tier-gap bonus anywhere: 1 modifier point = 10 levels.
 import {
   CHECK_RULES,
+  CONTESTED_ONLY,
   DIFFICULTIES,
   DIFFICULTY_RATING,
   FAILURE_GRADES,
@@ -139,9 +140,13 @@ export function checkRating(rng: RngState, input: Omit<CheckInput, 'difficulty'>
 
 // ---- Engine-decided checks (D-37) ----
 
-export function isCheckRequired(actionType: ActionType, targetCount: number): boolean {
+export function isCheckRequired(actionType: ActionType, targetCount: number, opts: { contested?: boolean; difficulty?: Difficulty } = {}): boolean {
   const rule = CHECK_RULES[actionType].required;
-  return rule === 'always' || (rule === 'withTargets' && targetCount > 0);
+  if (!(rule === 'always' || (rule === 'withTargets' && targetCount > 0))) return false;
+  // A5 (D-593): nothing to overcome, nothing to roll. Trivial never rolls; dialogue and investigate only when contested.
+  if (opts.difficulty === 'trivial') return false;
+  if (CONTESTED_ONLY.includes(actionType) && opts.contested !== true) return false;
+  return true;
 }
 
 /** Clamps the AI's proposal to the action type's range; a missing proposal uses the default. */

@@ -1,5 +1,6 @@
 // Chapter close policy (architecture §7, D-17). Code decides; the AI's sceneEnded is only a hint.
 // Pure: reads state through selectors and the chapter's applied events.
+import { jumpDays } from '../state/montageReport';
 import { CHAPTER_CLOSE } from '../data/memory.config';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocations, selectMajorLocationId } from '../features/locations/selectors';
@@ -48,7 +49,8 @@ export function decideChapterClose(before: GameState, after: GameState, timeAdva
     return { reason: `major location changed (${fromMajor} -> ${toMajor})`, lastTurn: previous };
   }
   // A montage or time skip always starts its own chapter (Q56, D-139), whatever its length.
-  if (opts.jump && previous >= start) return { reason: `jump of ${Math.floor(timeAdvancedSeconds / 86_400)} days (montage or time skip)`, lastTurn: previous };
+  // The skip's own day count (A10, D-598): the card's and the narrator's, not whole 24-hour periods.
+  if (opts.jump && previous >= start) return { reason: `jump of ${jumpDays(before.clock.now.day, after.clock.now.day)} days (montage or time skip)`, lastTurn: previous };
   if (timeAdvancedSeconds >= CHAPTER_CLOSE.skipDays * 86_400 && previous >= start) {
     return { reason: `time jump of ${Math.floor(timeAdvancedSeconds / 86_400)} days`, lastTurn: previous };
   }

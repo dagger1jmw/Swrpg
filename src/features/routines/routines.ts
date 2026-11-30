@@ -87,3 +87,24 @@ export const DEFAULT_ROUTINE: Routine = {
 };
 
 export const emptyRoutines = (): RoutinesSlice => ({ active: DEFAULT_ROUTINE, templates: [], suggested: null, fillCredit: {}, nextSeq: 1 });
+
+/**
+ * One row per skill (m9-playtest-fixes A3, D-591): old saves made by "Add priority" pressed twice keep the higher weight. The
+ * routine set by the player is refused instead (checkRoutine).
+ */
+export function mergeDuplicatePriorities(r: Routine): Routine {
+  if (!r.priorities) return r;
+  const out: Priority[] = [];
+  for (const p of r.priorities) {
+    const i = out.findIndex((x) => x.skillId === p.skillId);
+    if (i < 0) out.push(p);
+    else if (p.weight > out[i]!.weight) out[i] = p;
+  }
+  return out.length === r.priorities.length ? r : { ...r, priorities: out };
+}
+
+/** Saves of version 1: duplicate priorities merged in the active routine and the templates. */
+export function migrateRoutinesV1(old: unknown): RoutinesSlice {
+  const o = old as RoutinesSlice;
+  return { ...o, active: mergeDuplicatePriorities(o.active), templates: o.templates.map((t) => ({ ...t, routine: mergeDuplicatePriorities(t.routine) })) };
+}

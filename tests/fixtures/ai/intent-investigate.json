@@ -3,5 +3,6 @@
   "targets": [],
   "references": [],
   "unknownNames": ["Master Orsen"],
-  "proposedDifficulty": "hard"
+  "proposedDifficulty": "hard",
+  "contested": true
 }

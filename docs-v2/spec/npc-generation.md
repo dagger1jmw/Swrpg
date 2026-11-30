@@ -1,5 +1,7 @@
 # NPC generation (v1)
 
+**Amended by m9-playtest-fixes (29 Nov 2026; D-589):** hidden allegiances (traitor marks): a generated NPC of the Order, the Republic or the Sith may secretly serve the era's enemy (rare, by faction, doubled at war, from age 16; derived from its seed, not stored); canon marks come from a dated table (data/allegiances.ts); a betrayal in play is recorded by the code. The narrator never sets or reads a mark; a fight against a marked NPC opens serious and records the reveal.
+
 Reference NPCs (variance off). Amended by D-43 and D-44, then by D-105 (M3): recomputed with
 the phase-pace closed form below (docs-v2/calc/npc-closed-form.mjs, K = 15.18). Older values
 are kept for history.

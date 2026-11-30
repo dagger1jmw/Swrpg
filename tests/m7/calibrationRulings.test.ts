@@ -35,8 +35,9 @@ const fresh = (year: number, extra: { trainingPath?: 'accelerated'; rank?: strin
     startingXp: { shiiCho: xpForLevel(15) },
     rank: extra.rank ?? 'initiate',
   });
+// A code move (m9-playtest-fixes A7, D-594: the narrator cannot move an Initiate off the home base).
 const goTo = (s: GameState, name: string, region: string): GameState =>
-  applyEvents(REGISTRY, s, [{ type: 'locationIntroduced', key: 'tmp:1', name, kind: 'planet', region, description: '', moveHere: true }], { source: 'ai' }).state;
+  applyEvents(REGISTRY, s, [{ type: 'locationIntroduced', key: 'tmp:1', name, kind: 'planet', region, description: '', moveHere: true }], { source: 'engine' }).state;
 const est = makeEstimator(4);
 const canon = (id: string) => CANON_BY_ID.get(`lore:${id}`)!;
 

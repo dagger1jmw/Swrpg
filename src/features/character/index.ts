@@ -5,6 +5,7 @@ import { ageInYears, fromAbsSecond } from '../../engine/calendar';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule } from '../../state/types';
 import { characterSliceSchema, migrateCharacterV1, migrateCharacterV2, migrateCharacterV3, migrateCharacterV4, type CharacterSlice } from './character';
+import { formPlanErrors, planOrder } from './creation';
 import { PC_REF, selectAge, selectBirthDay, selectCharacterName, selectExactAge, selectHumanAge, selectSpeciesId, selectTrainingAge } from './selectors';
 
 export const characterFeature: FeatureModule<CharacterSlice, GameState> = {
@@ -49,6 +50,26 @@ export const characterFeature: FeatureModule<CharacterSlice, GameState> = {
           return { slice: rest, notes: ['training path: standard'] };
         }
         return { slice: { ...slice, trainingPath: path }, notes: ['training path: accelerated (Force and blade work; knowledge and doctrine dropped)'] };
+      },
+    },
+    /**
+     * The player changes the form plan in game (m9-playtest-fixes A13, D-601), any time: checked as creation checks it (lightsaber
+     * forms only, hours 0 or more, at least one form; the Padawan plan totals PADAWAN_PLAN_HOURS). `plan` is the Padawan plan;
+     * `knight` the Knight+ plan (the Padawan plan's proportions when absent). An Initiate's plan is kept for Padawan.
+     */
+    formPlanSet: {
+      schema: z.object({ type: z.literal('formPlanSet'), plan: z.record(z.string(), z.number()), knight: z.record(z.string(), z.number()).optional() }),
+      sources: ['player'],
+      handle: (slice, e, ctx) => {
+        const padawan = { ...(e['plan'] as Record<string, number>) };
+        const knight = { ...((e['knight'] as Record<string, number> | undefined) ?? padawan) };
+        const errors = formPlanErrors(padawan, knight);
+        if (errors.length) return { reject: errors.join(' ') };
+        const forms = planOrder(padawan);
+        // The plan's largest form is the main form from Padawan on; an Initiate keeps Shii-Cho and the plan waits for Padawan.
+        const young = ctx.state.ranks.rank === 'initiate' || ctx.state.ranks.rank === 'acolyte';
+        const forms2 = young ? {} : { mainFormId: forms[0] ?? slice.mainFormId, ...(forms[1] ? { secondFormId: forms[1] } : {}) };
+        return { slice: { ...slice, formPlan: { padawan, knight }, ...forms2 }, notes: [`form plan: ${forms.map((f) => `${f} ${padawan[f]} h`).join(', ')}`] };
       },
     },
     /** Losing the dominant hand or arm switches the hand (Q39; health §5). Engine only. */

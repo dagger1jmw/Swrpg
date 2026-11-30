@@ -79,6 +79,13 @@ export const activeFightSchema = z.object({
   truceOffer: z.string().nullable().default(null),
   /** A field fight (m9-tune A3): begun on a mission, real stakes, not a dev fight. Absent on older saves (not one). */
   field: z.boolean().optional(),
+  /**
+   * m9-playtest-fixes A1 (D-589): a real fight inside the Temple that its instructors stop at the first wound (no traitor, the
+   * Temple not under attack); the marked traitors whose betrayal opened it; the spar it was escalated from. Absent = none.
+   */
+  instructorsStop: z.boolean().optional(),
+  betrayal: z.array(z.string()).optional(),
+  escalatedFrom: z.string().optional(),
 });
 export type ActiveFight = z.infer<typeof activeFightSchema>;
 

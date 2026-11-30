@@ -43,14 +43,20 @@ describe('B10: montage bookkeeping', () => {
 
   it('a 14-day skip stopped at the first midnight: "1 of 14 days" is one day in every count', async () => {
     const s0 = await midMorning();
-    // RNG state x10 rolls a significant world event on the first night (found by search; fixed here).
-    const s = { ...s0, meta: { ...s0.meta, rngState: seedRng('x10') } };
-    const r = skip(s, 14);
+    // A seed that rolls a significant world event on the first night, found by search (corrected for m9-playtest-fixes A10, D-598:
+    // the first day now trains from the current hour, which draws dice before the night, so the old fixed seed x10 moved).
+    let s = s0;
+    let r = skip(s, 14);
+    for (let i = 0; i < 4000; i++) {
+      s = { ...s0, meta: { ...s0.meta, rngState: seedRng(`x${i}`) } };
+      r = skip(s, 14);
+      if (r.draft.jump!.report.interrupted && r.draft.jump!.report.daysCompleted === 1) break;
+    }
     const rep = r.draft.jump!.report;
     expect(rep.interrupted).not.toBeNull();
     expect(rep.daysCompleted).toBe(1);
     expect(rep.requestedDays).toBe(14);
     expect.soft(rep.trainingDays + rep.restDays, `training ${rep.trainingDays} + rest ${rep.restDays}`).toBe(1);
     expect.soft(chapterDays(s, r.state, r.draft.timeAdvanced!.seconds), 'chapter close').toBe(1);
-  });
+  }, 120_000);
 });

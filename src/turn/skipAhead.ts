@@ -25,7 +25,8 @@ export function skipAheadChoice(s: GameState, choices: readonly Choice[]): (Choi
   const spanDays = Math.max(SKIP_AHEAD.minDays, Math.min(SKIP_AHEAD.days, untilDeadline));
   return {
     label: t ? `Skip ahead: ${t.title}` : 'Skip ahead',
-    intent: { actionType: 'rest' },
+    // A skip runs the routine like any montage (m9-playtest-fixes A11, D-597): 'rest' made it a rest period that trained nothing.
+    intent: { actionType: 'train' },
     pacingHint: 'montage',
     spanDays,
   };
@@ -38,5 +39,19 @@ export function resumeSkipChoice(s: GameState): (Choice & { spanDays: number }) 
   if (!r || s.duty.status !== 'home' || s.duty.posting?.arrived === false) return null;
   const left = r.targetDay - s.clock.now.day;
   if (left < 1) return null;
-  return { label: `Resume the skip (${left} day${left === 1 ? '' : 's'} left)`, intent: { actionType: 'train' }, pacingHint: left >= 7 ? 'timeSkip' : 'montage', spanDays: left };
+  // A resumed montage keeps its own name (m9-playtest-fixes A10, D-598).
+  const name = r.label ? `: ${r.label.replace(/^skip ahead:\s*/i, '')}` : '';
+  return { label: `Resume the skip${name} (${left} day${left === 1 ? '' : 's'} left)`.slice(0, 120), intent: { actionType: 'train' }, pacingHint: left >= 7 ? 'timeSkip' : 'montage', spanDays: left };
+}
+
+/**
+ * The code's choice to answer its own summons (m9-playtest-fixes A6, D-595): a summons rolled in the last day, with its answer,
+ * plays the scene (the narrator gets the summons line from the world feature's SUMMONS line).
+ */
+export function summonsAnswerChoice(s: GameState): Choice | null {
+  const today = s.clock.now.day;
+  const ev = [...s.world.log].reverse().find((e) => e.kind === 'summons' && e.answer && e.day >= today - 1);
+  if (!ev) return null;
+  const who = ev.refs.find((r) => r.startsWith('npc:'));
+  return { label: ev.answer!, intent: { actionType: 'move', ...(who ? { targetRef: who } : {}) }, pacingHint: 'scene' };
 }

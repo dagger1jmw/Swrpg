@@ -62,10 +62,12 @@ export interface SpilloverInput {
   /** Natural baseline level of a skill (for the ceiling in XP terms). */
   naturalOf(skill: string): number;
   links?: readonly SynergyLink[];
+  /** A skill the character may train now (A2, D-590: a form outside the rank's curriculum, the date or its unlocks takes nothing). */
+  mayLearn?: (skill: string) => boolean;
 }
 
 /** A Force ability below level 1 is unknown; every other skill (stats, forms, career skills) always takes spillover. */
-const knows = (input: SpilloverInput, skill: string): boolean => SKILL_BY_ID.get(skill)?.kind !== 'forceAbility' || input.levelOf(skill) >= 1;
+const knows = (input: SpilloverInput, skill: string): boolean => (SKILL_BY_ID.get(skill)?.kind !== 'forceAbility' || input.levelOf(skill) >= 1) && (input.mayLearn?.(skill) ?? true);
 
 /** Spillover XP per target skill. Never past the target's ceiling; total at most 25% of the session's credited XP. */
 export function spillover(input: SpilloverInput): Record<string, number> {

@@ -96,12 +96,17 @@ describe('rolls.md §2 checks', () => {
 });
 
 describe('engine-decided checks (D-37)', () => {
-  it('requirement comes from the action type and targets only', () => {
-    expect(isCheckRequired('investigate', 0)).toBe(true);
+  // Amended by m9-playtest-fixes A5 (D-593): a check needs resistance or something hidden; trivial never rolls.
+  it('requirement comes from the action type, the targets and whether the action is contested', () => {
+    expect(isCheckRequired('investigate', 0, { contested: true })).toBe(true);
+    expect(isCheckRequired('investigate', 0)).toBe(false);
     // M5: fights are duels, not a check (the D-70 stub is gone).
     expect(isCheckRequired('fight', 0)).toBe(false);
-    expect(isCheckRequired('dialogue', 0)).toBe(false);
-    expect(isCheckRequired('dialogue', 1)).toBe(true);
+    expect(isCheckRequired('dialogue', 0, { contested: true })).toBe(false);
+    expect(isCheckRequired('dialogue', 1, { contested: true })).toBe(true);
+    expect(isCheckRequired('dialogue', 1)).toBe(false);
+    expect(isCheckRequired('dialogue', 1, { contested: true, difficulty: 'trivial' })).toBe(false);
+    expect(isCheckRequired('forceUse', 0)).toBe(true);
     expect(isCheckRequired('sleep', 3)).toBe(false);
   });
 

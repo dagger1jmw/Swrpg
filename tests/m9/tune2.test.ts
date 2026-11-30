@@ -115,7 +115,7 @@ describe('item 5: the duty player withdraws when hurt and losing', () => {
     const r = playDutyTurn(s)!;
     const notes = r.draft.applied.flatMap((x) => x.notes);
     expect(notes.some((n) => /^disengage/.test(n))).toBe(true);
-    if (r.state.combat.active === null) expect(r.state.combat.last?.outcome).toBe('fled');
+    if (r.state.combat.active === null) expect(r.state.combat.last?.outcome, r.state.combat.last?.reason).toBe('fled');
   });
 });
 

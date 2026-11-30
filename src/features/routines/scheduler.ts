@@ -9,6 +9,7 @@
 //     fixed and locked blocks are never trimmed.
 // Automatic adjustments (§6): an overtraining streak of 2+ makes the day a recovery day; an absent
 // teacher's block becomes solo. Injuries and the drill ceiling arrive with M5.
+import { selectAtHome } from '../duty/selectors';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY, isPhysicalActivity, type ActivityDef, type Intensity } from '../../data/activities';
 import { archetypeDef, focusShares, mainShareOf, sharesFromWeights } from '../../data/archetypes';
 import { PROGRAMME_BY_ID } from '../../data/trainingProgrammes';
@@ -114,6 +115,18 @@ function planFor(s: GameState, row: 'initiate' | 'padawan' | 'knight'): Record<s
   return Object.keys(out).length ? out : { shiiCho: 1 };
 }
 
+/**
+ * The skill a locked block trains (m9-playtest-fixes A3, D-591): the player's pick, else the activity's own skill or its FIRST
+ * option, never the main form for an activity that names its skills; the plan, the preview, the log and the session's credit
+ * all read this (the session gets it as its skillId).
+ */
+export function lockedBlockSkill(s: GameState, act: ActivityDef, picked: string | undefined): string {
+  const p = act.primary;
+  if (p.kind === 'skill') return p.skill;
+  if (p.kind === 'options') return picked && p.options.includes(picked) ? picked : p.options[0]!;
+  return picked ?? selectCharacter(s).mainFormId ?? 'shiiCho';
+}
+
 const sortedPlan = (plan: Record<string, number>): [string, number][] =>
   Object.entries(plan)
     .filter(([, h]) => h > 0)
@@ -158,9 +171,31 @@ function activityFor(skill: string, override?: string): ActivityDef | null {
   return ACTIVITY_BY_ID.get(override ?? DEFAULT_ACTIVITY[skill] ?? '') ?? null;
 }
 
+/** The Initiate curriculum's form (Form I): priorities naming only it count as the default template for the give-back (D-592). */
+const CURRICULUM_FORM = 'shiiCho';
+
+const AWAY_INSTRUCTORS = 'away from the home base: the instructors are not here, so their blocks are solo practice';
+const AWAY_MASTER = 'the master is not here: the master blocks are solo practice';
+
 function sourceFor(who: Instructor, routine: Routine, s: GameState, notes: string[]): TrainingSource {
-  if (who === 'instructor') return { kind: 'instructor' };
   if (who === 'solo') return { kind: 'solo' };
+  // A taught Order block needs its teacher (m9-playtest-fixes A8, D-596): the instructors only at the home base; the master at the
+  // home base, on a mission with the character, or where the character is. Elsewhere it is solo practice, like an absent teacher's.
+  // Away is known only from a stored place: with none recorded the teachers are not counted absent.
+  const atHome = s.locations.currentId === null || selectAtHome(s);
+  if (who === 'instructor') {
+    if (atHome) return { kind: 'instructor' };
+    if (!notes.includes(AWAY_INSTRUCTORS)) notes.push(AWAY_INSTRUCTORS);
+    return { kind: 'solo' };
+  }
+  const masterId = routine.masterRef ?? s.ranks.masterId;
+  const master = masterId ? selectNpc(s, masterId) : null;
+  // Absence is known only for a named master; the unnamed master (the stub, D-124) is with the apprentice.
+  const present = master === null || atHome || s.duty.status === 'mission' || (master.lastLocationId !== null && master.lastLocationId === s.locations.currentId);
+  if (!present) {
+    if (!notes.includes(AWAY_MASTER)) notes.push(AWAY_MASTER);
+    return { kind: 'solo' };
+  }
   if (routine.masterRef) {
     const npc = selectNpc(s, routine.masterRef);
     if (npc && npc.status === 'active') return { kind: 'npc', id: npc.id };
@@ -277,7 +312,15 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     const id = req.primary ?? (act?.primary.kind === 'skill' ? act.primary.skill : '');
     return SKILL_BY_ID.get(id)?.category === 'knowledge';
   };
-  for (const req0 of (ORDER_REQUIREMENTS[orderRowKey(s)] ?? []).filter((r) => !(accelerated && knowledgeBlock(r)))) {
+  // The default template gives the curriculum back the saber hours the young Initiate's row leaves out (Jared, 29 Nov 2026, D-592):
+  // with no priorities of the player's, the free time first goes to the saber class (in the same block: a second session of the
+  // same activity would be penalized), so the Average and NPCs keep their curve; a player who sets priorities gets the free hours.
+  // So do priorities that name only the curriculum form, Form I (Jared, 29 Nov 2026): Shii-Cho plus anything else gets the free
+  // hours, and Shii-Cho's share of them stays as drills.
+  const defaultTemplate = !(routine.priorities && routine.priorities.length) || routine.priorities.every((p) => p.skillId === CURRICULUM_FORM);
+  const orderRows = (ORDER_REQUIREMENTS[orderRowKey(s)] ?? []).filter((r) => !(accelerated && knowledgeBlock(r)));
+  const fixedTotal = orderRows.reduce((a, r) => a + blockHours(r, age), 0) + routine.lockedBlocks.reduce((a, b) => a + b.hours, 0);
+  for (const req0 of orderRows) {
     // The block's hours at this age (D-431: the young Padawan's fixed hours are scaled down).
     const req = { ...req0, hours: blockHours(req0, age) };
     if (req.hours <= 0) continue;
@@ -285,10 +328,11 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     const intensity: Intensity = 'standard';
     if (req.primary === '$curriculum') {
       // The Jedi Initiate lightsaber curriculum (D-459): the gate, Form I, the survey of Forms I-VI.
-      const cur = initiateSaberBlocks({ age, day, hours: req.hours, level: (id) => selectLevelExact(s, id) });
+      const giveBack = defaultTemplate ? Math.floor(Math.min(Math.max(0, req0.hours - req.hours), Math.max(0, budget - fixedTotal)) / STEP_HOURS + 1e-9) * STEP_HOURS : 0;
+      const cur = initiateSaberBlocks({ age, day, hours: req.hours + giveBack, level: (id) => selectLevelExact(s, id) });
       for (const b of cur.blocks) add({ activityId: b.activityId, skillId: b.skillId, hours: b.hours, source, intensity, fixed: true, locked: false, fill: false });
       if (cur.phase === 'preGate') notes.push('Initiate saber classes not yet open (basic Force Control and study first, D-459): the hours go to Force Control, physical training and meditation');
-      used += req.hours;
+      used += req.hours + giveBack;
       continue;
     }
     if (req.primary === '$planMaster' || req.primary === '$planSolo') {
@@ -321,7 +365,7 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
       notes.push(`locked block: unknown activity ${lb.activityId} skipped`);
       continue;
     }
-    const skillId = lb.skillId ?? (act.primary.kind === 'skill' ? act.primary.skill : (selectCharacter(s).mainFormId ?? 'shiiCho'));
+    const skillId = lockedBlockSkill(s, act, lb.skillId);
     const source = availableSource(lb.source ?? { kind: 'solo' }, s, notes, act.name);
     locked.push({ kind: 'train', activityId: act.id, skillId, hours: lb.hours, planned: lb.hours, source, intensity: lb.intensity ?? 'standard', fixed: true, locked: true, fill: false, startSecond: lb.startSecond });
     used += lb.hours;

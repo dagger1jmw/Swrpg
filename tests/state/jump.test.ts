@@ -108,7 +108,9 @@ describe('world events (D-136)', () => {
       found = true;
       const last = r.state.world.log.at(-1)!;
       expect(last.significant).toBe(true);
-      expect(r.interrupted.reason).toBe(last.summary);
+      // The stop's reason is the kind's; the event's summary is the code's content (who, why, where: m9-playtest-fixes A6, D-595).
+      expect(r.interrupted.reason).toMatch(/summoned|arrives with urgent news|Trouble breaks out nearby|changes$/);
+      expect(last.summary.length).toBeGreaterThan(0);
       expect(r.state.clock.now.second).toBe(s0.routines.active.wakeSecond);
       expect(r.state.world.log.slice(0, -1).every((e) => !e.significant)).toBe(true);
     }
@@ -145,11 +147,11 @@ describe('the montage report (training-routines §8, test 8)', () => {
     const run = advanceByRoutine(REGISTRY, s, { untilAbs: wakeAfter(s, 91), reason: 'montage' });
     const rep = buildMontageReport(s, run, { level: 'montage', requestedDays: 91 });
     expect(rep.daysCompleted).toBeGreaterThan(0);
-    // Started at 09:00: 91 calendar days pass and the routine plans 90 mornings (D-142).
+    // Started at 09:00: 91 calendar days pass, and the first day trains from 09:00 (m9-playtest-fixes A10, D-598; was 90 mornings, D-142).
     expect(rep.trainingDays + rep.restDays).toBe(rep.days.length);
     expect(rep.skills.find((x) => x.skillId === 'soresu')!.xp).toBeGreaterThan(0);
     expect(rep.relationships.find((x) => x.npcId === npc)!.to).toBeGreaterThan(0);
-    expect(rep.days).toHaveLength(rep.daysCompleted - 1);
+    expect(rep.days).toHaveLength(rep.daysCompleted);
     expect(rep.hoursTrained).toBeGreaterThan(0);
     if (run.interrupted) expect(rep.interrupted?.reason).toBe(run.interrupted.reason);
     else expect(rep.daysCompleted).toBe(91);

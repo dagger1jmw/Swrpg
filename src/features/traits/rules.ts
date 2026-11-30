@@ -345,6 +345,8 @@ export interface QuizInput {
   /** On Coruscant in 3,653 BBY (the Sacking). */
   atCoruscant3653: boolean;
   seed: string;
+  /** Milestones reached (A12, D-600): flags, or the ones the starting rank implies. A scene that presumes another is never drawn. */
+  milestones?: readonly string[];
 }
 
 export interface QuizPlan {
@@ -356,8 +358,13 @@ export interface QuizPlan {
 
 const upbringingOf = (origin: string): FormativeSet => UPBRINGING_BY_ORIGIN[origin] ?? 'anyone';
 
+/** Milestones a rank implies (A12, D-600): past Initiate or acolyte, the Initiate Trials were passed. */
+export const rankMilestones = (rank: string | undefined): string[] => (rank && rank !== 'initiate' && rank !== 'acolyte' ? ['initiateTrialsPassed'] : []);
+
 function eventFits(e: FormativeEvent, q: QuizInput, lo: number, hi: number): boolean {
   if (!overlaps(lo, hi, e.ages[0], e.ages[1])) return false;
+  // A milestone scene needs the milestone in state, not just the age band (A12); a short window may then hold fewer than four scenes.
+  if (e.milestone && !(q.milestones ?? []).includes(e.milestone)) return false;
   switch (e.needs) {
     case 'sacking': {
       const age = -3653 - q.birthYear;

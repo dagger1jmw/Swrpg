@@ -245,3 +245,5 @@ export function selectNpcOutOfFight(s: GameState, id: string): boolean {
   const w = (n.health?.wounds ?? []) as Wound[];
   return isDying(w) || isIncapacitated(w);
 }
+
+export { opposedFactions, selectEnemyFaction, selectFriendly, selectRecordedHostility, selectTraitorAgainstPlayer, selectTraitorMark, type TraitorMark } from './allegiance';

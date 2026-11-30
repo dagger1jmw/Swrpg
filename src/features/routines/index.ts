@@ -4,23 +4,29 @@
 // runs the scheduler's plan each day; routineDayPlanned carries the fill rounding forward.
 import { z } from 'zod';
 import { LIMITS } from '../../data/entities.config';
-import { isActivityId } from '../../data/activities';
-import { isSkillId } from '../../data/skills';
+import { ACTIVITY_BY_ID, isActivityId } from '../../data/activities';
+import { SKILL_BY_ID, isSkillId } from '../../data/skills';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule } from '../../state/types';
 import { selectNow } from '../clock/selectors';
-import { EFFORTS, PRIORITY_WEIGHTS, emptyRoutines, routineSchema, routinesSliceSchema, type Routine, type RoutinesSlice } from './routines';
+import { EFFORTS, PRIORITY_WEIGHTS, emptyRoutines, migrateRoutinesV1, routineSchema, routinesSliceSchema, type Routine, type RoutinesSlice } from './routines';
 import { selectActiveRoutine, selectRoutineSuggestion, selectRoutineTemplates } from './selectors';
 
 /** Rejects a routine that names unknown skills or activities (no nearby fallback, D-07). */
 function checkRoutine(r: Routine): string | null {
+  const seen = new Set<string>();
   for (const p of r.priorities ?? []) {
+    // One row per skill (A3, D-591): a second row would silently double the skill's weight.
+    if (seen.has(p.skillId)) return `${SKILL_BY_ID.get(p.skillId)?.name ?? p.skillId} is listed twice: one priority per skill`;
+    seen.add(p.skillId);
     if (!isSkillId(p.skillId)) return `unknown skill ${p.skillId}`;
     if (p.activityId !== undefined && !isActivityId(p.activityId)) return `unknown activity ${p.activityId}`;
   }
   for (const b of r.lockedBlocks) {
     if (!isActivityId(b.activityId)) return `unknown activity ${b.activityId}`;
     if (b.skillId !== undefined && !isSkillId(b.skillId)) return `unknown skill ${b.skillId}`;
+    const act = ACTIVITY_BY_ID.get(b.activityId)!;
+    if (b.skillId !== undefined && act.primary.kind === 'options' && !act.primary.options.includes(b.skillId)) return `${act.name} trains ${act.primary.options.join(' or ')}, not ${b.skillId}`;
     if (b.startSecond + b.hours * 3600 > 86_400) return 'a locked block must end by midnight';
   }
   return null;
@@ -30,7 +36,8 @@ const WEIGHT_NAMES = ['focus', 'regular', 'light'] as const;
 
 export const routinesFeature: FeatureModule<RoutinesSlice, GameState> = {
   id: 'routines',
-  version: 1,
+  version: 2,
+  migrations: { 2: migrateRoutinesV1 },
   initialState: () => emptyRoutines(),
   // Saves from before M4: the default routine.
   emptyState: () => emptyRoutines(),

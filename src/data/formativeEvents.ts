@@ -56,6 +56,11 @@ export interface FormativeEvent {
   /** A dated or conditional event. */
   needs?: 'sacking' | 'war' | 'forceSensitive' | 'birthFamily';
   /**
+   * A milestone the scene presumes (m9-playtest-fixes A12, D-600): the flag must be in state (or implied by the rank at creation),
+   * not just the age band. The Gathering and anything after the Initiate Trials need initiateTrialsPassed.
+   */
+  milestone?: string;
+  /**
    * What the scene means for the numbers the form records (m8-audit A3): a first battle is war service, so war years at least 1.
    * The form is raised to it after the quiz (shown in its "what changed" line), and a campaign is refused with less.
    */
@@ -119,7 +124,7 @@ export const FORMATIVE_EVENTS: readonly FormativeEvent[] = [
     ],
   },
   {
-    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13],
+    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13], milestone: 'initiateTrialsPassed',
     text: 'In the crystal cave a vision frightens you.',
     choices: [
       { id: 'face', label: 'Face it and press on', leans: ['idealistic', 'proud'], fact: 'Faced a frightening vision in the crystal cave and pressed on.' },
@@ -137,7 +142,7 @@ export const FORMATIVE_EVENTS: readonly FormativeEvent[] = [
     ],
   },
   {
-    id: 'init.notChosen', set: 'initiate', title: 'Not yet chosen', ages: [12, 13],
+    id: 'init.notChosen', set: 'initiate', title: 'Not yet chosen', ages: [12, 13], milestone: 'initiateTrialsPassed',
     text: 'You are nearly 13 and no Knight has taken you as a Padawan.',
     choices: [
       { id: 'shine', label: 'Shine at the tournament', leans: ['ambitious', 'proud'], fact: 'Nearly 13 and unchosen, set out to shine at the Initiate tournament.' },

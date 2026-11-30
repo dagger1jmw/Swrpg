@@ -17,7 +17,7 @@ import { dutySliceSchema, emptyRecord, missionSchema, postingSchema, type DutySl
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
 import { buildMission, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
 import { allHandsNow, injuryBlock, missionChance, missionMedian, missionRoll } from './rules';
-import { selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine } from './selectors';
+import { selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine, selectRankRuleLine } from './selectors';
 
 type R = { slice: DutySlice; notes?: string[] } | { reject: string };
 
@@ -307,9 +307,14 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     },
     /** Engine only: where a skip was going when it stopped (for "Resume the skip"); null when a skip ran to its end. */
     skipResumePoint: {
-      schema: z.object({ type: z.literal('skipResumePoint'), targetDay: z.number().int().nullable() }),
+      schema: z.object({ type: z.literal('skipResumePoint'), targetDay: z.number().int().nullable(), label: z.string().max(80).optional() }),
       sources: ['engine'],
-      handle: (slice, e): R => ({ slice: { ...slice, resume: e['targetDay'] === null ? null : { targetDay: Number(e['targetDay']) } } }),
+      handle: (slice, e): R => {
+        if (e['targetDay'] === null) return { slice: { ...slice, resume: null } };
+        // A resumed skip keeps its own name (A10): the first stop's label stays.
+        const label = typeof e['label'] === 'string' ? e['label'] : slice.resume?.label;
+        return { slice: { ...slice, resume: { targetDay: Number(e['targetDay']), ...(label ? { label } : {}) } } };
+      },
     },
   },
   onTimeAdvanced: (slice, step, ctx) => {
@@ -433,5 +438,5 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     return { slice: next, rng, emit, notices, interrupt: `A mission assignment: ${short(m)}` };
   },
   selectors: { line: selectDutyLine, fitness: selectFitnessLine },
-  promptSection: (s) => [selectDutyPromptLine(s), selectMissionPromptLine(s), selectPostingPromptLine(s), selectHomeDayLine(s)].filter(Boolean).join('\n') || null,
+  promptSection: (s) => [selectDutyPromptLine(s), selectMissionPromptLine(s), selectPostingPromptLine(s), selectRankRuleLine(s), selectHomeDayLine(s)].filter(Boolean).join('\n') || null,
 };

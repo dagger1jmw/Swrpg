@@ -168,6 +168,24 @@ function poolWeights(w: Readonly<Record<string, number>>): Record<string, number
   return out;
 }
 
+/** A form plan's errors, as creation checks it (m9-playtest-fixes A13: the in-game formPlanSet uses the same rule). */
+export function formPlanErrors(padawanPlan: Readonly<Record<string, number>>, knightPlan: Readonly<Record<string, number>>): string[] {
+  const errors: string[] = [];
+  for (const [name, plan] of [
+    ['Padawan', padawanPlan],
+    ['Knight', knightPlan],
+  ] as const) {
+    for (const [f, hrs] of Object.entries(plan)) {
+      if (!FORM_IDS.includes(f)) errors.push(`${f} is not a lightsaber form.`);
+      if (!(hrs >= 0)) errors.push(`${name} form plan hours must be 0 or more.`);
+    }
+    if (!planOrder(plan).length) errors.push(`The ${name} form plan needs at least one form.`);
+  }
+  const padTotal = Object.values(padawanPlan).reduce((x, y) => x + y, 0);
+  if (Math.abs(padTotal - PADAWAN_PLAN_HOURS) > 1e-3) errors.push(`The Padawan form plan must total ${PADAWAN_PLAN_HOURS} h (2 h with the master + 1 h solo).`);
+  return errors;
+}
+
 /** Forms of a plan by hours, largest first. */
 export function planOrder(plan: FormPlan): string[] {
   return Object.entries(plan)
@@ -244,18 +262,7 @@ export function computeCreation(input: CreationInput): CreationResult {
   if (!input.ignoreTalentLimit && !input.npc && talentCost(input.talents) > TALENT_POINTS) errors.push(`Talents cost ${talentCost(input.talents)} points; the limit is ${TALENT_POINTS}.`);
   const padawanPlan: Record<string, number> = { ...(input.padawanPlan ?? defaultFormPlan(input.archetype)) };
   const knightPlan: Record<string, number> = { ...(input.knightPlan ?? padawanPlan) };
-  for (const [name, plan] of [
-    ['Padawan', padawanPlan],
-    ['Knight', knightPlan],
-  ] as const) {
-    for (const [f, hrs] of Object.entries(plan)) {
-      if (!FORM_IDS.includes(f)) errors.push(`${f} is not a lightsaber form.`);
-      if (!(hrs >= 0)) errors.push(`${name} form plan hours must be 0 or more.`);
-    }
-    if (!planOrder(plan).length) errors.push(`The ${name} form plan needs at least one form.`);
-  }
-  const padTotal = Object.values(padawanPlan).reduce((x, y) => x + y, 0);
-  if (Math.abs(padTotal - PADAWAN_PLAN_HOURS) > 1e-3) errors.push(`The Padawan form plan must total ${PADAWAN_PLAN_HOURS} h (2 h with the master + 1 h solo).`);
+  errors.push(...formPlanErrors(padawanPlan, knightPlan));
   const focusIn = input.focus;
   if (focusIn) {
     const total = Object.values(focusIn).reduce((x, y) => x + y, 0);

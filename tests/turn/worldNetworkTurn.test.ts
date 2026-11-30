@@ -41,7 +41,8 @@ function start(on: number, seed = 'net'): GameState {
   // A lead recorded in play (D-468).
   return applyEvents(REGISTRY, s, [{ type: 'factLearned', aboutRef: 'Coruscant', fact: 'Strangers have been counting the patrols', importance: 'major' }], { source: 'ai' }).state;
 }
-const investigate = { actionType: 'investigate', targets: [], references: [], unknownNames: [] };
+// contested (m9-playtest-fixes A5, D-593): a search for something hidden rolls; reading what is in plain view does not.
+const investigate = { actionType: 'investigate', targets: [], references: [], unknownNames: [], contested: true };
 
 describe('a rolled action in a turn', () => {
   it('counts against the condition it is about, with the roll it already made', () => {

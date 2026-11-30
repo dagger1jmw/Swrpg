@@ -2,6 +2,7 @@
 // resolves the next turn; quiet beats make no call; a 150-exchange duel with default play uses 12 calls or fewer; a
 // typed sequence uses one narration call plus the intent call; truncation retries keep the same dice; wounds end a
 // fight without combatEnded; the AI cannot set deceased.
+import { withJediPartner } from '../support/spar';
 import { TEST_YEAR } from '../support/dates';
 import { describe, expect, it } from 'vitest';
 import { createModelRouter, type QuotaState } from '../../src/ai/fallback';
@@ -60,6 +61,7 @@ function session(level = 70, seed = 'duel'): Session {
   return { state, history: [], campaign: { campaignId: 'c1', name: 'Kael', createdAt: 'x', lastPlayedAt: 'x' } };
 }
 const vek = (s: Session) => Object.values(s.state.npcs.byId).find((n) => n.name === 'Darth Vek')!.id;
+const partner = (s: Session) => Object.values(s.state.npcs.byId).find((n) => n.name === 'Bela Tor')!.id;
 const beat = (action: string, extra: Record<string, unknown> = {}): TurnInput => ({ kind: 'beat', label: action, action: { action, ...extra } as never });
 
 /** A session with the fight already begun (pending -> fightBegun at the next step b). */
@@ -167,7 +169,11 @@ describe('dice and rules in the pipeline', () => {
 });
 
 describe('sparring sessions (D-168)', () => {
-  const sparPending = (s: Session): Session => ({ ...s, state: applyEvents(REGISTRY, s.state, [{ type: 'combatStarted', opponentRefs: [vek(s)], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state });
+  // m9-playtest-fixes A1 (D-589): a spar is with a partner of the Order in a training place (Darth Vek, of the Sith Empire, is a real fight).
+  const sparPending = (s: Session): Session => {
+    const p = withJediPartner(s.state);
+    return { ...s, state: applyEvents(REGISTRY, p.state, [{ type: 'combatStarted', opponentRefs: [p.id], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state };
+  };
   it('a default sparring session resolves in code with one narration call for the whole session', async () => {
     const { deps, provider } = setup(many(3));
     const s = sparPending(session());
@@ -211,7 +217,11 @@ describe('sparring sessions (D-168)', () => {
 });
 
 describe('typed input in a sparring session (D-177)', () => {
-  const sparPending = (s: Session): Session => ({ ...s, state: applyEvents(REGISTRY, s.state, [{ type: 'combatStarted', opponentRefs: [vek(s)], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state });
+  // m9-playtest-fixes A1 (D-589): a spar is with a partner of the Order in a training place (Darth Vek, of the Sith Empire, is a real fight).
+  const sparPending = (s: Session): Session => {
+    const p = withJediPartner(s.state);
+    return { ...s, state: applyEvents(REGISTRY, p.state, [{ type: 'combatStarted', opponentRefs: [p.id], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state };
+  };
   const intent = (data: Record<string, unknown>): FixtureStep => ({ callType: 'intent', data: { targets: [], references: [], unknownNames: [], ...data } });
   it('a typed specific action ("parry the strike using Shii-Cho fundamentals") opens the duel panel and does not auto-resolve', async () => {
     const { deps, provider } = setup([intent({ actionType: 'fight' }), ...many(2)]);
@@ -232,7 +242,7 @@ describe('typed input in a sparring session (D-177)', () => {
     expect(t.session.state.combat.active).toBeNull();
     const last = t.session.state.combat.last!;
     expect(last.session?.ended).not.toBeNull();
-    expect(last.rematch?.opponentRefs).toEqual([vek(t.session)]);
+    expect(last.rematch?.opponentRefs).toEqual([partner(t.session)]);
     const next = await playTurn(deps, t.session, beat('playNextBout'));
     expect(next.session.state.combat.active?.stakes).toBe('spar');
     expect(next.session.state.combat.active?.session?.playing).toBe(true);

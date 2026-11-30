@@ -1,12 +1,13 @@
 // Routine editor (M4; training-routines §1, §5): priorities, effort, days per week, wake and sleep, locked
 // blocks, the Padawan's master, templates, the AI's suggestion, a live preview with warnings, and
 // "Start montage". Rendering and player actions only: the scheduler and the preview are engine code.
-import { ACTIVITIES } from '../data/activities';
-import { SKILLS, SKILL_BY_ID } from '../data/skills';
+import { ACTIVITIES, ACTIVITY_BY_ID } from '../data/activities';
+import { lockedBlockSkill } from '../features/routines/selectors';
+import { FORM_IDS, SKILLS, SKILL_BY_ID } from '../data/skills';
 import { TRAINING_RECORDS } from '../data/trainingRecords';
 import { selectPath } from '../features/character/selectors';
 import { selectNpcs } from '../features/npcs/selectors';
-import { selectRank } from '../features/ranks/selectors';
+import { selectDaysUntilTrialsOpen, selectRank } from '../features/ranks/selectors';
 import { EFFORTS, type LockedBlock, type Priority, type Routine } from '../features/routines/selectors';
 import type { GameState } from '../state/gameState';
 import type { RoutinePreview } from '../state/routinePreview';
@@ -47,6 +48,15 @@ const JUMPS: [JumpSpan, string][] = [
   [{ amount: 1, unit: 'years' }, '1 year'],
 ];
 const hh = (sec: number): string => `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+
+/** The skill picker of a locked block whose activity has more than one primary (A3, D-591), or nothing. */
+function lockSkillPicker(s: GameState, b: LockedBlock, onPick: (v: string) => void): HTMLElement[] {
+  const act = ACTIVITY_BY_ID.get(b.activityId);
+  if (!act || act.primary.kind === 'skill') return [];
+  const ids = act.primary.kind === 'options' ? [...act.primary.options] : act.primary.kind === 'anyAbility' ? SKILLS.filter((x) => x.kind === 'forceAbility').map((x) => x.id) : FORM_IDS.slice();
+  const current = lockedBlockSkill(s, act, b.skillId);
+  return [select('Skill', ids.map((id) => [id, SKILL_BY_ID.get(id)?.name ?? id] as [string, string]), current, onPick)];
+}
 
 function select<T extends string>(label: string, options: [T, string][], value: T, onChange: (v: T) => void): HTMLSelectElement {
   const s = el(
@@ -144,7 +154,8 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
   const setPrio = (i: number, patch: Partial<Priority>): void => set({ priorities: prios.map((x, j) => (j === i ? ({ ...x, ...patch } as Priority) : x)) });
   const prioRows = prios.map((pr, i) =>
     el('div', { class: 'train-row' }, [
-      select('Skill', skillOpts, pr.skillId, (v) => setPrio(i, { skillId: v })),
+      // A skill already listed in another row is hidden here (A3, D-591): one priority per skill.
+      select('Skill', skillOpts.filter(([id]) => id === pr.skillId || !prios.some((x) => x.skillId === id)), pr.skillId, (v) => setPrio(i, { skillId: v })),
       select('Weight', WEIGHTS.map(([w, t]) => [String(w), t]), String(pr.weight), (v) => setPrio(i, { weight: Number(v) })),
       select('Teacher', sources, sourceValue(pr.source), (v) => {
         const src = sourceFrom(v);
@@ -158,7 +169,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
     el('div', { class: 'card-title' }, [el('strong', { text: 'Priorities' }), el('span', { class: 'rel', text: r.priorities ? `${prios.length} skills` : 'archetype default' })]),
     ...(r.priorities ? prioRows : [el('p', { class: 'hint', text: 'Using your archetype’s default template (your focus from creation; the main specialty takes half the fill from Knight on).' })]),
     el('div', { class: 'train-row' }, [
-      el('button', { class: 'small', text: 'Add priority', on: { click: () => set({ priorities: [...prios, { skillId: SKILLS[0]!.id, weight: 2 }] }) } }),
+      el('button', { class: 'small', text: 'Add priority', on: { click: () => { const next = SKILLS.find((x) => !prios.some((q) => q.skillId === x.id)); if (next) set({ priorities: [...prios, { skillId: next.id, weight: 2 }] }); } } }),
       r.priorities ? el('button', { class: 'small secondary', text: 'Use archetype default', on: { click: () => set({ priorities: null }) } }) : null,
     ]),
   ]);
@@ -168,7 +179,9 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
   const setLock = (i: number, patch: Partial<LockedBlock>): void => set({ lockedBlocks: locked.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const lockRows = locked.map((b, i) =>
     el('div', { class: 'train-row' }, [
-      select('Activity', ACTIVITIES.map((a) => [a.id, a.name]), b.activityId, (v) => setLock(i, { activityId: v })),
+      select('Activity', ACTIVITIES.map((a) => [a.id, a.name]), b.activityId, (v) => { const { skillId: _old, ...rest } = b; set({ lockedBlocks: locked.map((x, j) => (j === i ? { ...rest, activityId: v } : x)) }); }),
+      // An activity with more than one primary skill gets a skill picker (A3, D-591); the default is its first option.
+      ...lockSkillPicker(s, b, (v) => setLock(i, { skillId: v })),
       select('Start', Array.from({ length: 18 }, (_, k) => [String((5 + k) * 3600), hh((5 + k) * 3600)] as [string, string]), String(b.startSecond), (v) => setLock(i, { startSecond: Number(v) })),
       select('Hours', ['0.5', '1', '1.5', '2', '3', '4'].map((h) => [h, `${h} h`]), String(b.hours), (v) => setLock(i, { hours: Number(v) })),
       el('button', { class: 'small secondary', text: '×', attrs: { 'aria-label': 'Remove locked block' }, on: { click: () => set({ lockedBlocks: locked.filter((_, j) => j !== i) }) } }),
@@ -217,6 +230,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
       : !pv.ok
         ? [el('div', { class: 'error', text: pv.error ?? 'invalid routine' })]
         : [
+            el('div', { class: 'k', text: pv.split }),
             ...pv.warnings.map((w) => el('div', { class: 'warn-line', text: `⚠ ${w}` })),
             el('div', { class: 'k', text: 'A typical training day' }),
             ...pv.typicalDay.map((it) =>
@@ -231,13 +245,18 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
 
   // Save and start
   const custom = el('input', { attrs: { type: 'number', min: '1', max: '3680', value: '92', 'aria-label': 'Days' } });
+  const trialsDays = selectDaysUntilTrialsOpen(s);
   const actions = el('div', { class: 'card' }, [
     el('div', { class: 'train-row' }, [el('button', { text: 'Save routine', on: { click: () => p.save(r) } })]),
     el('div', { class: 'card-title' }, [el('strong', { text: 'Skip ahead with this routine' })]),
     el(
       'div',
       { class: 'train-row' },
-      JUMPS.map(([span, label]) => el('button', { class: 'small', text: label, on: { click: () => p.startJump(span) } })),
+      [
+        ...JUMPS.map(([span, label]) => el('button', { class: 'small', text: label, on: { click: () => p.startJump(span) } })),
+        // A9 (D-599): to the day the Initiate Trials open (the skip stops there with the notice).
+        ...(trialsDays !== null ? [el('button', { class: 'small', text: 'Skip until the Trials open', on: { click: () => p.startJump({ amount: trialsDays, unit: 'days' }) } })] : []),
+      ],
     ),
     el('div', { class: 'train-row' }, [custom, el('span', { text: 'days' }), el('button', { class: 'small', text: 'Start', on: { click: () => p.startJump({ amount: Math.max(1, Math.min(3680, Math.round(Number(custom.value) || 1))), unit: 'days' }) } })]),
     el('p', { class: 'hint', text: 'Up to 120 days is a montage; longer is a time skip. The days run one by one; a significant event stops the jump early and the story picks up at that moment.' }),

@@ -2,6 +2,9 @@
 // standing, Padawan selection, the Council of Reassignment, the master's approval and the Council bypass. Every promotion
 // is a story event the player plays: code checks the requirements, rolls the checks and applies the result; the AI only
 // proposes (promotionProposed), and a proposal with unmet requirements is rejected and logged (ranks.md test 7).
+import { chooseKnight } from './chooser';
+import { resolveNpcRef } from '../npcs/selectors';
+
 import { z } from 'zod';
 import { COVERT_ESCALATION, COVERT_LEARNING, ORDER_POWER_RULES } from '../../data/orderPowerRules';
 import { RANK_BY_ID } from '../../data/rankMinimums';
@@ -37,8 +40,12 @@ import {
   selectRank,
   selectRankName,
   selectStanding,
+  selectInitiateCompetence,
   selectTrialBlock,
 } from './selectors';
+
+/** The warning before the Council of Reassignment comes this many years before its age (A9, D-599; invented). */
+const CORPS_WARNING_YEARS = 1;
 
 const RANK_IDS = [...RANK_BY_ID.keys()] as [string, ...string[]];
 
@@ -148,7 +155,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
       handle: (slice, e, ctx) => {
         const id = String(e['npcRef']);
         if (!ctx.state.npcs.byId[id]) return { reject: `unknown npc ${id}` };
-        return { slice: { ...slice, masterId: id }, notes: [`master: ${ctx.state.npcs.byId[id]!.name}`] };
+        const { chosenBy: _offer, ...rest } = slice;
+        return { slice: { ...rest, masterId: id }, notes: [`master: ${ctx.state.npcs.byId[id]!.name}`] };
       },
     },
     /**
@@ -252,11 +260,15 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     },
     /** Engine: chosen as a Padawan (the monthly selection roll, or a Knight's interest while in the Corps). */
     padawanChosen: {
-      schema: z.object({ type: z.literal('padawanChosen') }),
+      // knightRef (A9, D-599): the Knight who chose the character (an id, or the name of one just introduced), offered as master.
+      schema: z.object({ type: z.literal('padawanChosen'), knightRef: z.string().optional() }),
       sources: ['engine'],
-      handle: (slice, _e, ctx) => {
+      handle: (slice, e, ctx) => {
         const to = slice.rank === 'acolyte' ? 'apprentice' : 'padawan';
-        return { slice: promote(slice, to, ctx.state.clock.now.day), notes: [`chosen: now a ${RANK_BY_ID.get(to)!.name}`] };
+        const ref = typeof e['knightRef'] === 'string' ? e['knightRef'] : null;
+        const knight = ref ? (ctx.state.npcs.byId[ref] ? ref : resolveNpcRef(ctx.state, ref)) : null;
+        const promoted = promote(slice, to, ctx.state.clock.now.day);
+        return { slice: knight ? { ...promoted, chosenBy: knight } : promoted, notes: [`chosen: now a ${RANK_BY_ID.get(to)!.name}${knight ? ` (chosen by ${ctx.state.npcs.byId[knight]?.name ?? knight})` : ''}`] };
       },
     },
     /** Engine: not chosen by 13, the Council of Reassignment sends the Initiate to the Service Corps (ranks.md §1). */
@@ -410,7 +422,26 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
       const { programme: _done, ...rest } = slice;
       slice = rest;
     }
-    if (dateFromAbsDay(day).day !== 1) return { slice, ...(graduated.length ? { notices: graduated } : {}), ...(taught.length ? { emit: taught } : {}) };
+    // The Initiate's milestones, told on the day (m9-playtest-fixes A9, D-599): the Trials opening, and a warning a year before the
+    // Council of Reassignment. Each is a notice and a skip stop, told once.
+    let told: string | undefined;
+    if (slice.rank === 'initiate' && !slice.corps && !selectHasFlag(s, 'initiateTrialsPassed')) {
+      if (slice.told?.trialsOpen === undefined && selectTrialBlock(s, 'initiate') === null) {
+        told = 'You may now attempt the Initiate Trials';
+        // The dueling test's basic competence in Forms II-VI (D-459) is part of the Trials, not of the eligibility: say where it
+        // stands, so the notice never invites a certain failure (a failure waits a year).
+        const comp = selectInitiateCompetence(s);
+        const compLine = comp ? ` The dueling test also wants basic competence in ${comp.need} of Forms II-VI at ${comp.floor} or more: now ${comp.met} of ${comp.of}${comp.met < comp.need ? ' (the survey of the forms builds it; an attempt before then fails, and a retake waits a year)' : ''}.` : '';
+        graduated.push(`${told}: the Trials are the only way to be chosen as a Padawan (Attempt on the sheet's Rank card).${compLine}`);
+        slice = { ...slice, told: { ...slice.told, trialsOpen: day } };
+      } else if (slice.told?.corpsWarning === undefined && selectExactAge(s) >= SELECTION.maxAge - CORPS_WARNING_YEARS && selectExactAge(s) < SELECTION.maxAge) {
+        told = `${CORPS_WARNING_YEARS} year until the Council of Reassignment`;
+        graduated.push(`${told}: an Initiate not chosen as a Padawan by ${SELECTION.maxAge} goes to the Service Corps. ${selectTrialBlock(s, 'initiate') ?? 'The Initiate Trials are open: attempt them.'}`);
+        slice = { ...slice, told: { ...slice.told, corpsWarning: day } };
+      }
+    }
+    const stop = told !== undefined ? { interrupt: told } : {};
+    if (dateFromAbsDay(day).day !== 1) return { slice, ...(graduated.length ? { notices: graduated } : {}), ...(taught.length ? { emit: taught } : {}), ...stop };
     const emit: GameEvent[] = [...taught];
     const notices: string[] = [...graduated];
     let rng = s.meta.rngState;
@@ -428,8 +459,15 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         let u: number;
         [u, rng] = nextFloat(rng);
         if (u < selectionChance(selectStanding(s))) {
-          emit.push({ type: 'padawanChosen' });
-          notices.push('A Knight has chosen you as a Padawan.');
+          // A named Knight, fitted to the character, offered as the master in one press (A9, D-599).
+          const knight = chooseKnight(s, day);
+          if (knight) {
+            emit.push(...knight.introduce, { type: 'padawanChosen', knightRef: knight.npcId ?? knight.name });
+            notices.push(`${knight.name} has chosen you as a Padawan. Accept them as your master on the Rank card, and choose your form plan on the sheet.`);
+          } else {
+            emit.push({ type: 'padawanChosen' });
+            notices.push('A Knight has chosen you as a Padawan. Choose your form plan on the sheet.');
+          }
         }
       }
     } else if (slice.rank === 'initiate' && slice.corps) {
@@ -455,7 +493,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
       const p = selectPaceForAge(s);
       for (const m of paceMilestonesDue({ years: p.years, pace: p.pace, aheadYears: selectAheadYears(s), reached: slice.milestones ?? [] })) emit.push({ type: 'paceMilestoneReached', milestone: m });
     }
-    return emit.length ? { slice: fading, emit, notices, rng } : { slice: fading, rng, ...(notices.length ? { notices } : {}) };
+    return emit.length ? { slice: fading, emit, notices, rng, ...stop } : { slice: fading, rng, ...(notices.length ? { notices } : {}), ...stop };
   },
   selectors: { rank: selectRank, rankName: selectRankName },
 };

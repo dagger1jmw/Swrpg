@@ -8,7 +8,7 @@ import { selectLocationChain } from '../locations/selectors';
 import { selectRelationship } from '../relationships/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { sameNamed, selectAtHome, selectHomeBase } from './home';
-import { allHandsNow, injuryBlock, missionMedian } from './rules';
+import { allHandsNow, injuryBlock, missionMedian, missionScale } from './rules';
 
 
 const days = (n: number): string => `${n} day${n === 1 ? '' : 's'}`;
@@ -115,6 +115,25 @@ export function selectPostingPromptLine(s: GameState): string | null {
   return `POSTING (the code's): ${p.front}, based at ${p.base}, ${p.months} months; ${p.leave}. Downtime is among the officers, the other Jedi on this front and the local people.`;
 }
 
+/**
+ * A rank that gets no missions (m9-playtest-fixes A7, D-594): an Initiate, an acolyte, a civilian, off duty and not posted. The
+ * story cannot deploy, post, promote or move such a character off the home base; only the code can (rank events, a code-run
+ * evacuation).
+ */
+export function selectNoMissionsRank(s: GameState): boolean {
+  return missionScale(s) === null && s.duty.status !== 'mission' && !s.duty.posting;
+}
+
+/** The plain rule for the narrator, by rank (A7): what the story can never change for this character. */
+export function selectRankRuleLine(s: GameState): string | null {
+  if (!selectNoMissionsRank(s)) return null;
+  const home = selectHomeBase(s);
+  const where = home ? `lives at ${home.label}` : 'has no home base now';
+  const who = s.ranks.rank === 'initiate' ? 'Initiate' : s.ranks.rank === 'acolyte' ? 'Acolyte' : 'Civilian';
+  const master = s.ranks.rank === 'initiate' || s.ranks.rank === 'acolyte' ? '; no master' : '';
+  return `RANK (the code's): ${who}: ${where}${master}; never deployed, posted, promoted or sent away by the story (promotions and masters come only from the code's rank events).`;
+}
+
 /** The narrator's state line (opt-2 D6): it narrates duty and fitness; it never changes them. */
 export function selectDutyPromptLine(s: GameState): string {
   return `DUTY (the code's; narrate it, never change it: missions are assigned and ended by the code; never assign, offer or hint at a new mission, assignment or posting, not even a summons about one): ${selectDutyLine(s)}. ${selectFitnessLine(s)}.`;
@@ -150,7 +169,7 @@ export function selectHomeDayLine(s: GameState): string | null {
 }
 
 /** Re-exports for the world feature and the turn (features read each other through selectors). */
-export { mapWorldName, selectAtHome, selectCurrentWorld, selectDutySide, selectHomeBase, selectWorldOf, touchesCharacter } from './home';
+export { mapWorldName, sameNamed, selectAtHome, selectCurrentWorld, selectDutySide, selectHomeBase, selectSides, selectWorldOf, touchesCharacter } from './home';
 /** The mission rules the turn reads (m9-missions B; features read each other, and the turn reads them, through selectors). */
 export { allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, missionBase, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';

@@ -87,6 +87,8 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
   }
   // Day labels for thread events come from the day logs' notices (the hook ran that night).
   for (const d of run.days) for (const n of d.notices) if (!n.startsWith('World:') && !events.some((x) => x.text === n)) events.push({ day: d.day, label: d.label, text: n, significant: false });
+  // The night that stopped the skip has no day log of its own: its notices (the Trials opening, a warning) were lost (A9, D-599).
+  if (run.interrupted) for (const n of run.notices) if (!n.startsWith('World:') && !events.some((x) => x.text === n)) events.push({ day: after.clock.now.day, label: '', text: n, significant: true });
   for (const ev of events) if (!ev.label) ev.label = formatDate(ev.day);
   events.sort((x, y) => x.day - y.day);
 
@@ -113,7 +115,7 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
     toLabel: formatDate(after.clock.now.day),
     requestedDays: opts.requestedDays,
     // Calendar days that passed (the start day to the day the jump ended), not mornings planned (D-142).
-    daysCompleted: after.clock.now.day - before.clock.now.day,
+    daysCompleted: jumpDays(before.clock.now.day, after.clock.now.day),
     trainingDays: run.days.filter((d) => d.trainingDay && !d.recovery).length,
     restDays: run.days.filter((d) => !d.trainingDay || d.recovery).length,
     hoursTrained: round(run.days.reduce((a, d) => a + d.hoursTrained, 0), 1),
@@ -129,3 +131,10 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
     days,
   };
 }
+
+/**
+ * The one day count of a skip (m9-playtest-fixes A10, D-598): calendar days from the day it began to the day it ended. The card,
+ * the chapter's reason and the narrator's report all read it; the day loop logs every one of those days (a skip begun after the
+ * wake time trains the rest of its first day), so training days + rest days = this.
+ */
+export const jumpDays = (fromDay: number, toDay: number): number => Math.max(0, toDay - fromDay);

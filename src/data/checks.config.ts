@@ -44,6 +44,15 @@ export interface CheckRule {
   note?: string;
 }
 
+/**
+ * A check needs resistance or something hidden (m9-playtest-fixes A5, D-593): dialogue and investigate roll only when the intent
+ * says the action is contested (a target with reason to refuse, something hidden); a trivial difficulty never rolls.
+ */
+export const CONTESTED_ONLY: readonly ActionType[] = ['dialogue', 'investigate'];
+
+/** The skill a check uses when the intent names none (A5): a social exchange is Charisma, a search Investigation. */
+export const DEFAULT_CHECK_SKILL: Partial<Record<ActionType, string>> = { dialogue: 'charisma', investigate: 'investigation' };
+
 export const CHECK_RULES: Record<ActionType, CheckRule> = {
   dialogue: { required: 'withTargets', min: 'trivial', max: 'hard', default: 'easy' },
   move: { required: 'never', min: 'trivial', max: 'hard', default: 'easy' },

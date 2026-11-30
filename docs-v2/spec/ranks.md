@@ -1,5 +1,7 @@
 # Ranks, Order requirements and milestones (v1)
 
+**Amended by m9-playtest-fixes (29 Nov 2026; D-592, D-599):** the Initiate row's hours scale by age (section 1a: the saber block 1 h to 10, 1.5 h by 13; the default template gives the saber class its cut hours back). The Trials' opening is told with a skip stop (with the dueling test's competence count), a warning stops a skip a year before the Council of Reassignment, "Skip until the Trials open" jumps there, and padawanChosen names the choosing Knight, offered as the master in one press.
+
 All skill minimums are checked against the progression curve: an Average profile meets each
 one at the typical age. Every promotion is a story event the player plays; code checks
 requirements, rolls the checks, and applies the result. The AI can only propose

@@ -24,7 +24,8 @@ import { SUMMARY_RETRIES_PER_CLOSE } from '../data/memory.config';
 import { PACING_OUTPUT_CAPS } from '../data/pacing.config';
 import { normalizeAlias } from '../engine/aliases';
 import { dateFromAbsDay } from '../engine/calendar';
-import { checkNarration, combatSummary, hintsAtMission, rewordable, settleNarration, type NarrationIssue } from './narrationCheck';
+import { checkNarration, combatSummary, hintsAtMission, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
+import { selectNoMissionsRank } from '../features/duty/selectors';
 import { longPassageProseTokens } from './combatFacts';
 import { selectWounds } from '../features/health/selectors';
 import { selectNow } from '../features/clock/selectors';
@@ -49,7 +50,7 @@ import { premiumReason, SUMMARY_PREMIUM } from './premium';
 import { jsonAllowance } from './outputBudget';
 import { fightMinionRef, refResolver, resolveIntentRefs } from './refs';
 import { resolveTurn, type Resolution, type TurnDraft } from './resolve';
-import { resumeSkipChoice, skipAheadChoice } from './skipAhead';
+import { resumeSkipChoice, summonsAnswerChoice, skipAheadChoice } from './skipAhead';
 import { choicesAfterTurn, outsideForceOpponents, withoutForceOnImmune } from './fightChoices';
 import { blockadeChoices } from './travel';
 import { missionChoices } from './missionTurn';
@@ -515,7 +516,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const waiting = currentStage(session.state.duty.mission);
     const rolled = draft.applied.some((a) => a.event.type === 'missionStageResolved' || a.event.type === 'missionStageStarted');
     const stageWaiting = waiting && waiting.kind === 'check' && !rolled && !draft.combat ? waiting.label : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: missionScopeOf(resolved), locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place' };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, known, previous);
@@ -631,7 +632,8 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // The narrator never offers a mission or a summons to one as a choice (m9-release A4): such a choice is dropped (the code's own
   // mission choices come below).
   const assigned = [...draft.applied, ...appliedAll].some((a) => a.event.type === 'missionAssigned' || a.event.type === 'postingAssigned');
-  const hinted = assigned ? [] : replyChoices.filter((c) => hintsAtMission(c.label));
+  // For a rank with no missions the idea is caught (deploy, post, depart, promote; A7); the engine's own summons is answerable (A6).
+  const hinted = assigned ? [] : replyChoices.filter((c) => hintsAtMission(c.label, missionScopeOf(state)));
   const fc = choicesAfterTurn(state, draft.combat !== null, hinted.length ? replyChoices.filter((c) => !hinted.includes(c)) : replyChoices);
   // Opponents outside the Force (D-192; M5 final check): no Force push, choke, lightning or mind trick offered against
   // them, from the turn that starts the fight (pending or active).
@@ -647,6 +649,9 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // home off duty.
   const resume = inBattle ? null : resumeSkipChoice(state);
   if (resume) choices.unshift(resume);
+  // The engine's own summons comes with the code's choice to answer it (A6, D-595), first.
+  const answer = inBattle ? null : summonsAnswerChoice(state);
+  if (answer && !choices.some((c) => c.label === answer.label)) choices.unshift(answer);
   // A mission's own choices (m9-missions B3, B4, B5): the code's, first; while a fight or battle runs, its panel holds them.
   if (!inBattle && !state.combat.active) choices.unshift(...missionChoices(state).filter((c) => !choices.some((x) => x.label === c.label)));
   const skip = inBattle ? null : skipAheadChoice(state, choices);
@@ -768,4 +773,14 @@ export async function playTurn(deps: TurnDeps, session: Session, input: TurnInpu
   if (!turn.record.chapterClosed) return { ...turn, summaries: [] };
   const s = await summarizeChapters(deps, turn.session);
   return { session: s.session, record: turn.record, summaries: s.outcomes };
+}
+
+/**
+ * The mission guard's scope (m9-playtest-fixes A6, A7, D-594): a rank with no missions (the idea is caught, not a phrase), and the
+ * engine's own summons rolled in the last day (its words and its answer are the code's, never cut).
+ */
+export function missionScopeOf(s: GameState): MissionScope {
+  const today = s.clock.now.day;
+  const engineSummons = s.world.log.some((e) => e.kind === 'summons' && e.day >= today - 1);
+  return { noMissions: selectNoMissionsRank(s), engineSummons };
 }

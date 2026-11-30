@@ -157,7 +157,8 @@ describe('D5: home days', () => {
     let stopped = 0;
     for (let i = 0; i < 6; i++) {
       const s0 = base({ rank: 'initiate' });
-      const s = { ...s0, meta: { ...s0.meta, rngState: seedRng(`free-${i}`) } };
+      // The Trials' opening already told (m9-playtest-fixes A9, D-599: it stops a skip once, with its notice).
+      const s = { ...s0, ranks: { ...s0.ranks, told: { trialsOpen: s0.clock.now.day } }, meta: { ...s0.meta, rngState: seedRng(`free-${i}`) } };
       expect(resolveTurn(REGISTRY, s, skip(30)).draft.timeAdvanced?.interrupted).not.toBe('A free day at home');
       const on = resolveTurn(REGISTRY, s, skip(30), { homeDays: true });
       if (on.draft.timeAdvanced?.interrupted === 'A free day at home') {

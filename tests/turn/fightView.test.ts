@@ -1,6 +1,7 @@
 // iPad test fixes (2026-11-18): D-181 the duel panel and the choice list agree (one source of truth: the combat slice;
 // a bout's end keeps the session open; a finished fight shows its result and story choices), D-182 a stance is a
 // setting (no exchange, no AI call, no time).
+import { inSalle } from '../support/spar';
 import { TEST_YEAR } from '../support/dates';
 import { describe, expect, it } from 'vitest';
 import { createModelRouter, type QuotaState } from '../../src/ai/fallback';
@@ -58,7 +59,8 @@ function session(seed: string): Session {
 }
 const partner = (s: Session) => Object.values(s.state.npcs.byId).find((n) => n.name === 'Bela Tor')!.id;
 const beat = (action: string, extra: Record<string, unknown> = {}): TurnInput => ({ kind: 'beat', label: action, action: { action, ...extra } as never });
-const pendingFight = (s: Session, stakes: string): Session => ({ ...s, state: applyEvents(REGISTRY, s.state, [{ type: 'combatStarted', opponentRefs: [partner(s)], stakes, terrainTags: ['flatFloor'] }], { source: 'ai' }).state });
+// m9-playtest-fixes A1 (D-589): a spar happens in a training place (the code decides the stakes from the place and the partner).
+const pendingFight = (s: Session, stakes: string): Session => ({ ...s, state: applyEvents(REGISTRY, stakes === 'spar' ? inSalle(s.state) : s.state, [{ type: 'combatStarted', opponentRefs: [partner(s)], stakes, terrainTags: ['flatFloor'] }], { source: 'ai' }).state });
 const begun = (s: Session, stakes: string): Session => {
   const p = pendingFight(s, stakes);
   return { ...p, state: applyEvents(REGISTRY, p.state, [{ type: 'fightBegun', fromPending: true }], { source: 'engine' }).state };

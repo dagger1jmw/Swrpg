@@ -55,6 +55,8 @@ export interface TrainingInput {
   /** Trained XP of a skill before the session. */
   xpOf(skill: string): number;
   naturalOf(skill: string): number;
+  /** The spillover gate (A2, D-590). */
+  mayLearn?: (skill: string) => boolean;
   /**
    * The D-48 clamp: how much of `wanted` (this session's total for the skill) may be credited now.
    * `sessionHours` is the skill's share of this session's hours (D-109), for the D-104 share.
@@ -138,6 +140,7 @@ export function computeTrainingXp(input: TrainingInput): TrainingResult {
     levelOf: input.levelOf,
     xpOf: (s) => input.xpOf(s) + (credited[s] ?? 0),
     naturalOf: input.naturalOf,
+    ...(input.mayLearn ? { mayLearn: input.mayLearn } : {}),
   });
   const synergy: Record<string, number> = {};
   for (const [skill, xp] of Object.entries(spill)) add(synergy, skill, credit(skill, xp, fractionOf(xp)));

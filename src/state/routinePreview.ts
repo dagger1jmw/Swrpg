@@ -37,6 +37,8 @@ export interface RoutinePreview {
   weeklyXp: { skillId: string; name: string; xp: number }[];
   trainingDaysPerWeek: number;
   warnings: string[];
+  /** The day's split, always stated (A4, D-592): "Order 3 h · locked 1 h · your priorities 1 h". */
+  split: string;
 }
 
 const EASY_DRILL_CHALLENGE = challengeFactor(-20);
@@ -44,7 +46,7 @@ const sourceLabel = (b: PlannedBlock): string => (b.source.kind === 'npc' || b.s
 
 export function previewRoutine(registry: Registry<GameState>, initial: GameState, routineIn: Routine): RoutinePreview {
   const parsed = routineSchema.safeParse(routineIn);
-  const empty: RoutinePreview = { ok: false, typicalDay: [], budget: 0, projectedEndF: 0, curve: [], weeklyXp: [], trainingDaysPerWeek: 0, warnings: [] };
+  const empty: RoutinePreview = { ok: false, typicalDay: [], budget: 0, projectedEndF: 0, curve: [], weeklyXp: [], trainingDaysPerWeek: 0, warnings: [], split: '' };
   if (!parsed.success) return { ...empty, error: parsed.error.issues[0]?.message ?? 'invalid routine' };
   const set = applyEvents(registry, initial, [{ type: 'routineSet', routine: parsed.data }], { source: 'player' });
   if (set.rejected.length) return { ...empty, error: set.rejected[0]!.reason };
@@ -111,8 +113,23 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
     .map(([f]) => SKILL_BY_ID.get(f)?.name ?? f);
   if (unused.length) warnings.push(`In your form plan but given no hours by your priorities: ${unused.join(', ')}. Add ${unused.length > 1 ? 'them' : 'it'} to the priorities or take ${unused.length > 1 ? 'them' : 'it'} out of the plan.`);
 
+  // The split of the typical day (A4, D-592), and priorities that get under 1 h a week each, by name.
+  const hoursOf = (pick: (b: PlannedBlock) => boolean): number => blocks.filter(pick).reduce((a, b) => a + b.hours, 0);
+  const fmtH = (h: number): string => `${Math.round(h * 10) / 10} h`;
+  const order = hoursOf((b) => b.fixed && !b.locked);
+  const lockedH = hoursOf((b) => b.locked === true);
+  const free = hoursOf((b) => b.fill);
+  const split = `Order ${fmtH(order)} · locked ${fmtH(lockedH)} · your priorities ${fmtH(free)}`;
+  if (routine.priorities && routine.priorities.length) {
+    const weekly: Record<string, number> = {};
+    for (const d of run.days) for (const x of d.sessions) if (!x.refused && x.fill) weekly[x.skillId] = (weekly[x.skillId] ?? 0) + x.hours;
+    const starved = routine.priorities.filter((p) => (weekly[p.skillId] ?? 0) < 1).map((p) => SKILL_BY_ID.get(p.skillId)?.name ?? p.skillId);
+    if (starved.length) warnings.push(`Under 1 h a week each for your priorities: ${starved.join(', ')} (${split}). Raise the effort, drop a locked block or list fewer priorities.`);
+  }
+
   return {
     ok: true,
+    split,
     typicalDay: items,
     budget: Math.round(typical.budget * 10) / 10,
     projectedEndF: Math.round(typical.projectedEndF * 100) / 100,

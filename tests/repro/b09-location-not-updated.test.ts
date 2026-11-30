@@ -13,7 +13,7 @@
 // src/turn/narrationCheck.ts compares narrated travel with the stored location. The montage context then gives the narrator
 // the stored place, and the routine keeps scheduling the Temple's instructors (scheduler.ts:270-314 reads the rank, not the place).
 import { describe, expect, it } from 'vitest';
-import { selectCurrentLocationId, selectLocationChain } from '../../src/features/locations/selectors';
+import { selectCurrentLocationId } from '../../src/features/locations/selectors';
 import { selectDutyLine } from '../../src/features/duty/selectors';
 import { advanceByRoutine } from '../../src/state/advanceRoutine';
 import { applyEvents } from '../../src/state/applyEvents';
@@ -27,22 +27,24 @@ const TEXT =
   "Over the past seven days, your final hours at the Temple were a blur of intense preparation. You board the sleek Republic transport alongside other initiates and knights bound for the front. As the heavy boarding ramp seals shut, the vessel lifts off from the permacrete pads, punching through Coruscant's endless tiers of traffic and plunging into the black void of hyperspace toward the Mid Rim staging areas.";
 
 describe('B9: narrated travel and the stored location', () => {
-  it('after "Board the transport and depart" (7 days, narrated into hyperspace) the character is no longer stored in the Jedi Temple', async () => {
+  // Corrected for m9-playtest-fixes A7 and A8 (D-594, D-596): a trip with no destination on the map is refused (never a 7-day skip of
+  // the Temple routine), an Initiate is never sent away by the story, and the narrated departure is caught against the stored place.
+  it('"Board the transport and depart" with no map destination is refused, not skipped; the narrated departure is caught', async () => {
     const s = await jared('b9');
     const reply = narrative(TEXT);
     const { deps: d } = deps([reply, reply]);
     const t = await playTurn(d, s, { kind: 'choice', choice: BOARD as never });
-    expect(t.record.draft.jump?.report.daysCompleted).toBe(7);
-    // The engine resolved no trip: the destination is not on the galaxy map.
-    expect.soft((t.record.draft as { travel?: unknown }).travel, 'the travel rules resolved a trip').toBeDefined();
-    const chain = selectLocationChain(t.session.state, selectCurrentLocationId(t.session.state)).map((l) => l.name);
-    expect(chain, `stored location after the trip: ${chain.join(' < ')}`).not.toContain('Jedi Temple');
+    expect(t.record.draft.jump).toBeNull();
+    expect(t.record.draft.report.join(' ')).toMatch(/travel refused: no destination on the galaxy map/);
+    expect(t.record.narrative).not.toMatch(/hyperspace|boarding ramp seals|board the sleek/);
+    expect(selectCurrentLocationId(t.session.state)).toBe('loc:jedi-temple');
   });
 
   it('once aboard (the narrator did send the move), the days in transit are not taught by the Temple’s instructors', async () => {
     const s = (await jared('b9')).state;
     const move = [{ type: 'locationIntroduced', key: 'tmp:loc1', name: 'Republic transport', kind: 'ship', region: 'Mid Rim', description: 'a troop transport', moveHere: true }];
-    const aboard = applyEvents(REGISTRY, s, move, { source: 'ai' }).state;
+    // A code move (an evacuation, a posting's trip): the narrator cannot move an Initiate off the home base (A7).
+    const aboard = applyEvents(REGISTRY, s, move, { source: 'engine' }).state;
     expect(selectCurrentLocationId(aboard)).toBe('loc:republic-transport');
     expect(selectDutyLine(aboard)).toMatch(/away from the Jedi Temple/);
     const run = advanceByRoutine(REGISTRY, aboard, { untilAbs: (aboard.clock.now.day + 3) * 86_400 + 6 * 3600, reason: 'montage', jump: true });

@@ -9,7 +9,8 @@ import type { GameState } from '../../state/gameState';
 import type { FeatureModule } from '../../state/types';
 import { selectNow, selectTurnInPlay } from '../clock/selectors';
 import { locationsSliceSchema, type Location, type LocationsSlice } from './locations';
-import { resolveLocationRef, selectCurrentLocationId, selectLocations } from './selectors';
+import { resolveLocationRef, selectCurrentLocationId, selectLocationChain, selectLocations } from './selectors';
+import { sameNamed, selectHomeBase, selectNoMissionsRank } from '../duty/selectors';
 
 export const locationIntroducedSchema = z.object({
   type: z.literal('locationIntroduced'),
@@ -27,6 +28,25 @@ const battleRunning = (s: GameState): boolean => {
   const b = (s as { battles?: { active: unknown; ground: unknown } }).battles;
   return !!b && (b.active !== null || b.ground !== null);
 };
+
+/**
+ * A narrator's move off the home base for a rank that gets no missions (m9-playtest-fixes A7, D-594): an Initiate lives at the
+ * Temple, and only the code moves them away (a code-run evacuation). Places inside the home base (its rooms, halls, gardens) are
+ * fine. The candidate place: its name, kind, region and parent chain.
+ */
+function offHomeForbidden(s: GameState, place: { name: string; kind: string; region: string; parentId: string | null }): string | null {
+  if (!selectNoMissionsRank(s)) return null;
+  const home = selectHomeBase(s);
+  if (!home) return null;
+  const chain = [place.name, ...selectLocationChain(s, place.parentId).map((l) => l.name)];
+  // The home base, or its world at large and places on it (duty's own "at home" reading: selectAtPlace).
+  if (chain.some((n) => sameNamed(n, home.name) || (home.planet !== null && sameNamed(n, home.planet)))) return null;
+  const here = selectLocationChain(s, s.locations.currentId);
+  const sameRegion = !place.region || here.some((l) => sameNamed(l.region || '', place.region)) || (home.planet !== null && sameNamed(place.region, home.planet));
+  const inside = ['room', 'building', 'other'].includes(place.kind) && place.parentId === null && sameRegion;
+  if (inside) return null;
+  return `refused: a ${s.ranks.rank} lives at ${home.label} and is never sent away by the story (no missions, postings or departures at this rank); "${place.name}" is off the home base`;
+}
 
 function moveTo(slice: LocationsSlice, id: string, day: number): LocationsSlice {
   const loc = slice.byId[id]!;
@@ -63,6 +83,10 @@ export const locationsFeature: FeatureModule<LocationsSlice, GameState> = {
         const day = selectNow(ctx.state).day;
         const existing = uniqueAliasMatch(Object.values(slice.byId), (l) => [l.name, ...l.aliases], name);
         if (existing) {
+          if (ctx.source === 'ai' && e['moveHere'] === true) {
+            const off = offHomeForbidden(ctx.state, { name: existing.name, kind: existing.kind, region: existing.region, parentId: existing.parentId });
+            if (off) return { reject: off };
+          }
           const next = e['moveHere'] === true ? moveTo(slice, existing.id, day) : slice;
           return { slice: next, mintedId: existing.id, notes: [`"${name}" matched existing ${existing.id} by exact alias; not created again`] };
         }
@@ -70,6 +94,10 @@ export const locationsFeature: FeatureModule<LocationsSlice, GameState> = {
         if (parent !== null && !slice.byId[parent]) return { reject: `unknown parent ${parent}` };
         // While a battle runs, its site wins (m8-fixes C4): a place the narrator introduces is kept, but the player does not move.
         if (ctx.source === 'ai' && e['moveHere'] === true && battleRunning(ctx.state)) e = { ...e, moveHere: false };
+        if (ctx.source === 'ai' && e['moveHere'] === true) {
+          const off = offHomeForbidden(ctx.state, { name, kind: String(e['kind']), region: String(e['region']), parentId: parent });
+          if (off) return { reject: off };
+        }
         const id = mintId('loc', name, (x) => x in slice.byId);
         const loc: Location = {
           id,
@@ -99,6 +127,11 @@ export const locationsFeature: FeatureModule<LocationsSlice, GameState> = {
         if (!slice.byId[id]) return { reject: `unknown location ${id}` };
         // While a battle runs, its site wins (m8-fixes C4): the narrator cannot move the player elsewhere.
         if (ctx.source === 'ai' && battleRunning(ctx.state)) return { reject: 'a battle is being fought: the player stays at its site until it ends' };
+        if (ctx.source === 'ai') {
+          const to = slice.byId[id]!;
+          const off = offHomeForbidden(ctx.state, { name: to.name, kind: to.kind, region: to.region, parentId: to.parentId });
+          if (off) return { reject: off };
+        }
         if (slice.currentId === id) return { slice, notes: [`already at ${id}`] };
         return { slice: moveTo(slice, id, selectNow(ctx.state).day) };
       },

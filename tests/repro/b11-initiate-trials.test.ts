@@ -50,9 +50,12 @@ describe('B11: the Initiate Trials', () => {
     expect(r.told, 'notices or interruptions that mention the Trials').not.toEqual([]);
   }, 60_000);
 
-  it('a player who only trains and skips is not sent to the Service Corps at 13 with the Trials never mentioned', async () => {
+  // Corrected for m9-playtest-fixes A9 (D-599): the bug was the Corps with the Trials never mentioned. Now the opening is told with a
+  // stop, and a warning stops the skip a year before the Council of Reassignment; a player who still never attempts the Trials goes
+  // to the Service Corps at 13 by design (ranks.md section 1), so the corps itself is no longer asserted.
+  it('a player who only trains and skips is told the Trials opened and warned a year before the Service Corps', async () => {
     const r = skipTo((await jared('b11')).state, 13.3);
-    expect.soft(r.told, 'notices or interruptions that mention the Trials, age 7 to 13').not.toEqual([]);
-    expect(r.state.ranks.corps, `rank ${r.state.ranks.rank}, trials ${JSON.stringify(r.state.ranks.trials)}`).toBeNull();
+    expect(r.told.some((n) => /may now attempt the Initiate Trials/.test(n)), r.told.join(' | ')).toBe(true);
+    expect(r.told.some((n) => /until the Council of Reassignment/.test(n)), r.told.join(' | ')).toBe(true);
   }, 120_000);
 });

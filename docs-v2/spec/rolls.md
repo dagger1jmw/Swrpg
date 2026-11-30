@@ -1,5 +1,7 @@
 # Rolls and combat resolution (v2)
 
+**Amended by m9-playtest-fixes (29 Nov 2026; D-589, D-593):** a check needs resistance or something hidden: dialogue and investigate roll only when the intent says contested, and a trivial difficulty never rolls; their default skills are Charisma and Investigation. A fight's stakes are decided by code from state (features/combat/stakes.ts), never the narrator's word; a spar escalates only by ending.
+
 Reference tables (simulated with the health model, 8,000-10,000 duels per case):
 
 | Level gap             | 0   | 5   | 10  | 20  | 30  | 40  | 60  |

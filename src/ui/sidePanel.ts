@@ -1,6 +1,8 @@
 // Side panel (D-100): tabs Character, Possessions and Tactics (m8-ship-life), People (with the review queue, architecture §7), Places,
 // Threads, Memory, Debug (M2 debug view). Rendering and player actions only: reads state through
 // selectors, sends player events back to the app.
+import { formPlanEditor } from './formPlanEditor';
+import { DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS } from '../features/character/selectors';
 import type { ContextReport, SectionReport } from '../turn/context';
 import type { DebugRequest, SummaryOutcome } from '../turn/pipeline';
 import type { TurnInput, TurnRecord } from '../turn/record';
@@ -31,7 +33,7 @@ import { renderHealthCard } from './healthCard';
 import { renderMissionCard } from './missionCard';
 import { selectTraitRows, selectTraitsEmptyNote } from '../features/traits/selectors';
 import { KNIGHT_TRIAL_IDS, TRIALS, type TrialId } from '../data/ranks.config';
-import { selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
+import { selectInitiateCompetence, selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
 import { el } from './dom';
 import { renderPossessions } from './possessionsTab';
 import { renderTactics } from './tacticsTab';
@@ -262,8 +264,15 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
   const trialRow = (t: TrialId): HTMLElement => {
     const rec = s.ranks.trials[t];
     const block = selectTrialBlock(s, t);
+    const comp = t === 'initiate' ? selectInitiateCompetence(s) : null;
     const status = rec?.passed ? 'passed' : rec?.fails ? `failed ${rec.fails}x` : 'not attempted';
-    return el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => send({ type: 'trialAttempted', trial: t }) } })]);
+    // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
+    return el('div', {}, [
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => send({ type: 'trialAttempted', trial: t }) } })]),
+      !rec?.passed && block ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
+      // The dueling test's competence in Forms II-VI (D-459), so an attempt is never a blind failure.
+      t === 'initiate' && !rec?.passed && comp && comp.met < comp.need ? el('div', { class: 'hint', text: `The dueling test wants ${comp.need} of Forms II-VI at ${comp.floor} or more: now ${comp.met} of ${comp.of}.` }) : null,
+    ]);
   };
   const select = (label: string, list: typeof npcs, onPick: (id: string) => void): HTMLElement | null => {
     if (!list.length) return null;
@@ -276,6 +285,8 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       el('div', { class: 'card-title' }, [el('strong', { text: 'The Order' }), el('span', { class: 'rel', text: selectRankName(s) })]),
       kv('Standing', selectStanding(s).toFixed(0)),
       kv('Master', s.ranks.masterId ? nameOf(s, s.ranks.masterId) : null),
+      // The Knight who chose the character, offered as the master in one press (A9, D-599).
+      !s.ranks.masterId && s.ranks.chosenBy && s.npcs.byId[s.ranks.chosenBy] ? el('button', { text: `Accept ${nameOf(s, s.ranks.chosenBy)} as your master`, on: { click: () => send({ type: 'masterSet', npcRef: s.ranks.chosenBy! }) } }) : null,
       !s.ranks.masterId && (s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice') ? select('Set your master', masters, (id) => send({ type: 'masterSet', npcRef: id })) : null,
       kv('Padawan', s.ranks.apprenticeId ? nameOf(s, s.ranks.apprenticeId) : null),
       selectMayTakePadawan(s) && !s.ranks.apprenticeId ? select('Take a Padawan', pupils, (id) => send({ type: 'apprenticeTaken', npcRef: id })) : null,
@@ -334,15 +345,9 @@ function character(p: SidePanelProps): HTMLElement[] {
       kv('Rank', selectRankName(s)),
       kv('Training', c.trainingStartAge === null ? 'untrained' : `since age ${c.trainingStartAge}`),
       kv('Forms', [c.mainFormId, c.secondFormId].filter((x): x is string => !!x).map((x) => SKILL_BY_ID.get(x)?.name ?? x).join(', ') || 'none'),
-      c.formPlan
-        ? kv(
-            'Form plan',
-            Object.entries(c.formPlan.knight)
-              .sort((x, y) => y[1] - x[1])
-              .map(([f, h]) => `${SKILL_BY_ID.get(f)?.name ?? f} ${Math.round(h * 100) / 100} h`)
-              .join(', '),
-          )
-        : null,
+      // The form plan (m9-playtest-fixes A13, D-601): an Initiate's training is the curriculum, the plan waits for Padawan; changeable
+      // any time with the same editor as creation.
+      ...formPlanRows(s, p),
       kv('Talents', talents.join(', ') || 'none'),
       kv('Dominant hand', c.dominantHand),
       c.unbalanced ? el('div', { class: 'unbalanced', text: 'Unbalanced campaign: created with the talent point limit ignored.' }) : null,
@@ -640,4 +645,30 @@ function debug(p: SidePanelProps): HTMLElement[] {
 function speciesLabel(id: string): string {
   const snake = id.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
   return SPECIES_BY_ID.get(id)?.name ?? SPECIES_BY_ID.get(snake)?.name ?? id.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+}
+
+/** The sheet's form plan rows (A13, D-601): what is trained now, the plan in words, and its editor. */
+function formPlanRows(s: GameState, p: { playerEvents(events: GameEvent[]): void }): (HTMLElement | null)[] {
+  const c = selectCharacter(s);
+  if (c.path !== 'jedi' && c.path !== 'sith') return [];
+  const young = s.ranks.rank === 'initiate' || s.ranks.rank === 'acolyte';
+  const words = (plan: Readonly<Record<string, number>>): string =>
+    Object.entries(plan)
+      .filter(([, h]) => h > 0)
+      .sort((x, y) => y[1] - x[1])
+      .map(([f, h]) => `${SKILL_BY_ID.get(f)?.name ?? f} ${Math.round(h * 100) / 100} h`)
+      .join(', ');
+  const plan = c.formPlan ? (s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice' || young ? c.formPlan.padawan : c.formPlan.knight) : null;
+  const editor = formPlanEditor(PADAWAN_PLAN_HOURS, c.formPlan?.padawan ?? DEFAULT_FORM_PLAN, () => undefined);
+  const box = el('details', {}, [
+    el('summary', { text: 'Change the form plan' }),
+    el('div', { class: 'hint', text: `${PADAWAN_PLAN_HOURS} h a day from Padawan: 2 h with the master, 1 h solo; the largest share trains with the master.` }),
+    editor.node,
+    el('button', { class: 'small', text: 'Save form plan', on: { click: () => p.playerEvents([{ type: 'formPlanSet', plan: editor.read() }]) } }),
+  ]);
+  return [
+    young ? kv('Training now', s.character.path === 'sith' ? 'the warblade class (Form I)' : 'Shii-Cho; survey of Forms I-VI from 10') : null,
+    plan ? kv(young ? 'Form plan (from Padawan)' : 'Form plan', words(plan)) : null,
+    box,
+  ];
 }

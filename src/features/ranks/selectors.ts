@@ -6,7 +6,9 @@ import { archetypeDef } from '../../data/archetypes';
 import { TALENT_ROLL_ORDERS } from '../../data/npcGen.config';
 import { factionAtWar, sithSideAt } from '../../data/wars';
 import { KNIGHT_TRIALS, RANK_BY_ID, ranksForPath } from '../../data/rankMinimums';
-import { COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, type TrialId } from '../../data/ranks.config';
+import { COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, TRIALS, type TrialId } from '../../data/ranks.config';
+import { INITIATE_TRIALS } from '../../data/rankMinimums';
+import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { FORM_IDS, SKILL_BY_ID, TALENT_DOMAINS } from '../../data/skills';
 import { speciesDef, trainingAge } from '../../data/species';
 import { dateFromAbsDay } from '../../engine/calendar';
@@ -16,7 +18,7 @@ import { computeCreation, selectCharacter, selectExactAge, selectTrainingAge } f
 import { selectHasFlag, selectFlags } from '../flags/selectors';
 import { selectLevelExact } from '../progression/selectors';
 import type { CovertEscalationFlag } from '../../data/orderPowerRules';
-import { NO_RECORD, bypassUnmet, covertEscalation, knightTrialsDone, orderPowerVerdict, percentileOf, standing, trialBlock, trialsHeldUntil, unmetMinimums, type OrderPowerVerdict, type TrialRecord } from './rules';
+import { NO_RECORD, bypassUnmet, competenceOf, covertEscalation, knightTrialsDone, orderPowerVerdict, percentileOf, standing, trialBlock, trialsHeldUntil, unmetMinimums, type OrderPowerVerdict, type TrialRecord } from './rules';
 
 export const selectRank = (s: GameState): string => s.ranks.rank;
 export const selectRankName = (s: GameState): string => RANK_BY_ID.get(s.ranks.rank)?.name ?? s.ranks.rank;
@@ -268,4 +270,24 @@ export function selectAheadYears(s: GameState): number | null {
   const next = cur ? ladder.find((r) => r.order === cur.order + 1) : undefined;
   if (!next?.typicalAge || selectUnmetFor(s, next.id).length) return null;
   return next.typicalAge - selectExactAge(s);
+}
+
+/**
+ * Days for "Skip until the Trials open" (m9-playtest-fixes A9, D-599): to the Trials' minimum age when age is what blocks them,
+ * else a year (the skip stops on the day they open, with the notice), never past the Council of Reassignment's age. Null when they
+ * are open, passed, or not this character's.
+ */
+export function selectDaysUntilTrialsOpen(s: GameState): number | null {
+  if (s.ranks.rank !== 'initiate' || s.ranks.corps !== null || selectHasFlag(s, 'initiateTrialsPassed')) return null;
+  if (selectTrialBlock(s, 'initiate') === null) return null;
+  const age = selectExactAge(s);
+  const toCorps = Math.max(1, Math.floor((SELECTION.maxAge - age) * DAYS_PER_YEAR));
+  const toAge = age < INITIATE_TRIALS.minAge ? Math.ceil((INITIATE_TRIALS.minAge - age) * DAYS_PER_YEAR) + 1 : DAYS_PER_YEAR;
+  return Math.min(toAge, toCorps);
+}
+
+/** The Initiate Trials' basic competence in Forms II-VI now (D-459; shown with the Trials, A9 D-599), or null. */
+export function selectInitiateCompetence(s: GameState): { met: number; need: number; floor: number; of: number } | null {
+  const c = TRIALS.initiate.competence;
+  return c ? competenceOf(c, (k) => selectLevelExact(s, k), dateFromAbsDay(s.clock.now.day).year) : null;
 }

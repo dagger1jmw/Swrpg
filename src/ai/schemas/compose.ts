@@ -13,6 +13,8 @@ export const compactIntentSchema = z.object({
   actionType: z.enum(ACTION_TYPES),
   targetRef: z.string().max(80).optional(),
   skillId: z.string().max(60).optional(),
+  /** dialogue or investigate: true only when someone resists or something is hidden (m9-playtest-fixes A5, D-593). */
+  contested: z.boolean().optional(),
 });
 
 export const choiceSchema = z.object({

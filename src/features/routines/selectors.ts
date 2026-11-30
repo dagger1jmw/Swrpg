@@ -16,6 +16,7 @@ export {
   fillShares,
   requirementRow,
   selectPlanForms,
+  lockedBlockSkill,
   defaultFillSource,
   type DayPlan,
   type PlanItem,

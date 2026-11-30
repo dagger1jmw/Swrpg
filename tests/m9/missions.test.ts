@@ -353,7 +353,9 @@ describe('C: a scripted mission start to finish through the turn pipeline (stubb
     // An unskilled Knight (Stealth 0) on a recon: the first approach often fails, so a complication comes.
     // A Knight who can fight (Soresu 65) but has no Stealth: the first approach often fails, so a complication comes.
     let s = start(withLevel(withLevel(peaceKnight(), 'soresu', 65 * 65 * 100), 'agility', 60 * 60 * 100), '/mission start recon Taris');
-    s = { ...s, meta: { ...s.meta, rngState: seedRng('scripted-1') } };
+    // Seed scripted-5 (m9-playtest-fixes A10, D-598: a trip begun mid-morning now trains the rest of its first day, which moves the
+    // dice; with scripted-1 the stage fight now ends in capture, a legitimate outcome this script does not follow).
+    s = { ...s, meta: { ...s.meta, rngState: seedRng('scripted-5') } };
     let session: Session = { state: s, history: [], campaign: { campaignId: 'c', name: 'Kael', createdAt: 'x', lastPlayedAt: 'x' } };
     const t0 = session.state.clock.now.day;
     const log: string[] = [];

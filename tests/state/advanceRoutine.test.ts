@@ -37,9 +37,10 @@ describe('advanceByRoutine', () => {
     const b = advanceByRoutine(REGISTRY, s0, { untilAbs: wakeAfter(s0, 15), reason: 'test' });
     expect(a.state).toEqual(b.state);
     expect(a.state.clock.now.second).toBe(s0.routines.active.wakeSecond);
-    expect(a.days.length).toBe(14);
+    // 15 days: the first, begun after the wake time, trains from the current hour (m9-playtest-fixes A10, D-598; was 14).
+    expect(a.days.length).toBe(15);
     const training = a.days.filter((d) => d.trainingDay);
-    expect(training.length).toBe(12);
+    expect(training.length).toBe(13);
     for (const d of training) {
       const acts = d.sessions.map((x) => x.activityId);
       // A new Initiate is before the saber gate (D-459): the saber hours go to Force Control, physical training and centering.

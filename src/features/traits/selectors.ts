@@ -1,4 +1,5 @@
 // Traits selectors (spec/traits.md): what the other features read. Every reader goes through here; nothing stores a derived value.
+import { selectFlags } from '../flags/selectors';
 import { TRAIT_BY_ID, type TraitSituation } from '../../data/traits';
 import { dateFromAbsDay } from '../../engine/calendar';
 import type { GameState } from '../../state/gameState';
@@ -10,6 +11,7 @@ import {
   npcKindsOf,
   onCoruscant3653,
   quizPlan,
+  rankMilestones,
   quizTrack,
   traitLearning,
   traitPressure,
@@ -116,6 +118,7 @@ export function selectQuizInput(s: GameState): QuizInput | null {
     forceSensitive: ctx.path !== 'career',
     atCoruscant3653: onCoruscant3653(ctx),
     seed: slice.quiz.seed,
+    milestones: [...new Set([...selectFlags(s), ...rankMilestones(s.ranks.rank)])],
   };
 }
 
@@ -198,6 +201,7 @@ export {
   quizAnswerErrors,
   quizImplies,
   quizPlan,
+  rankMilestones,
   quizTrack,
   scoreQuiz,
   suggestTraits,

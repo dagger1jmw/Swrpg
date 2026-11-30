@@ -48,8 +48,13 @@ describe('the Padawan day (D-431)', () => {
     // An Initiate's only centering is the saber curriculum's before the gate (D-459), never the daily-life block.
     const ini = make(9, 'initiate');
     const pre = curriculumPhase({ age: selectHumanAge(ini), level: (k) => selectLevelExact(ini, k) }) === 'preGate';
-    const centering = planDay(ini, ini.routines.active, {}).items.filter((b) => 'activityId' in b && b.activityId === 'basicCentering');
-    expect(centering.reduce((a, b) => a + ('hours' in b ? b.hours : 0), 0)).toBe(pre ? 0.5 : 0);
+    // The fixed blocks only (m9-playtest-fixes A4, D-592: the young Initiate's free hour may train meditation too; that is the fill).
+    const centering = planDay(ini, ini.routines.active, {}).items.filter((b) => 'activityId' in b && b.activityId === 'basicCentering' && !b.fill);
+    // The curriculum's share of the saber block before the gate (its hours scale by age since A4), never a daily-life block.
+    const hours = centering.reduce((a, b) => a + ('hours' in b ? b.hours : 0), 0);
+    if (pre) expect(hours).toBeGreaterThan(0);
+    else expect(hours).toBe(0);
+    expect(planDay(ini, ini.routines.active, {}).notes.join(' ')).not.toMatch(/daily life/i);
     expect(ids(make(14, 'padawan'))).toContain('basicCentering');
     expect(ids(make(30, 'knight'))).toContain('basicCentering');
     expect(ids(make(14, 'apprentice', 'sith'))).toContain('basicCentering');

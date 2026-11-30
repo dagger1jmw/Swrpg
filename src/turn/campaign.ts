@@ -2,7 +2,7 @@
 // always holds the current campaign (legacy save bug 4: New Game undone by a reload).
 import { absDayFromDate, DAYS_PER_YEAR, isValidDate, type CalendarDate } from '../engine/calendar';
 import { traitCreationEvents } from '../features/traits';
-import { isYounglingStart, onCoruscant3653, quizAnswerErrors, quizImplies, quizPlan, quizTrack, traitChoiceErrors, type QuizAnswer, type QuizInput, type TraitChoice, type TraitContext } from '../features/traits/selectors';
+import { isYounglingStart, onCoruscant3653, quizAnswerErrors, quizImplies, quizPlan, quizTrack, rankMilestones, traitChoiceErrors, type QuizAnswer, type QuizInput, type TraitChoice, type TraitContext } from '../features/traits/selectors';
 import { BACKSTORY_MAX } from '../data/traits';
 import { computeCreation, type CreationInput, type CreationResult } from '../features/character/selectors';
 import { loadEnvelope, makeEnvelope } from '../persist/envelope';
@@ -123,7 +123,7 @@ export function creationQuizInput(input: NewCampaignInput): QuizInput | null {
   const ctx = creationTraitContext(input);
   if (!ctx || !input.traits || quizDeferred(input)) return null;
   const age = (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR;
-  return { track: quizTrack(ctx.path, ctx.archetype), fromAge: 0, toAge: age, birthYear: ctx.birthYear, origin: input.traits.origin, forceSensitive: ctx.path !== 'career', atCoruscant3653: onCoruscant3653(ctx), seed: creationQuizSeed(input) };
+  return { track: quizTrack(ctx.path, ctx.archetype), fromAge: 0, toAge: age, birthYear: ctx.birthYear, origin: input.traits.origin, forceSensitive: ctx.path !== 'career', atCoruscant3653: onCoruscant3653(ctx), seed: creationQuizSeed(input), milestones: rankMilestones(input.creation?.rank) };
 }
 
 /** Errors in a new campaign's traits and quiz answers. */

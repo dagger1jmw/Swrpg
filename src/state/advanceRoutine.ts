@@ -164,10 +164,20 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
     return pass(plan.hours * 3600, 'activity', `routine: ${plan.card.activityName}`);
   };
 
+  // A skip begun after the wake time trains the rest of its first day from the current hour (m9-playtest-fixes A10, D-598): that day
+  // was free time, in no count, and its training lost.
+  let partialDay = jump && (() => {
+    const r0 = selectActiveRoutine(state);
+    const sec = state.clock.now.second;
+    return sec > r0.wakeSecond && sec < r0.wakeSecond + DAY - r0.sleepHours * 3600;
+  })();
   while (absOf(state) < opts.untilAbs && !interrupted) {
     const routine = selectActiveRoutine(state);
     const now = absOf(state);
-    const wake = nextWakeAbs(now, routine.wakeSecond);
+    const wake = partialDay ? now : nextWakeAbs(now, routine.wakeSecond);
+    const bedToday = state.clock.now.day * DAY + routine.wakeSecond + DAY - routine.sleepHours * 3600;
+    const partial = partialDay;
+    partialDay = false;
     if (wake !== now) {
       // Evening and night: free time until bedtime, then sleep to the wake time (D-52).
       const bed = wake - routine.sleepHours * 3600;
@@ -201,6 +211,8 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
     if (plan.trainingDay && !plan.recovery) apply([{ type: 'routineDayPlanned', fillCredit: plan.fillCredit }]);
     for (const item of plan.items) {
       const t = absOf(state);
+      // The partial first day ends at bedtime.
+      if (partial && t >= Math.min(bedToday, opts.untilAbs)) break;
       const at = state.clock.now.day * DAY + item.startSecond;
       if (at > t && !pass(at - t, 'rest', 'routine: break')) break;
       if (item.kind === 'rest') {

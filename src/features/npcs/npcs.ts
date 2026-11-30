@@ -72,6 +72,14 @@ export const npcSchema = z.object({
    * ranks begun by then); unlike canonDiverged it leaves the lore's whereabouts and world-event roles alone. One-way.
    */
   canonTraining: z.object({ day: z.number().int(), reason: z.enum(['masterKilled', 'apprenticeshipBroken', 'joinedOrder']), recordedBy: z.enum(['engine', 'narrator']) }).optional(),
+  /**
+   * A hidden allegiance the code recorded (m9-playtest-fixes A1, D-589): a betrayal in play (deed), or a canon or generated mark
+   * copied here when it is revealed. Never written by the narrator; the player sees it only once revealedDay is set. Absent = none
+   * recorded (the canon table and the generator may still mark the NPC: features/npcs/allegiance.ts).
+   */
+  allegiance: z.object({ serves: z.enum(FACTIONS), sinceDay: z.number().int(), source: z.enum(['canon', 'generated', 'deed']), revealedDay: z.number().int().nullable(), note: z.string().max(200).optional() }).optional(),
+  /** A hostility the code recorded (a revealed traitor, a partner struck for real, a backed narrator reveal). Absent = none. */
+  hostility: z.object({ sinceDay: z.number().int(), why: z.string().max(160) }).optional(),
 });
 
 export const npcsSliceSchema = z.object({
