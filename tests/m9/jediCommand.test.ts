@@ -2,11 +2,10 @@
 // forces only by a grant the code records on a mission (ended with it); Jedi-only forces may always be led; a commission is a
 // personal career apart from the Order's ranks.
 import { describe, expect, it } from 'vitest';
-import { MISSION_COMMAND } from '../../src/data/jediCommand.config';
 import { MISSION_TYPES } from '../../src/data/missions.config';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { seedRng } from '../../src/engine/rng';
-import { canonJediCommandAt, inCloneWars, jediCommandBasis, missionCommandGrant, npcMayCommand, selectGrandArmyTitle, selectJediCommandLine, storyHandoverAllowed } from '../../src/features/battles/jediCommand';
+import { canonJediCommandAt, inCloneWars, jediCommandBasis, missionRoleFor, npcMayCommand, selectGrandArmyTitle, selectJediCommandLine, storyHandoverAllowed } from '../../src/features/battles/jediCommand';
 import { playerMayPlanGround, selectActiveBattle, selectGroundPlanning } from '../../src/features/battles/selectors';
 import { playerMayCommand } from '../../src/features/battles/setup';
 import { buildMission } from '../../src/features/duty/missions';
@@ -71,7 +70,7 @@ describe('outside the Clone Wars a Jedi holds no military rank', () => {
     const words = 'enemy: two Imperial Harrower dreadnoughts; allies: four Thranta corvettes';
     const s = jedi(-3661);
     expect(playerMayCommand(s)).toBe(false);
-    expect(fleet(s, `${words}; command: the admiral is dead`).rejected[0]?.reason).toMatch(/no military rank/);
+    expect(fleet(s, `${words}; command: the admiral is dead`).rejected[0]?.reason).toMatch(/never takes a fleet from the story/);
     const g = withGrant(s, ['fleet']);
     expect(playerMayCommand(g)).toBe(true);
     expect(selectActiveBattle(fleet(g, `${words}; role: commander`).state)?.role).toBe('commander');
@@ -143,8 +142,8 @@ describe('a commission is a personal career; it gives no Order rank', () => {
     expect(playerMayPlanGround(c)).toBe(true);
     expect(storyHandoverAllowed(c)).toBe(true);
     expect(selectJediCommandLine(c)).toMatch(/holds no military rank.*personal commission in the New Republic Army as lieutenant, a career apart from the Order's ranks/);
-    // The commission does not make the code's mission grant (the service is the command).
-    expect(missionCommandGrant(c, { id: 'm1', type: 'frontline' })).toBeNull();
+    // The commission gives no mission role or grant (the service is the command; m9-jedi-command2).
+    expect(missionRoleFor(c, { type: 'strike' })).toBeNull();
     // Leaving the service leaves the Order rank as it was.
     const left = ev(c, [{ type: 'serviceLeft' }], 'player').state;
     expect([left.ranks.rank, left.ranks.service]).toEqual(['knight', undefined]);
@@ -155,21 +154,14 @@ describe('a commission is a personal career; it gives no Order rank', () => {
   });
 });
 
-describe('the mission grant (a battle stage) and canon commands', () => {
-  it('front-line engagements and fleet actions, Knights and Masters at their chance, never in the Clone Wars, seeded by the mission', () => {
+describe('the mission role and canon commands', () => {
+  it('no roll (m9-jedi-command2): a front-line engagement is attached and a fleet action alongside, the same every time', () => {
     const k = jedi(-3661);
-    const n = 400;
-    const share = (s: GameState, type: string): number => Array.from({ length: n }, (_, i) => missionCommandGrant(s, { id: `m${i}`, type })).filter(Boolean).length / n;
-    expect(Math.abs(share(k, 'frontline') - MISSION_COMMAND.chance['knight']!)).toBeLessThan(0.07);
-    expect(Math.abs(share(jedi(-3661, 'master'), 'fleet') - MISSION_COMMAND.chance['master']!)).toBeLessThan(0.08);
-    expect(share(k, 'diplomacy')).toBe(0);
-    expect(share(jedi(-3661, 'padawan'), 'frontline')).toBe(0);
-    expect(share(jedi(-21), 'frontline')).toBe(0);
-    expect(missionCommandGrant(k, { id: 'm7', type: 'frontline' })).toEqual(missionCommandGrant(k, { id: 'm7', type: 'frontline' }));
-    // Built into the mission without moving the campaign's random stream.
-    const built = Array.from({ length: 40 }, (_, i) => buildMission(k, { type: MISSION_TYPES['frontline']!, world: 'Taris', base: { name: 'the Jedi Temple', planet: 'Coruscant' }, id: `m${i}` }, seedRng('r')));
-    expect(built.some((b) => b.mission.command?.scope[0] === 'ground')).toBe(true);
+    const built = Array.from({ length: 40 }, (_, i) => buildMission(k, { type: MISSION_TYPES[i % 2 ? 'fleet' : 'frontline']!, world: 'Taris', base: { name: 'the Jedi Temple', planet: 'Coruscant' }, id: `m${i}` }, seedRng('r')));
+    expect(built.every((b) => !b.mission.command)).toBe(true);
+    expect(new Set(built.map((b) => b.mission.role?.kind))).toEqual(new Set(['attached', 'alongside']));
     expect(new Set(built.map((b) => JSON.stringify(b.rng))).size).toBe(1);
+    expect(missionRoleFor(jedi(-21), { type: 'frontline' })?.role.kind).toBe('rank');
   });
   it('canon Jedi commanders keep their dated commands; Clone Wars NPC Jedi are Generals; others need a basis', () => {
     expect(canonJediCommandAt('lore:revan', -3961)?.title).toBe('Supreme Commander');

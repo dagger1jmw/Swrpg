@@ -7,6 +7,7 @@ import { selectWounds } from '../health/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectRelationship } from '../relationships/selectors';
 import { selectOpenThreads } from '../threads/selectors';
+import { selectMissionRole } from '../battles/selectors';
 import { sameNamed, selectAtHome, selectHomeBase } from './home';
 import { allHandsNow, injuryBlock, missionMedian, missionScale } from './rules';
 
@@ -66,6 +67,17 @@ export interface MissionCard {
   deadline: string | null;
   /** The mission's command grant (m9-jedi-command, D-618): the forces under the character for this mission only. */
   command: string | null;
+  /** The command role (m9-jedi-command2): "alongside the convoy (the convoy's captain commands)", or null. */
+  role: string | null;
+}
+/** The card's role line (m9-jedi-command2). */
+function roleCard(s: GameState): string | null {
+  const r = selectMissionRole(s);
+  if (!r) return null;
+  if (r.kind === 'rank') return `by rank: ${r.why}`;
+  if (r.kind === 'granted') return `in command (${r.why})`;
+  if (r.kind === 'attached') return `attached to ${r.officer ?? 'a commander'}${r.unit ? ` (${r.unit})` : ''}${r.charge ? `; your charge: ${r.charge.what}` : r.takenBack ? `; charge taken back (${r.takenBack.why})` : ''}`;
+  return `alongside ${r.unit ?? 'no military unit'}${r.officer ? ` (${r.officer} commands)` : ''}`;
 }
 export function selectMissionCard(s: GameState): MissionCard | null {
   const m = s.duty.mission;
@@ -81,6 +93,7 @@ export function selectMissionCard(s: GameState): MissionCard | null {
     daysAway: Math.max(0, today - m.assignedDay),
     deadline: m.deadlineDay !== null ? (m.deadlineDay >= today ? `${days(m.deadlineDay - today)} left` : 'passed') : null,
     command: m.command ? `${m.command.forces}${m.command.title ? ` (as ${m.command.title})` : ''}, for this mission only` : null,
+    role: roleCard(s),
   };
 }
 
@@ -176,4 +189,4 @@ export { mapWorldName, sameNamed, selectAtHome, selectCurrentWorld, selectDutySi
 /** The mission rules the turn reads (m9-missions B; features read each other, and the turn reads them, through selectors). */
 export { allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, missionBase, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';
-export type { Mission, MissionCommand } from './duty';
+export type { Mission, MissionCommand, MissionRole } from './duty';

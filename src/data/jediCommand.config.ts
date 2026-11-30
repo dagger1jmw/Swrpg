@@ -14,21 +14,93 @@ export const GRAND_ARMY_TITLE: Readonly<Record<string, string>> = { knight: 'Jed
 export type CommandScope = 'ground' | 'fleet';
 
 /**
- * A mission's battle stage that can come with command (invented, to tune): when the code builds a front-line engagement or a
- * fleet action for a Jedi Knight or Master outside the Clone Wars (and not with the Order's own army), it rolls whether the
- * military places the stage's forces under them for the mission. The roll is seeded by the mission (it never moves the
- * campaign's random stream). The forces' names are invented; the lore gives no temporary title for these, so none is set.
+ * The command role of a mission (m9-jedi-command2, Jared, 30 Nov 2026; amends D-619): set by the code from the assignment itself
+ * (its type, where it was launched from and who else is on it), never rolled and never by the narrator.
+ * - alongside (the default): the Jedi works with a military unit whose officers command; the Jedi leads only themselves or other Jedi.
+ * - attached: on a commander's staff or with a unit for the operation; that officer may give the Jedi charge of a task within it
+ *   (a sector, a squad for one objective) for a stage, and can take it back. Recorded per stage.
+ * - granted: the assignment is built around the Jedi and needs them to command a unit; recorded on the mission, ended with it.
+ * - rank: a rank held commands (the Clone Wars' Jedi Generals and Commanders on the ground). A commission is the service's own.
  */
-export const MISSION_COMMAND: {
-  readonly byType: Readonly<Record<string, { scope: CommandScope; forces: string }>>;
-  readonly chance: Readonly<Record<string, number>>;
-} = {
-  byType: {
-    frontline: { scope: 'ground', forces: 'the battalion holding the line, with its armour and artillery' },
-    fleet: { scope: 'fleet', forces: 'the task force sent against the enemy fleet' },
+export type CommandRoleKind = 'alongside' | 'attached' | 'granted' | 'rank';
+
+export interface MissionRoleDef {
+  kind: Exclude<CommandRoleKind, 'rank'>;
+  /** The unit the Jedi works with, or null (no military unit: the Jedi alone or with other Jedi). */
+  unit: string | null;
+  /** Who commands it (alongside, attached), or null. */
+  officer: string | null;
+  /** Attached: the charge the officer gives the Jedi on a stage, by the stage's id. */
+  charge?: Readonly<Record<string, string>>;
+  /** Granted: the forces under the Jedi and the scope. */
+  forces?: string;
+  scope?: readonly CommandScope[];
+  why: string;
+}
+
+const ALONE: MissionRoleDef = { kind: 'alongside', unit: null, officer: null, why: 'no military unit goes with the Jedi; they lead only themselves and any Jedi with them' };
+
+/**
+ * Which mission types and launch points give which role (data; the unit and officer words invented). `posted` is a mission launched
+ * from a forward base (the military's own operation), `home` one the Order sends from the Temple or its home. Granted is the rare
+ * case: a strike the Order sends from home, planned around the Jedi, where no officer of the squad is senior.
+ */
+export const MISSION_ROLES: Readonly<Record<string, { posted: MissionRoleDef; home: MissionRoleDef }>> = {
+  strike: {
+    posted: { kind: 'alongside', unit: 'a special-operations team', officer: "the team's sergeant", why: 'the Jedi is sent with a special-operations team; its sergeant commands' },
+    home: { kind: 'granted', unit: 'a special-forces squad', officer: null, forces: 'a special-forces squad placed under the Jedi for the strike', scope: ['ground'], why: 'the Order planned the strike around the Jedi; no officer of the squad is senior' },
   },
-  chance: { knight: 0.25, master: 0.5 },
+  frontline: {
+    posted: { kind: 'attached', unit: 'the battalion holding the line', officer: "the battalion's commander", charge: { battle: 'a sector of the line', hold: 'the squad holding the position' }, why: "the Jedi is attached to the battalion commander's staff to help hold the line" },
+    home: { kind: 'attached', unit: 'the battalion holding the line', officer: "the battalion's commander", charge: { battle: 'a sector of the line', hold: 'the squad holding the position' }, why: "the Jedi is attached to the battalion commander's staff to help hold the line" },
+  },
+  fleet: {
+    posted: { kind: 'alongside', unit: 'the task force', officer: "the task force's commodore", why: 'the Jedi serves aboard; the naval officers command the ships' },
+    home: { kind: 'alongside', unit: 'the task force', officer: "the task force's commodore", why: 'the Jedi serves aboard; the naval officers command the ships' },
+  },
+  rescue: {
+    posted: { kind: 'alongside', unit: 'a rescue team', officer: "the team's lieutenant", why: 'the Jedi goes in with a rescue team; its lieutenant commands' },
+    home: ALONE,
+  },
+  recon: {
+    posted: { kind: 'alongside', unit: 'a scout team', officer: "the scouts' sergeant", why: 'the Jedi goes with a scout team; its sergeant commands' },
+    home: ALONE,
+  },
+  escort: {
+    posted: { kind: 'alongside', unit: 'the convoy', officer: "the convoy's captain", why: "the Jedi escorts a convoy; its captain commands" },
+    home: { kind: 'alongside', unit: 'the convoy', officer: "the convoy's captain", why: "the Jedi escorts a convoy; its captain commands" },
+  },
+  infiltration: { posted: ALONE, home: ALONE },
+  manhunt: { posted: ALONE, home: ALONE },
+  investigation: { posted: ALONE, home: ALONE },
+  diplomacy: { posted: ALONE, home: ALONE },
+  joinMaster: { posted: ALONE, home: ALONE },
 };
+
+/** A front posting's role (m9-jedi-command2): the Jedi is sent to help hold the front; its officers command. */
+export const POSTING_ROLE: MissionRoleDef = { kind: 'alongside', unit: "the front's forces", officer: "the front's officers", why: 'a posting is an attachment to the war effort: the Jedi helps hold the front; its officers command' };
+
+/**
+ * Advising the commander in a Clone Wars fleet battle (m9-jedi-command2; invented, to tune): the chance the commanding officer
+ * follows a Jedi General's suggestion, from the Jedi's Tactics (per point over `pivot`) and their standing with that officer
+ * (relationship -100..100), within [min, max].
+ */
+export const FLEET_ADVICE = { base: 0.4, pivot: 40, perTactics: 0.01, perStanding: 0.003, min: 0.1, max: 0.9 } as const;
+
+/**
+ * The naval chain (m9-jedi-command2; invented, to tune): a heavy hit on the flagship (it drops to crippled or disabled) strikes
+ * the bridge at this chance, and the officer commanding is down; command runs down the naval officers (the first officer, then the
+ * other ships' captains, each at the side's ordinary crew level). Only when no naval officer is left does a Jedi aboard take command.
+ */
+export const BRIDGE_CASUALTY = { chance: 0.25 } as const;
+
+/**
+ * Canon Clone Wars Jedi and the ships they sailed in (m9-jedi-command2): the ship and its admiral are recorded; the Jedi is aboard
+ * and advises. Not yet in the lore files (Jared's brief; The Clone Wars, 2008, Legends-era): flagged in the report.
+ */
+export const CLONE_WARS_FLAGSHIPS: readonly { jediCanonId: string; ship: string; classId: string; commander: string; commanderCanonId: string | null; fromBby: number; toBby: number; source: string }[] = [
+  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'venator', commander: 'Admiral Wullf Yularen', commanderCanonId: null, fromBby: 22, toBby: 19, source: 'Jared, m9-jedi-command2 (Anakin aboard the Resolute, Admiral Yularen commanding); not in the lore files yet' },
+];
 
 /** A canon Jedi's dated command (point 5): the grant the lore records, kept as data. Their hand-set Tactics are unchanged. */
 export interface CanonJediCommand {

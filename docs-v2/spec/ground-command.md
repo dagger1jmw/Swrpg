@@ -21,7 +21,16 @@ Code: `src/data/jediCommand.config.ts`, `src/features/battles/jediCommand.ts`. T
 - **A real commission** (Luke Skywalker in the Alliance and the New Republic, Jaina Solo in the New Republic's starfighters) is a personal career on the service ladders (any path may join one): it commands by its rung, and the Order rank is untouched.
 - **NPC Jedi** named to command our forces (`commander`) need the same basis: a Clone Wars rank, a canon command of the year (`CANON_JEDI_COMMANDS`: Revan, Meetra Surik, Satele Shan, Orgus Din, Tol Braga's and Kao Cen Darach's, some spans readings), the Order's own army, or a force of Jedi; otherwise the commanding officer plans. Their hand-set Tactics are unchanged.
 - **Tactics are knowledge, not rank:** the Jedi tactics rules (ship-life section 10) are unchanged.
-- **The narrator's COMMAND line** says which holds: the Grand Army title, "holds no military rank", the grant for this mission, the Army of Light, a personal commission.
+- **The narrator's COMMAND line** says which holds: the Grand Army title, "holds no military rank", the role, the grant for this mission, the Army of Light, a personal commission.
+
+### The command role (m9-jedi-command2, D-622 to D-625; Jared, 30 Nov 2026)
+
+- **No roll.** Every mission and front posting carries a role the code sets from the assignment (its type, its launch point, who else is on it), never rolled, never by the narrator. Data: `MISSION_ROLES`, `POSTING_ROLE`.
+- **alongside** (the default): with a military unit whose officers command (a special-operations team, a convoy, the fleet, a front's forces); the Jedi leads only themselves and other Jedi. In a ground battle they fight in the line.
+- **attached** (a front-line engagement): on the battalion commander's staff. The officer gives charge of a task for a stage as it begins (a sector of the line at the battle, the squad holding the position at the hold; `missionChargeGiven`), and takes it back when the stage goes wrong or at any time (`missionChargeTaken`); not again on that stage. With a charge the Jedi leads that sector; without, the line.
+- **granted** (the rare case: a strike the Order sends from home, built around the Jedi): a special-forces squad on the mission's `command`; the Jedi plans; it ends with the mission. A Padawan, or a mission with the master on it, leaves it to the master.
+- **rank**: the Clone Wars' Generals and Commanders on the ground; the Army of Light. A commission commands by its rung.
+- Off a mission and a posting the old rule stands: a Jedi leads a sector.
 
 ## 1. When it applies
 

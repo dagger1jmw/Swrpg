@@ -7,14 +7,14 @@
 // - Jedi may always lead Jedi-only forces: a group of Jedi, or the Army of Light (the Order's own army) on its fronts.
 // - A Jedi with a real commission (a service record) commands by that service, a personal career apart from the Order's ranks.
 // Knowing tactics is not holding rank (the tactics rules are unchanged).
-import { CANON_JEDI_COMMANDS, CLONE_WARS_WAR_ID, GRAND_ARMY_TITLE, MISSION_COMMAND, type CanonJediCommand, type CommandScope } from '../../data/jediCommand.config';
+import { CANON_JEDI_COMMANDS, CLONE_WARS_FLAGSHIPS, CLONE_WARS_WAR_ID, GRAND_ARMY_TITLE, MISSION_ROLES, POSTING_ROLE, type CanonJediCommand, type CommandScope, type MissionRoleDef } from '../../data/jediCommand.config';
 import { FRONTS } from '../../data/missions.config';
 import { SERVICE_LADDER_BY_ID } from '../../data/serviceRanks';
 import { WARS } from '../../data/wars';
 import { dateFromAbsDay } from '../../engine/calendar';
-import { nextFloat, seedRng } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
-import type { Mission, MissionCommand } from '../duty/selectors';
+import type { Mission, MissionCommand, MissionRole } from '../duty/selectors';
+import type { Battle } from './rules';
 
 const yearNow = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
 
@@ -60,33 +60,120 @@ export function jediCommandBasis(s: GameState, scope: CommandScope, o: { jediOnl
 }
 
 /**
- * Whether a story hand-over of command (`commandHanded`) can stand: for a Jedi outside the Clone Wars it cannot (the narrator
- * never grants command), unless the code already recorded a grant or the Jedi holds a commission of their own.
+ * Whether a story hand-over of command (`commandHanded`) can stand. Ground: for a Jedi outside the Clone Wars it cannot (the narrator
+ * never grants command), unless the code already recorded a grant or the Jedi is with the Order's own army. Fleet (m9-jedi-command2):
+ * never for a Jedi, in any era, the Clone Wars included (admirals and naval captains command the ships); only a recorded fleet grant.
+ * A Jedi with a commission of their own commands by it.
  */
-export function storyHandoverAllowed(s: GameState): boolean {
-  if (!isJedi(s) || commissioned(s) || inCloneWars(yearNow(s))) return true;
+export function storyHandoverAllowed(s: GameState, scope: CommandScope = 'ground'): boolean {
+  if (!isJedi(s) || commissioned(s)) return true;
+  if (scope === 'fleet') return selectCommandGrant(s)?.scope.includes('fleet') === true;
+  if (inCloneWars(yearNow(s))) return true;
   return selectCommandGrant(s) !== null || selectWithJediArmy(s);
 }
 
 /** The refusal's words for a Jedi's story hand-over outside the Clone Wars. */
 export const HANDOVER_REFUSED = 'a Jedi holds no military rank outside the Clone Wars: command of military forces comes only from a grant the code records on a mission, never from the story';
+/** The refusal's words for a story's fleet hand-over to a Jedi (m9-jedi-command2: every era, the Clone Wars included). */
+export const FLEET_HANDOVER_REFUSED = 'a Jedi never takes a fleet from the story: admirals and naval captains command the ships (in the Clone Wars too; a Jedi General aboard advises), and a Jedi takes command only when no naval officer is left or the commanding officer hands it over in the code';
 
-// ---- the grant (a mission stage) ----
+// ---- the command role (m9-jedi-command2) ----
+
+const KNIGHT_UP = new Set(['knight', 'master']);
+const ORDER_RANKS = new Set(['padawan', 'knight', 'master']);
+/** Launched from a forward base: posted to a front and not on leave (missions.ts missionBase). */
+const postedNow = (s: GameState): boolean => !!s.duty.posting && !s.duty.leave;
+
+const roleOf = (d: Pick<MissionRoleDef, 'kind' | 'unit' | 'officer' | 'why'>): MissionRole => ({ kind: d.kind, unit: d.unit, officer: d.officer, charge: null, takenBack: null, why: d.why });
+const rankRole = (unit: string, officer: string | null, why: string): MissionRole => ({ kind: 'rank', unit, officer, charge: null, takenBack: null, why });
 
 /**
- * The grant a mission's battle stage brings, decided when the code builds the mission (point 2): a front-line engagement or a fleet
- * action for a Jedi Knight or Master outside the Clone Wars and away from the Order's own army, at the rank's chance. Seeded by the
- * campaign and the mission id, so the campaign's random stream never moves.
+ * A mission's command role, set by the code from the assignment itself (point 1): its type, where it is launched from (a forward
+ * base: the military's operation; the Temple: the Order's), and who else is on it (a Padawan's master holds what the assignment
+ * gives). Never rolled. In the Clone Wars the ground is commanded by Grand Army rank and the fleet by its admirals (point 2). Null for
+ * anyone not a Jedi of the Order's ranks, and for a commissioned Jedi (the service's rank commands).
  */
-export function missionCommandGrant(s: GameState, m: Pick<Mission, 'id' | 'type'>): MissionCommand | null {
-  if (!isJedi(s) || commissioned(s)) return null;
-  const def = MISSION_COMMAND.byType[m.type];
-  const chance = MISSION_COMMAND.chance[s.ranks.rank];
-  if (!def || chance === undefined || inCloneWars(yearNow(s)) || selectWithJediArmy(s)) return null;
-  const [u] = nextFloat(seedRng(`${s.meta.campaignId}:${m.id}:command`));
-  if (u >= chance) return null;
-  return { forces: def.forces, title: null, scope: [def.scope], source: 'stage', why: 'the military places the forces of this engagement under the Jedi for the mission' };
+export function missionRoleFor(s: GameState, m: Pick<Mission, 'type'> & { party?: Pick<Mission['party'], 'masterId'> }): { role: MissionRole; command: MissionCommand | null } | null {
+  const rank = s.ranks.rank;
+  if (!isJedi(s) || commissioned(s) || !ORDER_RANKS.has(rank)) return null;
+  const fleet = m.type === 'fleet';
+  if (inCloneWars(yearNow(s))) {
+    if (fleet) return { role: roleOf({ kind: 'alongside', unit: 'the fleet', officer: 'the admiral', why: 'admirals and naval captains command the ships and fleets; a Jedi aboard advises' }), command: null };
+    return { role: rankRole('the clone forces of the operation', rank === 'padawan' ? 'the Jedi General' : null, rank === 'padawan' ? 'a Jedi Commander leads clone troops under the Jedi General' : 'a Jedi General commands the clone forces by Grand Army rank'), command: null };
+  }
+  if (!fleet && KNIGHT_UP.has(rank) && selectWithJediArmy(s)) return { role: rankRole('the Army of Light', null, "the Order's own army, which its Knights and Masters lead"), command: null };
+  const defs = MISSION_ROLES[m.type];
+  const def = defs ? (postedNow(s) ? defs.posted : defs.home) : null;
+  if (!def) return { role: roleOf({ kind: 'alongside', unit: null, officer: null, why: 'no military unit goes with the Jedi; they lead only themselves and any Jedi with them' }), command: null };
+  if (def.kind === 'granted') {
+    // A Padawan, or a mission with the master on it: the master holds the grant; the Padawan serves at their side.
+    if (!KNIGHT_UP.has(rank) || (m.party?.masterId ?? null) !== null) return { role: roleOf({ kind: 'alongside', unit: def.unit, officer: 'your master', why: `${def.unit ?? 'the unit'} is placed under your master; you serve at their side` }), command: null };
+    return { role: roleOf(def), command: { forces: def.forces ?? def.unit ?? 'the unit', title: null, scope: [...(def.scope ?? ['ground'])], source: 'assignment', why: def.why } };
+  }
+  return { role: roleOf(def), command: null };
 }
+
+/** The mission's role now: the recorded one, or (a save made before it) read from the assignment. */
+export function selectMissionRole(s: GameState): MissionRole | null {
+  const m = s.duty.mission;
+  if (!m) return null;
+  return m.role ?? missionRoleFor(s, m)?.role ?? null;
+}
+
+/** A front posting's role (point 1), off a mission: alongside the front's forces; by rank in the Clone Wars; the Order's own army. */
+export function selectPostingRole(s: GameState): MissionRole | null {
+  const p = s.duty.posting;
+  if (!p || p.arrived === false || s.duty.leave || !isJedi(s) || commissioned(s) || !ORDER_RANKS.has(s.ranks.rank)) return null;
+  if (inCloneWars(yearNow(s))) return rankRole("the front's clone forces", null, s.ranks.rank === 'padawan' ? 'a Jedi Commander under the Jedi General' : 'a Jedi General by Grand Army rank');
+  if (KNIGHT_UP.has(s.ranks.rank) && selectWithJediArmy(s)) return rankRole('the Army of Light', null, "the Order's own army");
+  return roleOf(POSTING_ROLE);
+}
+
+/** The role in force now: the mission's, else the posting's, else none. */
+export const selectCommandRole = (s: GameState): MissionRole | null => selectMissionRole(s) ?? selectPostingRole(s);
+
+/**
+ * The part a role gives a Jedi in a ground battle the player does not command (point 1): alongside, in the line (they lead only
+ * themselves); attached, leading the sector the officer gave them charge of, else in the line. Null: no role, or a rank or a grant
+ * (the old rules decide: a Jedi leads a sector).
+ */
+export function groundPartOfRole(s: GameState): 'leader' | 'soldier' | null {
+  const r = selectCommandRole(s);
+  if (!r || r.kind === 'rank' || r.kind === 'granted') return null;
+  if (r.kind === 'attached') return r.charge ? 'leader' : 'soldier';
+  return 'soldier';
+}
+
+/** The charge an attached role's officer gives for a stage (data), or null: none while one is held, none again on a stage it was taken back on. */
+export function chargeForStage(s: GameState, stageId: string): string | null {
+  const m = s.duty.mission;
+  const r = selectMissionRole(s);
+  if (!m || !r || r.kind !== 'attached') return null;
+  if (r.charge || r.takenBack?.stageId === stageId) return null;
+  const defs = MISSION_ROLES[m.type];
+  return (postedNow(s) ? defs?.posted : defs?.home)?.charge?.[stageId] ?? null;
+}
+
+// ---- the Clone Wars fleet (point 2) ----
+
+export type CloneWarsFlagship = (typeof CLONE_WARS_FLAGSHIPS)[number];
+
+/** A canon Clone Wars Jedi present (or on the mission) whose ship and admiral are recorded, or null. */
+export function cloneWarsFlagshipHere(s: GameState, presentIds: readonly string[]): CloneWarsFlagship | null {
+  const year = yearNow(s);
+  if (!inCloneWars(year)) return null;
+  const m = s.duty.mission;
+  const ids = [...presentIds, ...(m ? [m.party.masterId, m.party.padawanId, ...m.party.allyIds] : [])].filter((x): x is string => !!x);
+  for (const id of ids) {
+    const c = s.npcs.byId[id]?.canonId;
+    const f = c ? CLONE_WARS_FLAGSHIPS.find((x) => x.jediCanonId === c && year >= -x.fromBby && year <= -x.toBby) : undefined;
+    if (f) return f;
+  }
+  return null;
+}
+
+/** A Jedi General aboard a Clone Wars fleet battle advises (point 2): a Knight or Master of the Order, no commission. */
+export const playerAdvisesFleet = (s: GameState): boolean => isJedi(s) && !commissioned(s) && KNIGHT_UP.has(s.ranks.rank) && inCloneWars(yearNow(s));
 
 // ---- NPC Jedi ----
 
@@ -117,16 +204,37 @@ export function npcMayCommand(s: GameState, npcId: string, scope: CommandScope, 
 
 // ---- the narrator ----
 
-/** The narrator's COMMAND line for a Jedi Padawan, Knight or Master: the military rank (or none) and the grant, the code's. */
+/** The role in the narrator's words (point 3). */
+function roleWords(r: MissionRole, where: 'mission' | 'posting'): string | null {
+  if (r.kind === 'rank') return null;
+  if (r.kind === 'granted') return `role: granted (the assignment is built around the Jedi: ${r.why})`;
+  if (r.kind === 'attached') {
+    const who = r.officer ?? 'the officer';
+    const now = r.charge ? `${who} has given the Jedi charge of ${r.charge.what} for this stage, and can take it back` : r.takenBack ? `${who} took the Jedi's charge back (${r.takenBack.why}); the Jedi fights where they are sent` : 'no charge given now; the Jedi fights where the officer sends them';
+    return `role: attached to ${who}${r.unit ? ` (${r.unit})` : ''} for the operation; ${now}`;
+  }
+  return `role: alongside ${r.unit ?? 'no military unit'}${r.officer ? `, whose officers command (${r.officer})` : ''} on this ${where}; the Jedi leads only themselves and any Jedi with them`;
+}
+
+/** The narrator's COMMAND line for a Jedi Padawan, Knight or Master: the military rank (or none), the role and the grant, the code's. */
 export function selectJediCommandLine(s: GameState): string | null {
-  if (!isJedi(s) || !['padawan', 'knight', 'master'].includes(s.ranks.rank)) return null;
+  if (!isJedi(s) || !ORDER_RANKS.has(s.ranks.rank)) return null;
   const parts: string[] = [];
   const title = selectGrandArmyTitle(s);
-  if (title) parts.push(`${title} of the Grand Army of the Republic (the Clone Wars)${s.ranks.rank === 'padawan' ? ', serving under a Jedi General' : ''}`);
+  if (title) parts.push(`${title} of the Grand Army of the Republic (the Clone Wars)${s.ranks.rank === 'padawan' ? ', serving under a Jedi General' : ''}, on the ground; in the fleet admirals and naval captains command the ships and a Jedi aboard advises`);
   else parts.push('a Jedi holds no military rank in this era: the Order is not part of the military; on a front the Jedi fights alongside the troops, never in command of them, unless the code records a grant');
+  const mr = selectMissionRole(s);
+  const r = mr ?? selectPostingRole(s);
+  const rw = r ? roleWords(r, mr ? 'mission' : 'posting') : null;
+  if (rw) parts.push(rw);
   const g = selectCommandGrant(s);
   if (g) parts.push(`for this mission only, ${g.forces} ${g.scope.length > 1 ? 'are' : 'is'} under the player's command${g.title ? ` as ${g.title}` : ''} (${g.scope.join(' and ')}); it ends with the mission`);
-  if (selectWithJediArmy(s)) parts.push('the Army of Light here is the Order\'s own army, which its Knights and Masters lead');
+  if (selectWithJediArmy(s)) parts.push("the Army of Light here is the Order's own army, which its Knights and Masters lead");
+  const b = s.battles.active as Battle | null;
+  if (b?.kind === 'fleet' && b.advisor) {
+    if (b.role === 'commander') parts.push(`in this fleet battle the Jedi now commands: ${b.advisor.tookCommand ?? 'command was handed over'}`);
+    else parts.push(`in this fleet battle ${b.player.commander.name} commands ${b.advisor.ship ? `the ${b.advisor.ship} and ` : ''}the fleet; the Jedi is aboard as an advisor (whether the officer follows advice is the code's)`);
+  }
   const sv = s.ranks.service;
   if (sv) {
     const l = SERVICE_LADDER_BY_ID.get(sv.ladderId);

@@ -17,6 +17,7 @@ import { selectLevelExact, selectPerformance, selectRust } from '../features/pro
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
 import { selectStanding } from '../features/ranks/selectors';
 import { resolveLocationRef } from '../features/locations/selectors';
+import { chargeForStage } from '../features/battles/selectors';
 import { advanceTime } from '../state/advanceTime';
 import { fieldPractice } from '../state/fieldPractice';
 import { applyEvents, type AppliedEvent, type RejectedEvent } from '../state/applyEvents';
@@ -128,12 +129,16 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
   if (approach === null && !(explicit === 'battle' && stage.kind === 'battle') && !(explicit === 'go' && stage.kind !== 'check')) return null;
   const run = runner(registry, state);
   const { apply } = run;
+  // An attached Jedi (m9-jedi-command2): the officer gives them charge of a task within the unit as the stage begins (data).
+  const charge = chargeForStage(state, stage.id);
+  if (charge) apply([{ type: 'missionChargeGiven', what: charge }]);
   if (stage.kind === 'battle' || explicit === 'battle') {
     const foe = enemyKind(state, m);
     const count = stage.battle === 'ship' ? 3 : 6;
     const before = state.battles.history.length;
     // A fleet action in plain words the battle code reads (the side's classes of each kind in service).
-    // A mission's fleet grant (m9-jedi-command, D-618) puts the player in command of it; the ground grant is read by who plans.
+    // A mission's fleet grant (D-618; now only a granted role or a world event) puts the player in command; the ground grant is read
+    // by who plans, and an attached Jedi's charge by the part they take.
     const fleetGrant = m.command?.scope.includes('fleet') === true;
     if (stage.battle === 'ship') apply([{ type: 'shipBattleProposed', what: `enemy: ${count} frigates, two corvettes; allies: ${count} frigates, two corvettes${fleetGrant ? '; role: commander' : ''}` }]);
     // A front-line engagement holds a position (its objective): the player's side defends it.

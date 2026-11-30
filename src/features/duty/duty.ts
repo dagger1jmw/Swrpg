@@ -31,10 +31,27 @@ export const missionCommandSchema = z.object({
   forces: z.string().min(1).max(120),
   title: z.string().max(40).nullable(),
   scope: z.array(z.enum(['ground', 'fleet'])).min(1).max(2),
-  source: z.enum(['stage', 'worldEvent']),
+  /** 'assignment': the mission is built around the Jedi (m9-jedi-command2); 'stage': the old roll's grant (saves before it). */
+  source: z.enum(['assignment', 'stage', 'worldEvent']),
   why: z.string().max(160),
 });
 export type MissionCommand = z.infer<typeof missionCommandSchema>;
+
+/**
+ * The mission's command role (m9-jedi-command2, amends D-619): set by the code from the assignment (its type, where it was launched
+ * from, who else is on it), never rolled, never by the narrator. An attached Jedi's charge for a stage is recorded here: given by
+ * the officer when the stage begins, ended with the stage, and taken back by the officer when the stage goes wrong.
+ */
+export const missionRoleSchema = z.object({
+  kind: z.enum(['alongside', 'attached', 'granted', 'rank']),
+  unit: z.string().max(120).nullable(),
+  officer: z.string().max(80).nullable(),
+  charge: z.object({ stageId: z.string().max(40), what: z.string().max(120) }).nullable(),
+  /** The officer took the charge back on a stage (why): not given again on that stage. */
+  takenBack: z.object({ stageId: z.string().max(40), why: z.string().max(160) }).nullable(),
+  why: z.string().max(160),
+});
+export type MissionRole = z.infer<typeof missionRoleSchema>;
 
 export const missionSchema = z.object({
   id: z.string().max(40),
@@ -75,6 +92,8 @@ export const missionSchema = z.object({
    * event), never by the narrator; it ends with the mission and is never a standing service rank.
    */
   command: missionCommandSchema.nullable().optional(),
+  /** The command role (m9-jedi-command2); absent in saves made before it (read from the assignment then). */
+  role: missionRoleSchema.nullable().optional(),
 });
 export type Mission = z.infer<typeof missionSchema>;
 

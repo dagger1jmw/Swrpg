@@ -93,7 +93,7 @@ const FORCE_ROLES = new Set(['jediMaster', 'jediKnight', 'padawan', 'sithLord', 
 
 export { playerMayPlanGround } from './selectors';
 import { playerMayPlanGround } from './selectors';
-import { HANDOVER_REFUSED, npcMayCommand, storyHandoverAllowed } from './jediCommand';
+import { groundPartOfRole, HANDOVER_REFUSED, npcMayCommand, storyHandoverAllowed } from './jediCommand';
 
 /** Jedi and Sith fight at the front; so does anyone without a rank. */
 const forceUser = (s: GameState): boolean => s.character.path === 'jedi' || s.character.path === 'sith';
@@ -146,7 +146,8 @@ export function planningFromProposal(s: GameState, p: GroundProposal, id: string
   const refused = !!p.commandHanded && !handedOk ? `command not handed over: ${HANDOVER_REFUSED}` : undefined;
   const may = playerMayPlanGround(s, { jediOnly }) || handedOk;
   // An enlisted trooper (m9-tune2 item 3) fights in the line; an officer leads.
-  const role: GroundRole = may ? 'commander' : forceUser(s) || (s.ranks.service && !s.ranks.service.enlisted) ? 'leader' : 'soldier';
+  // A Jedi's command role (m9-jedi-command2): alongside, in the line; attached, the sector of the officer's charge, else the line.
+  const role: GroundRole = may ? 'commander' : (groundPartOfRole(s) ?? (forceUser(s) || (s.ranks.service && !s.ranks.service.enlisted) ? 'leader' : 'soldier'));
   const enemyRead = unitsFromWords(p.enemy, troopsFor(enemyFaction, year), 'e');
   if (enemyRead.errors.length && !enemyRead.units.length) return { reject: enemyRead.errors.join('; ') };
   if (!enemyRead.units.length) return { reject: `no enemy unit could be read from "${p.enemy}"` };

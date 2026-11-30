@@ -18,6 +18,7 @@ export function renderMissionCard(s: GameState): HTMLElement | null {
     m ? el('div', { class: 'hc-list' }, m.stages.map((st) => el('div', { class: `hint hc-row mission-stage ${st.status}`, text: `${MARK[st.status] ?? '·'} ${st.label}` }))) : null,
     m && m.complications.length ? el('div', { class: 'hint hc-row', text: `Complications: ${m.complications.join('; ')}` }) : null,
     m && m.party.length ? el('div', { class: 'hint hc-row', text: `With you: ${m.party.join(', ')}` }) : null,
+    m && m.role ? el('div', { class: 'hint hc-row', text: `Your part: ${m.role}` }) : null,
     m && m.command ? el('div', { class: 'hint hc-row', text: `Under your command: ${m.command}` }) : null,
     m && m.deadline ? el('div', { class: 'hint hc-row', text: `Deadline: ${m.deadline}` }) : null,
     p ? el('div', { class: 'hint hc-row', text: `Posted: ${p.front}, based at ${p.base} (${p.months} months); ${p.leave}` }) : null,

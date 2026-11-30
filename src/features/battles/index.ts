@@ -7,7 +7,7 @@ import { COMMAND_BASICS } from '../../data/tactics';
 import { z } from 'zod';
 import { RUN_FAME } from '../../data/blockade.config';
 import { BLOCKADE_APPROACHES } from '../../data/blockades';
-import { AFTERMATH, BATTLE_MORALE, BATTLE_ROLES, BATTLE_TRIGGERS, BOARDING, CASUALTY_SHARE, COMMAND_SIZE_BY_SHIPS, CREW_BY_KIND, FIELD_REPAIR_HOURS, FIELD_REPAIR_RATING, FIGHT_PATCH_HOURS } from '../../data/shipBattles.config';
+import { AFTERMATH, BATTLE_MORALE, BATTLE_ROLES, BATTLE_TRIGGERS, BOARDING, CASUALTY_SHARE, COMMAND_SIZE_BY_SHIPS, CREW_BY_KIND, FIELD_REPAIR_HOURS, FIELD_REPAIR_RATING, FIGHT_PATCH_HOURS, NARRATION } from '../../data/shipBattles.config';
 import { FORMATIONS, MANOEUVRES, REPAIR_DC, SHIP_SYSTEMS } from '../../data/shipCombat.config';
 import { FACINGS } from '../../data/ships';
 import { FACTIONS } from '../../data/entities.config';
@@ -28,7 +28,7 @@ import { selectPresentNpcIds } from '../pacing/selectors';
 import { nextFloat, type RngState } from '../../engine/rng';
 import { toAbsSecond } from '../../engine/calendar';
 import { battlesSliceSchema, emptyBattles, type BattleRecord, type BattlesSlice, type ShipCondition } from './battles';
-import { boardingFought, buildBattle, commandPassing, commandSize, handShipCommand, isMajor, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
+import { boardingFought, buildBattle, commandPassing, commandSize, handShipCommand, isMajor, jediTakesCommand, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
 import { SECOND_IN_COMMAND_TACTICS, mayStayAtPost, outOfFight } from './command';
 import { commanderCondition, selectBattleLines } from './selectors';
 import { blockadeById, opposite, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
@@ -284,6 +284,7 @@ const ordersSchema = z.object({
   surrender: z.boolean().optional(),
   evacuateEarly: z.boolean().optional(),
   returnToHangar: z.boolean().optional(),
+  advise: z.object({ formation: z.enum(FORMATIONS).optional(), focus: z.string().optional(), move: z.enum(['close', 'hold', 'open']).optional() }).optional(),
 });
 
 /** Why a battle cannot start now. */
@@ -534,6 +535,21 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if (typeof e['enemyFaction'] === 'string') p.enemyFaction = e['enemyFaction'];
         if (sameSide(p.enemyFaction, mine) && e['chase'] !== true) return { reject: "the enemy is the player's own side" };
         return start(slice, setupFromProposal(ctx.state, p, `battle-${slice.seq}`), ctx.state);
+      },
+    },
+    /**
+     * Engine only (m9-jedi-command2): the commanding officer hands a Jedi aboard command of the ship and fleet, a code-recorded
+     * event (rare; no rule sends it yet). The narrator cannot: its hand-over to a Jedi is refused in every era.
+     */
+    fleetCommandHanded: {
+      schema: z.object({ type: z.literal('fleetCommandHanded'), why: z.string().min(1).max(160) }),
+      sources: ['engine'],
+      handle: (slice, e) => {
+        const b = slice.active as Battle | null;
+        if (!b || b.kind !== 'fleet' || !b.advisor || b.role !== 'crew' || b.out || b.end) return { reject: 'command is handed only to a Jedi aboard a fleet battle under way' };
+        const nb = jediTakesCommand(b, `${b.player.commander.name} handed over command: ${String(e['why'])}`);
+        const line = `${b.player.commander.name} hands you command of the fleet (${String(e['why'])}).`;
+        return { slice: { ...slice, active: { ...nb, log: [...nb.log, line].slice(-NARRATION.logKept) }, step: { lines: [line], big: [line], wrap: null, seconds: 0 } }, notes: [line] };
       },
     },
     /** Engine: the force-through approach of a blockade run, as a ship battle (replaces the stopgap piloting check). */

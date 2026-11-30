@@ -126,6 +126,35 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         return { slice: { ...slice, mission: { ...m, command: c }, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
       },
     },
+    /**
+     * Engine only (m9-jedi-command2): the officer an attached Jedi serves under gives them charge of a task within the unit for the
+     * current stage (a sector of the line, a squad for one objective). Recorded on the mission's role; it ends with the stage.
+     */
+    missionChargeGiven: {
+      schema: z.object({ type: z.literal('missionChargeGiven'), what: z.string().min(1).max(120) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const m = slice.mission;
+        const role = m?.role;
+        if (!m || m.phase !== 'onSite' || m.outcome !== null) return { reject: 'no stage on site' };
+        if (!role || role.kind !== 'attached') return { reject: 'only an attached Jedi is given a charge by the officer' };
+        const st = m.stages[m.current]!;
+        const what = `${role.officer ?? 'the officer'} gives you charge of ${String(e['what'])} (${st.label})`;
+        return { slice: { ...slice, mission: { ...m, role: { ...role, charge: { stageId: st.id, what: String(e['what']) }, takenBack: null } }, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
+      },
+    },
+    /** Engine only (m9-jedi-command2): the officer takes an attached Jedi's charge back (why). */
+    missionChargeTaken: {
+      schema: z.object({ type: z.literal('missionChargeTaken'), why: z.string().min(1).max(160) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const m = slice.mission;
+        const role = m?.role;
+        if (!m || !role || !role.charge) return { reject: 'no charge to take back' };
+        const what = `${role.officer ?? 'the officer'} takes your charge back: ${String(e['why'])}`;
+        return { slice: { ...slice, mission: { ...m, role: { ...role, charge: null, takenBack: { stageId: role.charge.stageId, why: String(e['why']).slice(0, 160) } } }, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
+      },
+    },
     /** Engine only: a fight or battle begun for the current stage (B3). */
     missionStageStarted: {
       schema: z.object({ type: z.literal('missionStageStarted'), fightId: z.string().nullable(), battleFrom: z.number().int().nullable() }),
@@ -144,17 +173,23 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       schema: z.object({ type: z.literal('missionStageResolved'), success: z.boolean(), why: z.string().max(160), complication: z.string().max(120).optional(), insert: z.boolean().optional(), failMission: z.boolean().optional() }),
       sources: ['engine'],
       handle: (slice, e, ctx): R => {
-        const m = slice.mission;
+        let m = slice.mission;
         if (!m || m.phase !== 'onSite' || m.outcome !== null) return { reject: 'no stage on site' };
         const st = m.stages[m.current]!;
         const day = ctx.state.clock.now.day;
         if (e['success'] === true) {
           const counted = withStage(m, m.current, { progress: st.progress + 1, fightId: null, battleFrom: null });
-          const next = st.progress + 1 >= st.need ? advanced(counted) : counted;
+          // An attached Jedi's charge ends with its stage (m9-jedi-command2).
+          const next0 = st.progress + 1 >= st.need ? advanced(counted) : counted;
+          const next = st.progress + 1 >= st.need && next0.role?.charge?.stageId === st.id ? { ...next0, role: { ...next0.role, charge: null } } : next0;
           const what = next.outcome === 'success' ? `${st.label}: done; the work is done` : st.progress + 1 >= st.need ? `${st.label}: done` : `${st.label}: progress ${st.progress + 1} of ${st.need}`;
           return { slice: { ...slice, mission: next, log: logged(slice, day, what) }, notes: [what] };
         }
         const comp = String(e['complication'] ?? 'things go wrong');
+        // The stage went wrong: the officer takes an attached Jedi's charge back (m9-jedi-command2).
+        const back = m.role?.charge?.stageId === st.id ? `the stage went wrong (${comp})`.slice(0, 160) : null;
+        const backNote = back ? [`${m.role!.officer ?? 'the officer'} takes your charge back: ${back}`] : [];
+        if (back) m = { ...m, role: { ...m.role!, charge: null, takenBack: { stageId: st.id, why: back } } };
         if (e['failMission'] === true) {
           const failed = withStage({ ...m, complications: [...m.complications, comp].slice(-12), outcome: 'failure', phase: 'return' }, m.current, { status: 'failed', fightId: null, battleFrom: null });
           return { slice: { ...slice, mission: failed, log: logged(slice, day, `${short(m)} failed: ${comp}`) }, notes: [`the mission has failed: ${comp}`] };
@@ -167,7 +202,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
           stages[m.current + 1] = { ...stages[m.current + 1]!, status: 'pending' };
           next = { ...next, stages };
         }
-        return { slice: { ...slice, mission: next, log: logged(slice, day, `complication: ${comp}`) }, notes: [`complication: ${comp}`] };
+        return { slice: { ...slice, mission: next, log: logged(slice, day, `complication: ${comp}`) }, notes: [`complication: ${comp}`, ...backNote] };
       },
     },
     /** Engine only: the mission's outcome before the way home (B8 cut short; a deadline passed; B3 failed). */

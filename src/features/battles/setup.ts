@@ -3,7 +3,7 @@
 // present and the situation, and builds the sides. A standing force (an occupation's armada) and a blockade's pickets come from
 // data, whatever the words say. Pure; reads the state through selectors.
 import { selectWoundPenalty } from '../health/selectors';
-import { HANDOVER_REFUSED, jediCommandBasis, storyHandoverAllowed } from './jediCommand';
+import { cloneWarsFlagshipHere, FLEET_HANDOVER_REFUSED, inCloneWars, jediCommandBasis, playerAdvisesFleet, storyHandoverAllowed } from './jediCommand';
 import { BATTLE_LIMITS, BLOCKADE_PICKETS, CLASS_SIDES, CLASS_WORDS, DEFAULT_PICKETS, FIRST_OFFICER_GAP, GENERIC_CREW, NPC_FORMATION, STANDING_FORCES, type BattleRole, type BattleTrigger, type StandingForce } from '../../data/shipBattles.config';
 import { BLOCKADES, type BlockadeDef } from '../../data/blockades';
 import { minionKindInEra, MINION_ERA_FALLBACK } from '../../data/npcGen.config';
@@ -335,9 +335,9 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const enemyCapitals = parsed.ships.filter((x) => !isSmall(x.classId));
   if (!enemyCapitals.length) return { reject: 'a fleet battle needs enemy capital ships; fighters alone make it a dogfight' };
   const wantsCommand = p.role === 'commander' || p.commandHanded !== undefined;
-  // The story's hand-over stands, except for a Jedi outside the Clone Wars (m9-jedi-command, D-618: the narrator never grants it).
+  // The story's fleet hand-over never stands for a Jedi (m9-jedi-command2, amends D-618: every era, the Clone Wars included).
   const handed = (p.commandHanded ?? '').trim().length > 0;
-  if (handed && !playerMayCommand(s) && !storyHandoverAllowed(s)) return { reject: HANDOVER_REFUSED };
+  if (handed && !playerMayCommand(s) && !storyHandoverAllowed(s, 'fleet')) return { reject: FLEET_HANDOVER_REFUSED };
   const commands = wantsCommand && (playerMayCommand(s) || handed);
   if (p.role === 'commander' && !commands) return { reject: 'command goes by rank: the player holds no rank that commands a fleet, and the story did not hand it over (commandHanded)' };
   const role: BattleRole = commands ? 'commander' : ownIsFighter || p.role === 'pilot' ? 'pilot' : 'crew';
@@ -345,12 +345,30 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const allyList = allyCapitals.map((x) => ({ ...x, count: cap(x.count) }));
   if (ownClassId && !isSmall(ownClassId) && !allyList.some((x) => x.classId === ownClassId)) allyList.unshift({ classId: ownClassId, count: 1 });
   const playerShips = buildShips(`${id}:a`, allyList, allyCrew, (c, i) => `${shortName(c)} ${i + 1}`);
+  // The Clone Wars fleet (m9-jedi-command2): admirals command; a canon Jedi's recorded ship and admiral stand (the Jedi is aboard).
+  const cw = inCloneWars(year);
+  const flagRec = cw ? cloneWarsFlagshipHere(s, selectPresentNpcIds(s)) : null;
+  if (flagRec && playerShips[0] && playerShips[0].classId === flagRec.classId) playerShips[0] = { ...playerShips[0], name: flagRec.ship };
+  const admiralNpc = flagRec ? (Object.values(s.npcs.byId).find((n) => (flagRec.commanderCanonId !== null && n.canonId === flagRec.commanderCanonId) || n.name === flagRec.commander || n.name.endsWith(flagRec.commander.split(' ').pop()!)) ?? null) : null;
   const enemyShips = buildShips(`${id}:b`, enemyCapitals.map((x) => ({ ...x, count: cap(x.count) })), enemyCrew, (c, i) => `${shortName(c)} ${i + 1}`);
   // The commander's own Tactics when the player commands; the player's own fighter when they fly.
   const me = selectCharacter(s).name;
   // The wound's penalty on the player's command (D-527; opt-2), read when the battle is set up.
-  const playerCmd = commands ? { name: me, npcId: null, tactics: selectPerformance(s, 'tactics') * (1 - selectWoundPenalty(s, 'tactics')), traits: [], jedi: selectCharacter(s).path === 'jedi' } : commanderOf(s, null, 'the fleet commander', 'navy');
+  const myTactics = selectPerformance(s, 'tactics') * (1 - selectWoundPenalty(s, 'tactics'));
+  const playerCmd = commands ? { name: me, npcId: null, tactics: myTactics, traits: [], jedi: selectCharacter(s).path === 'jedi' } : commanderOf(s, admiralNpc?.id ?? null, flagRec?.commander ?? (cw ? 'the admiral' : 'the fleet commander'), 'navy');
   const player = sideOf(commands ? `${me}'s fleet` : `the ${mine === 'jediOrder' ? 'Republic' : mine} fleet`, mine, 'navy', playerCmd);
+  // A Jedi General aboard advises (m9-jedi-command2); the naval chain below the commander is the first officer, then each other
+  // capital ship's captain (the side's ordinary crew level).
+  const advisor = role === 'crew' && playerAdvisesFleet(s)
+    ? {
+        name: me,
+        tactics: myTactics,
+        standing: admiralNpc ? (s.relationships.byNpcId[admiralNpc.id]?.value ?? 0) : 0,
+        ship: flagRec && playerShips[0]?.name === flagRec.ship ? flagRec.ship : null,
+        commanderShipId: playerShips[0]!.id,
+        chain: [{ name: player.firstOfficer.name, shipId: playerShips[0]!.id, tactics: player.firstOfficer.tactics }, ...playerShips.slice(1).map((x) => ({ name: `the captain of the ${x.name}`, shipId: x.id, tactics: allyCrew }))],
+      }
+    : null;
   let ownShipId = playerShips[0]!.id;
   if (role === 'commander' || role === 'crew') playerShips[0] = owned && owned.classId === playerShips[0]!.classId ? ownShipState(playerShips[0]!.id, owned.classId, playerShips[0]!.crew, playerShips[0]!.name, owned, lastCond) : withCondition(playerShips[0]!, lastCond);
   if (role === 'pilot' && ownClassId && ownIsFighter) {
@@ -381,6 +399,7 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
       rng,
       playerCommands: role === 'commander',
       ...(againstForce ? { forceId: force!.id } : {}),
+      ...(advisor ? { advisor } : {}),
     },
   };
 }
