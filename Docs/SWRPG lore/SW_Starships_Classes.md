@@ -150,6 +150,13 @@ Supremacy-class attack ship (550 m, Class 2, primary Krath capital ship; attacke
 | Taris Civil Authority police cruiser | c. 3964 BBY | Could pursue fugitives into space | — | [Taris police cruiser](https://starwars.fandom.com/wiki/Taris_Civil_Authority_police_cruiser) |
 | Dark Jedi galleon | 6900 BBY | Unarmed galleons that carried the exiled Dark Jedi out of known space | — | [Dark Jedi galleon](https://starwars.fandom.com/wiki/Dark_Jedi_galleon) |
 
+### Named ships
+One dated list of named ships the game records (D-438): the ship, its class, its years, who commanded it and who sailed in it.
+
+| Ship | Class | Dates | Key facts | Citation |
+|---|---|---|---|---|
+| *Resolute* | *Venator*-class Star Destroyer (Republic Navy) | Clone Wars, 22–19 BBY | Flagship commanded by Admiral Wullf Yularen, with Jedi General Anakin Skywalker and his forces aboard; led Republic forces against a Separatist armada in the Sullust system [S-canon: drawn from *The Clone Wars* (2008 film and series)] [note: added 30 Nov 2026, m9-jedi-command3; the Wookieepedia pages could not be fetched (HTTP 402), facts from a web search summary] | [Wullf Yularen/Legends](https://starwars.fandom.com/wiki/Wullf_Yularen/Legends) |
+
 ## Class armament and shields
 
 One dated list, from *Starship Shields and Weapons* Part 2 (researched and merged here 25 Nov 2026). Where a class is also in the tables above, those hold its crew, cost and cargo, and this one its guns and shields.

@@ -7,7 +7,7 @@
 // - Jedi may always lead Jedi-only forces: a group of Jedi, or the Army of Light (the Order's own army) on its fronts.
 // - A Jedi with a real commission (a service record) commands by that service, a personal career apart from the Order's ranks.
 // Knowing tactics is not holding rank (the tactics rules are unchanged).
-import { CANON_JEDI_COMMANDS, CLONE_WARS_FLAGSHIPS, CLONE_WARS_WAR_ID, GRAND_ARMY_TITLE, MISSION_ROLES, POSTING_ROLE, type CanonJediCommand, type CommandScope, type MissionRoleDef } from '../../data/jediCommand.config';
+import { CANON_JEDI_COMMANDS, CLONE_WARS_FLAGSHIPS, CLONE_WARS_WAR_ID, FLEET_ADVICE, GRAND_ARMY_TITLE, MISSION_ROLES, POSTING_ROLE, type CanonJediCommand, type CommandScope, type MissionRoleDef } from '../../data/jediCommand.config';
 import { FRONTS } from '../../data/missions.config';
 import { SERVICE_LADDER_BY_ID } from '../../data/serviceRanks';
 import { WARS } from '../../data/wars';
@@ -172,8 +172,25 @@ export function cloneWarsFlagshipHere(s: GameState, presentIds: readonly string[
   return null;
 }
 
-/** A Jedi General aboard a Clone Wars fleet battle advises (point 2): a Knight or Master of the Order, no commission. */
-export const playerAdvisesFleet = (s: GameState): boolean => isJedi(s) && !commissioned(s) && KNIGHT_UP.has(s.ranks.rank) && inCloneWars(yearNow(s));
+/**
+ * Whether the player, aboard a fleet battle they do not command, advises, and the penalty on the follow chance (or null): a
+ * Knight or Master of the Order, no commission. In the Clone Wars as a Jedi General (no penalty); in every other era only on a
+ * mission or posting as alongside or attached (m9-jedi-command3: not a passenger with no part), at FLEET_ADVICE.outsideCloneWars
+ * off the chance, since the Jedi is not part of the fleet.
+ */
+export function fleetAdvicePenalty(s: GameState): number | null {
+  if (!isJedi(s) || commissioned(s) || !KNIGHT_UP.has(s.ranks.rank)) return null;
+  if (inCloneWars(yearNow(s))) return 0;
+  const r = selectCommandRole(s);
+  return r && (r.kind === 'alongside' || r.kind === 'attached') ? FLEET_ADVICE.outsideCloneWars : null;
+}
+
+/** An NPC Jedi Knight or Master aboard with the player (present, or on the mission), for the same advising rules (m9-jedi-command3). */
+export function npcJediAboard(s: GameState, presentIds: readonly string[]): string | null {
+  const m = s.duty.mission;
+  const ids = [...(m ? [m.party.masterId, ...m.party.allyIds] : []), ...presentIds].filter((x): x is string => !!x);
+  return ids.find((id) => { const n = s.npcs.byId[id]; return !!n && (n.role === 'jediKnight' || n.role === 'jediMaster') && n.status === 'active'; }) ?? null;
+}
 
 // ---- NPC Jedi ----
 
@@ -232,7 +249,8 @@ export function selectJediCommandLine(s: GameState): string | null {
   if (selectWithJediArmy(s)) parts.push("the Army of Light here is the Order's own army, which its Knights and Masters lead");
   const b = s.battles.active as Battle | null;
   if (b?.kind === 'fleet' && b.advisor) {
-    if (b.role === 'commander') parts.push(`in this fleet battle the Jedi now commands: ${b.advisor.tookCommand ?? 'command was handed over'}`);
+    if (b.role === 'commander') parts.push(`in this fleet battle the Jedi now commands, for the rest of this battle only: ${b.advisor.tookCommand ?? 'command was handed over'}`);
+    else if (b.advisor.offer) parts.push(`${b.advisor.offer.by} has offered the Jedi command for the rest of this battle; the player's choice, not the story's`);
     else parts.push(`in this fleet battle ${b.player.commander.name} commands ${b.advisor.ship ? `the ${b.advisor.ship} and ` : ''}the fleet; the Jedi is aboard as an advisor (whether the officer follows advice is the code's)`);
   }
   const sv = s.ranks.service;

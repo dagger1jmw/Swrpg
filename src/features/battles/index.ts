@@ -285,6 +285,8 @@ const ordersSchema = z.object({
   evacuateEarly: z.boolean().optional(),
   returnToHangar: z.boolean().optional(),
   advise: z.object({ formation: z.enum(FORMATIONS).optional(), focus: z.string().optional(), move: z.enum(['close', 'hold', 'open']).optional() }).optional(),
+  acceptCommand: z.boolean().optional(),
+  declineCommand: z.boolean().optional(),
 });
 
 /** Why a battle cannot start now. */
@@ -578,6 +580,15 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         const auto = e['auto'];
         if (auto === false) return { slice: { ...slice, active: { ...b, auto: false }, step: { lines: ['You take the controls back.'], big: [], wrap: null, seconds: 0 } }, notes: ['battle: control taken back'] };
         const orders = (e['orders'] ?? {}) as BattleOrders;
+        // The officer's offer of command (m9-jedi-command3): the player's choice, no round played. Taken, the hand-over is the code's
+        // recorded event; declined, no repeat offer this battle.
+        if (orders.acceptCommand || orders.declineCommand) {
+          const offer = b.advisor?.offer;
+          if (!offer || !b.advisor) return { reject: 'no offer of command is open' };
+          if (orders.acceptCommand) return { slice, notes: [`battle: the offer of command taken (${offer.kind})`], emit: [{ type: 'fleetCommandHanded', why: offer.why }] };
+          const line = `You decline; ${offer.by} keeps command.`;
+          return { slice: { ...slice, active: { ...b, advisor: { ...b.advisor, offer: null, declined: true }, log: [...b.log, line].slice(-NARRATION.logKept) }, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line] };
+        }
         // Only known tactics can be ordered (m8-ship-life part G).
         if (ctx.source === 'player') for (const t of [orders.manoeuvre, orders.approach, orders.formation]) if (t && !knows(b, t)) return { reject: `${t} is not a tactic the character knows` };
         const cond = commanderCondition(ctx.state);

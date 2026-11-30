@@ -27,7 +27,7 @@ import {
 import { BREAK_UP, DOGFIGHT, FLEET, FORMATIONS, FORMATION_BEATS, FORMATION_LABEL, MANOEUVRE, MANOEUVRES, PLANNED_CHANGES, REPAIR_DC, ROUND_MINUTES, TURN_SECONDS, type Formation, type Manoeuvre, type ShipSystem } from '../../data/shipCombat.config';
 import type { Facing } from '../../data/ships';
 import { SEEN_TACTIC_PENALTY } from '../../data/tactics';
-import { BRIDGE_CASUALTY, FLEET_ADVICE } from '../../data/jediCommand.config';
+import { BRIDGE_CASUALTY, FLEET_ADVICE, HANDOVER_OFFER } from '../../data/jediCommand.config';
 
 // ---- the battle ----
 
@@ -166,6 +166,8 @@ export interface Battle {
   forceId?: string;
   /** A Jedi General aboard advising (m9-jedi-command2); absent otherwise and in battles saved before it. */
   advisor?: Advisor | null;
+  /** An NPC Jedi Knight or Master aboard when the player is not advising (m9-jedi-command3): the same rules, decided by the code. */
+  npcAdvisor?: Advisor | null;
 }
 
 /** The player's orders for one turn or round (the tactics menu's picks). */
@@ -202,6 +204,9 @@ export interface BattleOrders {
   returnToHangar?: boolean;
   /** A Jedi General aboard advises the commanding officer (m9-jedi-command2): a formation, a target or a range move. */
   advise?: { formation?: Formation; focus?: string; move?: 'close' | 'hold' | 'open' };
+  /** The officer's offer of command, answered (m9-jedi-command3). */
+  acceptCommand?: boolean;
+  declineCommand?: boolean;
 }
 
 export interface StepCtx {
@@ -263,8 +268,12 @@ export interface BattleSetup {
   /** The player commands (rank, or the story handed it). */
   playerCommands: boolean;
   /** A Jedi General aboard, advising the commanding officer (m9-jedi-command2). */
-  advisor?: Omit<Advisor, 'given' | 'followed' | 'tookCommand'>;
+  advisor?: AdvisorSetup;
+  /** An NPC Jedi aboard, when the player is not advising (m9-jedi-command3). */
+  npcAdvisor?: AdvisorSetup;
 }
+
+export type AdvisorSetup = Omit<Advisor, 'given' | 'followed' | 'tookCommand' | 'landed' | 'offer' | 'declined' | 'commanderDown'>;
 
 /**
  * A Jedi General aboard a Clone Wars fleet battle (m9-jedi-command2): the officers command; the Jedi advises. Their name and
@@ -283,6 +292,20 @@ export interface Advisor {
   given: number;
   followed: number;
   tookCommand: string | null;
+  /** The NPC Jedi's id (npcAdvisor), or null for the player. */
+  npcId: string | null;
+  /** The ship the Jedi is aboard. */
+  aboardShipId: string | null;
+  /** Off the follow chance (m9-jedi-command3): 0 in the Clone Wars; outside it the Jedi is not part of the fleet. */
+  penalty: number;
+  /** Followed suggestions whose round went our way (the tactic's effect landed). Absent in battles saved before m9-jedi-command3. */
+  landed?: number;
+  /** The commanding officer has fallen this battle (command ran down the chain). */
+  commanderDown?: boolean;
+  /** An open offer of command (the player's choice: take command or decline). */
+  offer?: { kind: 'trust' | 'chain'; by: string; why: string } | null;
+  /** Declined this battle: no repeat offer. */
+  declined?: boolean;
 }
 
 /** A battle built from a checked setup. An ambush starts the ambusher ahead. */
@@ -322,7 +345,8 @@ export function buildBattle(s: BattleSetup): Battle {
     end: null,
     ...(s.blockade ? { blockade: s.blockade } : {}),
     ...(s.forceId ? { forceId: s.forceId } : {}),
-    ...(s.advisor && s.kind === 'fleet' && !s.playerCommands ? { advisor: { ...s.advisor, given: 0, followed: 0, tookCommand: null } } : {}),
+    ...(s.advisor && s.kind === 'fleet' && !s.playerCommands ? { advisor: { ...s.advisor, given: 0, followed: 0, tookCommand: null, landed: 0, offer: null, declined: false, commanderDown: false } } : {}),
+    ...(s.npcAdvisor && !s.advisor && s.kind === 'fleet' && !s.playerCommands ? { npcAdvisor: { ...s.npcAdvisor, given: 0, followed: 0, tookCommand: null, landed: 0, offer: null, declined: false, commanderDown: false } } : {}),
   };
   if (s.kind === 'dogfight') {
     const own = s.playerShips.find((x) => x.id === s.ownShipId) ?? s.playerShips[0]!;
@@ -636,10 +660,15 @@ export function battleMenu(b: Battle, cond: CommanderCondition = FIT): BattleMen
   else known.push('their formation: not known (scouts or sensor ships would show it)');
   const now = `Round ${f.round} · ${FORMATION_LABEL[formationNow(f.a)]}${f.a.reform ? ` (reforming, ${f.a.reform.rounds} round${f.a.reform.rounds === 1 ? '' : 's'})` : ''} · range ${f.range}`;
   if (fliesInFleet(b) && !b.out) return { title: 'Fleet battle: your engagement', now, known, options: engageOptions(b), watching: false };
-  if (commanding(b) && !commandPassing(b, cond)) return { title: 'Fleet battle: your command', now, known, options: markSeen(b, [...fleetOptions(f).filter((o) => o.group !== 'formation' || knows(b, o.orders.formation ?? 'exchange')), ...earlyEvacOption(b)]), watching: false };
+  if (commanding(b) && !commandPassing(b, cond)) return { title: 'Fleet battle: your command', now: b.advisor?.tookCommand ? `${now} · in command for this battle only` : now, known, options: markSeen(b, [...fleetOptions(f).filter((o) => o.group !== 'formation' || knows(b, o.orders.formation ?? 'exchange')), ...earlyEvacOption(b)]), watching: false };
   // Out of the fight (m8-audit A4): the first officer commands; the player may stay at their post instead.
   if (b.woundedOut || commandPassing(b, cond)) return { title: 'Fleet battle: command has passed', now: `${now} · ${b.player.firstOfficer.name} commands${b.medicReached ? '; you are in the medical bay' : ''}`, known, options: stayOption(b, cond), watching: true };
-  if (advising(b)) return { title: `Fleet battle: aboard, ${b.player.commander.name} commands`, now: `${now} · you advise (followed ${b.advisor!.followed} of ${b.advisor!.given})`, known, options: adviceOptions(b), watching: false };
+  if (advising(b)) {
+    const offer = b.advisor!.offer;
+    const now2 = `${now} · you advise (followed ${b.advisor!.followed} of ${b.advisor!.given})`;
+    if (offer) return { title: `Fleet battle: ${offer.by} offers you command`, now: now2, known, options: [...offerOptions(offer), ...adviceOptions(b)], watching: false };
+    return { title: `Fleet battle: aboard, ${b.player.commander.name} commands`, now: now2, known, options: adviceOptions(b), watching: false };
+  }
   return { title: b.out ? 'Fleet battle: it goes on without you' : `Fleet battle: under ${b.player.commander.name}`, now, known, options: earlyEvacOption(b), watching: true };
 }
 
@@ -649,8 +678,56 @@ export function battleMenu(b: Battle, cond: CommanderCondition = FIT): BattleMen
 export const advising = (b: Battle): boolean => b.kind === 'fleet' && b.role === 'crew' && !b.out && !!b.advisor && b.command === 'npc' && !b.end;
 
 /** The chance the commanding officer follows the advice: the Jedi's Tactics and standing with the officer (invented, to tune). */
-export const adviceChance = (a: Pick<Advisor, 'tactics' | 'standing'>): number =>
-  Math.max(FLEET_ADVICE.min, Math.min(FLEET_ADVICE.max, FLEET_ADVICE.base + FLEET_ADVICE.perTactics * (a.tactics - FLEET_ADVICE.pivot) + FLEET_ADVICE.perStanding * a.standing));
+export const adviceChance = (a: Pick<Advisor, 'tactics' | 'standing'> & { penalty?: number }): number =>
+  Math.max(FLEET_ADVICE.min, Math.min(FLEET_ADVICE.max, FLEET_ADVICE.base + FLEET_ADVICE.perTactics * (a.tactics - FLEET_ADVICE.pivot) + FLEET_ADVICE.perStanding * a.standing - (a.penalty ?? 0)));
+
+/** The offer's two choices (m9-jedi-command3): never forced; the narrator never decides it. */
+const offerOptions = (o: NonNullable<Advisor['offer']>): MenuOption[] => [
+  { group: 'battle', label: 'Take command', strong: `for the rest of this battle only (${o.why})`, available: true, orders: { acceptCommand: true } },
+  { group: 'battle', label: 'Decline', strong: `${o.by} keeps command; no repeat offer this battle`, available: true, orders: { declineCommand: true } },
+];
+
+/**
+ * The officer's offer of command (m9-jedi-command3; invented thresholds, HANDOVER_OFFER), checked each battle turn:
+ * earned trust (the officer followed at least two suggestions and every followed one landed) or a weak chain (the commanding
+ * officer has fallen and the one commanding now is well below the Jedi in Tactics), with the Jedi's standing good. Null: none.
+ */
+export function handoverOffer(b: Battle, a: Advisor): Advisor['offer'] {
+  if (a.tookCommand || a.offer || a.declined || a.standing < HANDOVER_OFFER.standingMin) return null;
+  const by = b.player.commander.name;
+  const landed = a.landed ?? 0;
+  if (a.followed >= HANDOVER_OFFER.trustFollowed && landed === a.followed) return { kind: 'trust', by, why: `${by} followed ${a.followed === 1 ? 'one suggestion' : `${a.followed} suggestions`} and each one worked: an offer of command for the rest of this battle` };
+  if (a.commanderDown && b.player.commander.tactics <= a.tactics - HANDOVER_OFFER.chainGap) return { kind: 'chain', by, why: `${by} took command when the commanding officer fell, and asks the Jedi to take over for the rest of this battle` };
+  return null;
+}
+
+/** An NPC Jedi aboard takes command (the code decides an NPC's answer: they accept). */
+function npcJediTakesCommand(b: Battle, why: string): Battle {
+  const a = b.npcAdvisor;
+  if (!a || !b.fleet || a.tookCommand) return b;
+  return { ...b, player: { ...b.player, commander: { name: a.name, npcId: a.npcId, tactics: a.tactics, traits: [], jedi: true } }, npcAdvisor: { ...a, chain: [], offer: null, tookCommand: why }, fleet: { ...b.fleet, a: { ...b.fleet.a, tactics: a.tactics } } };
+}
+
+/** The NPC Jedi advises (the code's best orders are its suggestion): only the trust is counted. Active while an officer commands. */
+const npcAdvising = (b: Battle): boolean => b.kind === 'fleet' && !!b.npcAdvisor && !b.npcAdvisor.tookCommand && b.command === 'npc' && !b.end;
+
+/** Each battle turn (m9-jedi-command3): an offer for the player to answer; an NPC Jedi's is answered by the code. */
+function checkOffers(w: Work): void {
+  const b = w.b;
+  if (b.advisor && advising(b)) {
+    const offer = handoverOffer(b, b.advisor);
+    if (offer) {
+      w.b = { ...b, advisor: { ...b.advisor, offer } };
+      w.big.push(`${offer.by} offers you command for the rest of this battle: take command, or decline.`);
+    }
+  } else if (b.npcAdvisor && npcAdvising(b)) {
+    const offer = handoverOffer(b, b.npcAdvisor);
+    if (offer) {
+      w.b = npcJediTakesCommand(b, `${offer.by} handed over command (${offer.kind === 'trust' ? 'earned trust' : 'a weak chain'})`);
+      w.big.push(`${offer.by} offers ${b.npcAdvisor.name} command for the rest of this battle; ${b.npcAdvisor.name} takes it.`);
+    }
+  }
+}
 
 /** The advice the Jedi may give: a known formation, a target, a range; or leave it to the commander. */
 function adviceOptions(b: Battle): MenuOption[] {
@@ -673,7 +750,7 @@ export function jediTakesCommand(b: Battle, why: string): Battle {
   if (!b.fleet || !b.advisor || b.role !== 'crew' || b.out) return b;
   const a = b.advisor;
   const cmd = { name: a.name, npcId: null, tactics: a.tactics, traits: [], jedi: true };
-  return { ...b, role: 'commander', command: 'player', player: { ...b.player, commander: cmd }, advisor: { ...a, chain: [], tookCommand: why }, fleet: { ...b.fleet, a: { ...b.fleet.a, tactics: a.tactics, mayWithdraw: false } } };
+  return { ...b, role: 'commander', command: 'player', player: { ...b.player, commander: cmd }, advisor: { ...a, chain: [], offer: null, tookCommand: why }, fleet: { ...b.fleet, a: { ...b.fleet.a, tactics: a.tactics, mayWithdraw: false } } };
 }
 
 /**
@@ -684,8 +761,10 @@ export function jediTakesCommand(b: Battle, why: string): Battle {
 function navalChain(w: Work, before: FleetBattle): void {
   const b = w.b;
   const f = b.fleet!;
-  const a = b.advisor;
-  if (!a || b.role !== 'crew' || b.out || b.end) return;
+  // The player aboard advising, or an NPC Jedi aboard (m9-jedi-command3): the same chain.
+  const key: 'advisor' | 'npcAdvisor' | null = b.advisor && b.role === 'crew' && !b.out ? 'advisor' : npcAdvising(b) ? 'npcAdvisor' : null;
+  const a = key ? b[key] : null;
+  if (!key || !a || b.end) return;
   const ship = (id: string | null): ShipState | undefined => (id ? f.a.ships.find((x) => x.id === id) : undefined);
   const out = (id: string | null): boolean => { const s = ship(id); return !s || !inFight(s); };
   let rng = f.rng;
@@ -701,16 +780,17 @@ function navalChain(w: Work, before: FleetBattle): void {
       down = u < BRIDGE_CASUALTY.chance;
     }
   }
-  let nb: Battle = { ...b, fleet: { ...f, rng }, advisor: { ...a, chain } };
+  let nb: Battle = { ...b, fleet: { ...f, rng }, [key]: { ...a, chain } };
   if (down) {
     const gone = b.player.commander.name;
     const next = chain[0];
     if (next) {
-      nb = { ...nb, player: { ...nb.player, commander: { name: next.name, npcId: null, tactics: next.tactics, traits: [], jedi: false } }, advisor: { ...a, chain: chain.slice(1), commanderShipId: next.shipId }, fleet: { ...nb.fleet!, a: { ...nb.fleet!.a, tactics: next.tactics } } };
+      nb = { ...nb, player: { ...nb.player, commander: { name: next.name, npcId: null, tactics: next.tactics, traits: [], jedi: false } }, [key]: { ...a, chain: chain.slice(1), commanderShipId: next.shipId, commanderDown: true }, fleet: { ...nb.fleet!, a: { ...nb.fleet!.a, tactics: next.tactics } } };
       w.big.push(`${gone} is down; ${next.name} takes command.`);
-    } else if (!out(b.ownShipId)) {
-      nb = jediTakesCommand(nb, `no naval officer is left in the chain after ${gone} fell`);
-      w.big.push(`${gone} is down and no naval officer is left: you take command.`);
+    } else if (!out(a.aboardShipId ?? b.ownShipId)) {
+      const why = `no naval officer is left in the chain after ${gone} fell`;
+      nb = key === 'advisor' ? jediTakesCommand(nb, why) : npcJediTakesCommand(nb, why);
+      w.big.push(`${gone} is down and no naval officer is left: ${key === 'advisor' ? 'you take' : `${a.name} takes`} command.`);
     }
   }
   w.b = nb;
@@ -922,10 +1002,20 @@ function fleetStep(w: Work, o: BattleOrders, ctx?: StepCtx): void {
   let mine = commanding(b) ? fleetOrdersOf(o) : autoFleetOrders(f, 'A');
   // A Jedi General aboard advises (m9-jedi-command2): the officer follows it at a chance; a followed suggestion is the tactic's own.
   let advisedF: Formation | null = null;
+  let followedNow = false;
+  let npcFollowed = false;
+  // An NPC Jedi aboard (m9-jedi-command3) suggests the code's best orders each round; the officer follows at the same chance.
+  if (npcAdvising(b) && !commanding(b)) {
+    const [u, r] = nextFloat(f.rng);
+    f = { ...f, rng: r };
+    npcFollowed = u < adviceChance(b.npcAdvisor!);
+    b = { ...b, npcAdvisor: { ...b.npcAdvisor!, given: b.npcAdvisor!.given + 1, followed: b.npcAdvisor!.followed + (npcFollowed ? 1 : 0) } };
+  }
   if (o.advise && advising(b) && !b.auto) {
     const [u, r] = nextFloat(f.rng);
     f = { ...f, rng: r };
     const follows = u < adviceChance(b.advisor!);
+    followedNow = follows;
     const what = adviceWords(o.advise, f);
     b = { ...b, advisor: { ...b.advisor!, given: b.advisor!.given + 1, followed: b.advisor!.followed + (follows ? 1 : 0) } };
     if (follows) {
@@ -951,6 +1041,9 @@ function fleetStep(w: Work, o: BattleOrders, ctx?: StepCtx): void {
   b = seen(b, 'enemy', theirF);
   if (!commanding(b)) b = seen(b, 'ally', formationNow(f.a));
   const rec = next.log[next.log.length - 1]!;
+  // A followed suggestion landed when the round went our way (m9-jedi-command3: the officer's trust).
+  if (followedNow && rec.margin > 0 && b.advisor) b = { ...b, advisor: { ...b.advisor, landed: (b.advisor.landed ?? 0) + 1 } };
+  if (npcFollowed && rec.margin > 0 && b.npcAdvisor) b = { ...b, npcAdvisor: { ...b.npcAdvisor, landed: (b.npcAdvisor.landed ?? 0) + 1 } };
   w.seconds += ROUND_MINUTES * 60 - (fliesInFleet(b) ? b.turnsThisRound * TURN_SECONDS : 0);
   b = { ...b, fleet: next, turnsThisRound: 0, kills: fliesInFleet(b) ? 0 : b.kills, beaten: false };
   w.lines.push(`Round ${next.round}: ${rec.margin >= 0 ? `${next.a.name} have the better of it` : `${next.b.name} have the better of it`} (margin ${rec.margin > 0 ? '+' : ''}${rec.margin}); range ${next.range}.`);
@@ -972,6 +1065,7 @@ function fleetStep(w: Work, o: BattleOrders, ctx?: StepCtx): void {
   if (before.b.flagId && next.b.flagId !== before.b.flagId) w.big.push(`${next.b.name}'s flagship falls.`);
   w.b = b;
   navalChain(w, before);
+  checkOffers(w);
   boardingPhase(w, o, ctx);
   hulks(w);
   earlyLeavers(w);

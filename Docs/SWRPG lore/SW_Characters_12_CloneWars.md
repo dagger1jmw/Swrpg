@@ -332,6 +332,22 @@ Each sheet: **Core Stats** (6) · **Force Stats** (5) · **Lightsaber Forms/Blad
 
 ---
 
+# THE REPUBLIC NAVY
+
+---
+
+## Wullf Yularen — Admiral, commander of the Resolute
+- **Sheet snapshot:** Clone Wars — Republic Navy admiral, commanding the *Resolute* with Anakin Skywalker's forces aboard
+- **Species / Affiliation / Rank:** Human · Galactic Republic (Republic Navy) → Galactic Empire (Imperial Security Bureau) · Captain → Admiral → Colonel (ISB)
+- **Lifespan:** Captain by 34 BBY; admiral through the Clone Wars (22–19 BBY); resigned his commission after the war for the Imperial Security Bureau, a colonel; died aboard the Death Star at Yavin, 0 BBY
+- **Summary:** A career naval officer, said to be one of the youngest to reach admiral. In 34 BBY, as Captain Wullf Yularen, he was among the privateers and "observers" Chancellor Valorum secretly funded at the Battle of the Malastare Narrows, where Trench's Corporate Alliance fleet killed many of his men (see the 1000–33 BBY timeline). In the Clone Wars he commanded the *Venator*-class Star Destroyer *Resolute*, with Jedi General Anakin Skywalker and his forces aboard, and led Republic forces from it (the battle against a Separatist armada in the Sullust system). After the war he resigned his admiral's commission for the Imperial Security Bureau, rooting out sedition in the Imperial Senate and serving as liaison to Naval Intelligence, as a colonel; he died aboard the first Death Star at Yavin (0 BBY). [S-canon: his Clone Wars service is drawn from *The Clone Wars* (2008 film and series); his ISB rank and death from *A New Hope* and the Legends works around it] [note: added 30 Nov 2026, m9-jedi-command3. The Wookieepedia Legends page could not be fetched (HTTP 402); these facts are from a web search summary of it and of other wikis, and from this lore set's timeline. His birth year is not given.]
+- **Game notes:** A naval officer (not Force-sensitive). No game sheet yet: the roster builds him on the naval officer's line from his ranks.
+- **Notable Feats:** The Malastare Narrows (34 BBY, as a captain); commander of the *Resolute* through the Clone Wars; ISB colonel aboard the Death Star.
+- **Alignment:** N/A (loyal officer of the Republic, then the Empire).
+- **Tier:** Naval officer (non-Force).
+
+---
+
 ## QUICK-REFERENCE TIER TABLE
 
 | Character | Affiliation | Primary Tier | Standout Stat(s) | Peak Form / Combat |

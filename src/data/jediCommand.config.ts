@@ -85,7 +85,15 @@ export const POSTING_ROLE: MissionRoleDef = { kind: 'alongside', unit: "the fron
  * follows a Jedi General's suggestion, from the Jedi's Tactics (per point over `pivot`) and their standing with that officer
  * (relationship -100..100), within [min, max].
  */
-export const FLEET_ADVICE = { base: 0.4, pivot: 40, perTactics: 0.01, perStanding: 0.003, min: 0.1, max: 0.9 } as const;
+export const FLEET_ADVICE = { base: 0.4, pivot: 40, perTactics: 0.01, perStanding: 0.003, min: 0.1, max: 0.9, outsideCloneWars: 0.15 } as const;
+
+/**
+ * The officer's offer of command (m9-jedi-command3; invented, to tune), checked each battle turn. Earned trust: the officer has
+ * followed at least `trustFollowed` suggestions and every followed one landed (the round went our way). A weak chain: the commanding
+ * officer has fallen and the officer commanding now is `chainGap` or more Tactics below the Jedi. Either needs the Jedi's standing
+ * with that officer at `standingMin` or better (an officer the Jedi has no history with is 0, neutral; one who dislikes them, below).
+ */
+export const HANDOVER_OFFER = { trustFollowed: 2, chainGap: 20, standingMin: 0 } as const;
 
 /**
  * The naval chain (m9-jedi-command2; invented, to tune): a heavy hit on the flagship (it drops to crippled or disabled) strikes
@@ -96,10 +104,10 @@ export const BRIDGE_CASUALTY = { chance: 0.25 } as const;
 
 /**
  * Canon Clone Wars Jedi and the ships they sailed in (m9-jedi-command2): the ship and its admiral are recorded; the Jedi is aboard
- * and advises. Not yet in the lore files (Jared's brief; The Clone Wars, 2008, Legends-era): flagged in the report.
+ * and advises. From the lore files since m9-jedi-command3 (SW_Starships_Classes.md, Named ships; the admiral on the roster by id).
  */
 export const CLONE_WARS_FLAGSHIPS: readonly { jediCanonId: string; ship: string; classId: string; commander: string; commanderCanonId: string | null; fromBby: number; toBby: number; source: string }[] = [
-  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'venator', commander: 'Admiral Wullf Yularen', commanderCanonId: null, fromBby: 22, toBby: 19, source: 'Jared, m9-jedi-command2 (Anakin aboard the Resolute, Admiral Yularen commanding); not in the lore files yet' },
+  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'venator', commander: 'Admiral Wullf Yularen', commanderCanonId: 'lore:wullf-yularen', fromBby: 22, toBby: 19, source: 'SW_Starships_Classes.md › Named ships (the Resolute); SW_Characters_12_CloneWars.md › Wullf Yularen' },
 ];
 
 /** A canon Jedi's dated command (point 5): the grant the lore records, kept as data. Their hand-set Tactics are unchanged. */

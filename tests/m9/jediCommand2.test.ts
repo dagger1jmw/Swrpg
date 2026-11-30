@@ -236,7 +236,7 @@ describe('the Clone Wars: Generals on the ground, admirals in the fleet', () => 
     expect(ev(s0, [{ type: 'fleetCommandHanded', why: 'the admiral is needed on the bridge of the Venator 2' }]).rejected.length).toBe(1);
     const handed = ev(s0, [{ type: 'fleetCommandHanded', why: 'the admiral is needed elsewhere' }], 'engine').state;
     expect(selectActiveBattle(handed)?.role).toBe('commander');
-    expect(selectJediCommandLine(handed)).toMatch(/the Jedi now commands: the admiral handed over command/);
+    expect(selectJediCommandLine(handed)).toMatch(/the Jedi now commands, for the rest of this battle only: the admiral handed over command/);
   });
   it('a canon Clone Wars Jedi\'s ship and admiral are recorded: Anakin aboard the Resolute under Admiral Yularen', () => {
     let s = ev(jedi(-21), [
@@ -247,9 +247,10 @@ describe('the Clone Wars: Generals on the ground, admirals in the fleet', () => 
     s = { ...s, npcs: { ...s.npcs, byId: { ...s.npcs.byId, [anakin.id]: { ...anakin, canonId: 'lore:anakin-skywalker' } } }, pacing: { ...s.pacing, scene: { ...s.pacing.scene, presentNpcIds: [anakin.id] } } };
     const b = selectActiveBattle(fleet(s, CW_FLEET).state)!;
     expect(b.fleet!.a.ships[0]!.name).toBe('Resolute');
-    expect(b.player.commander.name).toBe('Wullf Yularen');
+    // Matched by canon id since m9-jedi-command3: an unlinked namesake is not the admiral; the record's own words name him.
+    expect([b.player.commander.name, b.player.commander.npcId]).toEqual(['Admiral Wullf Yularen', null]);
     expect(b.advisor?.ship).toBe('Resolute');
-    expect(selectJediCommandLine(fleet(s, CW_FLEET).state)).toMatch(/Wullf Yularen commands the Resolute and the fleet/);
+    expect(selectJediCommandLine(fleet(s, CW_FLEET).state)).toMatch(/Admiral Wullf Yularen commands the Resolute and the fleet/);
   });
 });
 
