@@ -1,4 +1,5 @@
 // Traits selectors (spec/traits.md): what the other features read. Every reader goes through here; nothing stores a derived value.
+import { speciesDef, trainingAge } from '../../data/species';
 import { selectFlags } from '../flags/selectors';
 import { TRAIT_BY_ID, type TraitSituation } from '../../data/traits';
 import { dateFromAbsDay } from '../../engine/calendar';
@@ -111,8 +112,10 @@ export function selectQuizInput(s: GameState): QuizInput | null {
   const ctx = selectTraitContext(s);
   return {
     track: quizTrack(ctx.path, ctx.archetype),
-    fromAge: slice.quiz.fromAge,
-    toAge: slice.quiz.toAge,
+    // Training ages (D-603): the stages and scene ages are a Human child's; a long-lived child's skipped years read at its own pace.
+    fromAge: trainingAge(speciesDef(s.character.speciesId), slice.quiz.fromAge),
+    toAge: trainingAge(speciesDef(s.character.speciesId), slice.quiz.toAge),
+    maturity: speciesDef(s.character.speciesId).maturity,
     birthYear: ctx.birthYear,
     origin: ctx.origin ?? '',
     forceSensitive: ctx.path !== 'career',

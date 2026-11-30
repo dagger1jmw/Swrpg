@@ -19,7 +19,7 @@ import { selectFatigue } from '../features/health/selectors';
 import { selectAgeing, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
 import { dateFromAbsDay, formatClock, formatDate, timeOfDayLabel } from '../engine/calendar';
-import { selectAge, selectBirthDay, selectCharacterName } from '../features/character/selectors';
+import { selectAgeWords, selectBirthDay, selectCharacterName } from '../features/character/selectors';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 import { selectArc, selectChapters, selectCurrentChapter, selectFacts, selectOpenReview, selectPlayerPins } from '../features/memory/selectors';
@@ -334,7 +334,7 @@ function character(p: SidePanelProps): HTMLElement[] {
   const byCat = ORDER.map((cat) => ({ cat, rows: views.filter((v) => v.category === cat && v.levelExact >= 0.5).sort((a, b) => b.levelExact - a.levelExact) })).filter((g) => g.rows.length);
   return [
     el('div', { class: 'card' }, [
-      el('div', { class: 'card-title' }, [el('strong', { text: selectCharacterName(s) }), el('span', { class: 'rel', text: `age ${selectAge(s)}` })]),
+      el('div', { class: 'card-title' }, [el('strong', { text: selectCharacterName(s) }), el('span', { class: 'rel', text: selectAgeWords(s) })]),
       kv('Species', speciesDef(c.speciesId).name),
       speciesTraits.length ? kv('Species traits', speciesTraits.join('; ')) : null,
       ageing.bodyAge > PRIME_H ? kv('Body', `past its prime: reads as a Human of ${Math.round(ageing.bodyAge)}`) : null,

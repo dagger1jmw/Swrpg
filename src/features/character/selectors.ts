@@ -18,6 +18,21 @@ export const selectExactAge = (s: GameState): number => (s.clock.now.day - s.cha
 export const selectHumanAge = (s: GameState): number => humanEquivalentAge(speciesDef(s.character.speciesId), selectExactAge(s));
 /** Training age (D-474): real years from adulthood; what learning outside the body, routines and ranks read. */
 export const selectTrainingAge = (s: GameState): number => trainingAge(speciesDef(s.character.speciesId), selectExactAge(s));
+
+/**
+ * The stage in plain words where the species' reckoning differs from a Human's (m9-fix-species-ages, D-603): "still a child by Hutt
+ * reckoning" for a long-lived child, "already an adult by Chiss reckoning" for an early one; null when the real age says it.
+ */
+export function selectAgeStageWords(s: GameState): string | null {
+  const sp = speciesDef(s.character.speciesId);
+  if (sp.maturity === 18) return null;
+  const t = selectTrainingAge(s);
+  if (t < 18) return `still a ${t < 13 ? 'child' : 'youth'} by ${sp.name} reckoning`;
+  return selectExactAge(s) < 18 ? `already an adult by ${sp.name} reckoning` : null;
+}
+
+/** The age as the narrator and the sheet show it: the real age, with the stage where a gate is involved (D-603). */
+export const selectAgeWords = (s: GameState): string => { const st = selectAgeStageWords(s); return `age ${selectAge(s)}${st ? `, ${st}` : ''}`; };
 export const selectSpeciesId = (s: GameState): string => s.character.speciesId;
 export const selectCharacter = (s: GameState): CharacterSlice => s.character;
 export const selectPath = (s: GameState): CharacterSlice['path'] => s.character.path;

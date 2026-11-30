@@ -10,7 +10,7 @@ import { COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, TRIALS, typ
 import { INITIATE_TRIALS } from '../../data/rankMinimums';
 import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { FORM_IDS, SKILL_BY_ID, TALENT_DOMAINS } from '../../data/skills';
-import { speciesDef, trainingAge } from '../../data/species';
+import { ageFromTraining, speciesDef, trainingAge } from '../../data/species';
 import { dateFromAbsDay } from '../../engine/calendar';
 import { nextFloat, seedRng } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
@@ -160,7 +160,8 @@ export function selectMasterApprovalUnmet(s: GameState): string[] {
   const out: string[] = [];
   if (s.ranks.rank !== 'padawan') out.push('not a Padawan');
   if (selectYearsInRank(s) < KNIGHT_TRIALS.padawanYears) out.push(`under ${KNIGHT_TRIALS.padawanYears} years as a Padawan`);
-  if (selectExactAge(s) < 18) out.push('under 18');
+  // Every rank age reads the training age (D-474 as amended by m9-fix-species-ages, D-603).
+  if (selectTrainingAge(s) < 18) out.push('under 18');
   const m = s.ranks.masterId;
   if (!m) out.push('no master recorded');
   else if ((s.relationships.byNpcId[m]?.value ?? 0) < MASTER_APPROVAL.relationship) out.push(`the master's regard under +${MASTER_APPROVAL.relationship}`);
@@ -188,7 +189,7 @@ export function selectTrialBlock(s: GameState, t: TrialId): string | null {
     t,
     {
       rank: s.ranks.rank,
-      age: selectExactAge(s),
+      age: selectTrainingAge(s),
       padawanYears: s.ranks.rank === 'padawan' ? selectYearsInRank(s) : 0,
       masterApproval: selectHasFlag(s, 'masterApproval'),
       unmetKnight: selectUnmetFor(s, 'knight'),
@@ -204,7 +205,7 @@ export function selectTrialBlock(s: GameState, t: TrialId): string | null {
 
 /** The Council bypass's unmet conditions (flag-registry §3); empty = it fires. */
 export function selectBypassUnmet(s: GameState, size?: number): string[] {
-  return bypassUnmet({ wartime: selectWartime(s), heroic: selectHeroic(s), standing: selectStanding(s, size), age: selectExactAge(s), rank: s.ranks.rank, unmetKnight: selectUnmetFor(s, 'knight') });
+  return bypassUnmet({ wartime: selectWartime(s), heroic: selectHeroic(s), standing: selectStanding(s, size), age: selectTrainingAge(s), rank: s.ranks.rank, unmetKnight: selectUnmetFor(s, 'knight') });
 }
 
 /**
@@ -222,7 +223,7 @@ export function selectPromotionCheck(s: GameState, to: string): { ok: boolean; r
   if (!ladder.some((r) => r.id === to)) return { ok: false, reasons: [`${def.name} is not a rank open to ${PATH_WORDS[c.path] ?? c.path}`] };
   if (!cur || def.order !== cur.order + 1) return { ok: false, reasons: [`${def.name} is not the next rank after ${cur?.name ?? s.ranks.rank}`] };
   const reasons = [...selectUnmetFor(s, to)];
-  if (selectExactAge(s) < def.minAge) reasons.push(`age under ${def.minAge}`);
+  if (selectTrainingAge(s) < def.minAge) reasons.push(`age under ${def.minAge}`);
   switch (to) {
     case 'padawan':
     case 'apprentice':
@@ -246,7 +247,7 @@ export function selectPromotionCheck(s: GameState, to: string): { ok: boolean; r
 }
 
 /** A Knight may take a Padawan from 25 with the Council's approval (ranks.md §1). */
-export const selectMayTakePadawan = (s: GameState): boolean => (s.ranks.rank === 'knight' || s.ranks.rank === 'master') && selectExactAge(s) >= TAKE_PADAWAN_AGE;
+export const selectMayTakePadawan = (s: GameState): boolean => (s.ranks.rank === 'knight' || s.ranks.rank === 'master') && selectTrainingAge(s) >= TAKE_PADAWAN_AGE;
 /** A High Council seat's skill and standing parts (ranks.md §1; the vacancy is a story event). */
 export const selectCouncilSeatUnmet = (s: GameState, size?: number): string[] => [
   ...(s.ranks.rank !== 'master' ? ['not a Master'] : []),
@@ -278,7 +279,7 @@ export function selectAheadYears(s: GameState): number | null {
   const cur = ladder.find((r) => r.id === s.ranks.rank);
   const next = cur ? ladder.find((r) => r.order === cur.order + 1) : undefined;
   if (!next?.typicalAge || selectUnmetFor(s, next.id).length) return null;
-  return next.typicalAge - selectExactAge(s);
+  return next.typicalAge - selectTrainingAge(s);
 }
 
 /**
@@ -289,9 +290,12 @@ export function selectAheadYears(s: GameState): number | null {
 export function selectDaysUntilTrialsOpen(s: GameState): number | null {
   if (s.ranks.rank !== 'initiate' || s.ranks.corps !== null || selectHasFlag(s, 'initiateTrialsPassed')) return null;
   if (selectTrialBlock(s, 'initiate') === null) return null;
+  // The gates are training ages; the skip's days are calendar days (ageFromTraining converts back, D-603).
+  const species = speciesDef(s.character.speciesId);
   const age = selectExactAge(s);
-  const toCorps = Math.max(1, Math.floor((SELECTION.maxAge - age) * DAYS_PER_YEAR));
-  const toAge = age < INITIATE_TRIALS.minAge ? Math.ceil((INITIATE_TRIALS.minAge - age) * DAYS_PER_YEAR) + 1 : DAYS_PER_YEAR;
+  const t = selectTrainingAge(s);
+  const toCorps = Math.max(1, Math.floor((ageFromTraining(species, SELECTION.maxAge) - age) * DAYS_PER_YEAR));
+  const toAge = t < INITIATE_TRIALS.minAge ? Math.ceil((ageFromTraining(species, INITIATE_TRIALS.minAge) - age) * DAYS_PER_YEAR) + 1 : DAYS_PER_YEAR;
   return Math.min(toAge, toCorps);
 }
 

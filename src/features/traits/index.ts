@@ -2,6 +2,7 @@
 // a change with `traitMoment` (a fear faced, a betrayal, a massacre, a temperament tested); the code counts and decides. The
 // formative quiz's answers come as one event (`formativeQuizTaken`, engine at creation, player after a youngling's first long
 // skip); the code re-draws the scenes from the seed, checks the answers and applies every effect.
+import { speciesDef, trainingAge } from '../../data/species';
 import { z } from 'zod';
 import { FORMATIVE_EVENT_BY_ID, QUIZ_LIMITS, QUIZ_SKIP_DAYS, QUIZ_SKIP_GAP_DAYS } from '../../data/formativeEvents';
 import { FEAR_FACED_TO_OVERCOME, RIVAL_SPUR, TEMPERAMENT_SHIFT_MOMENTS, TIE_NAMES, TRAIT_BY_ID } from '../../data/traits';
@@ -74,7 +75,8 @@ function tieRole(bond: string, path: string): string {
 }
 const ENTITY_SPECIES = new Set(['human', 'twilek', 'zabrak', 'mirialan', 'togruta', 'kelDor', 'wookiee', 'rodian', 'cathar', 'miraluka', 'chiss', 'sithPureblood', 'monCalamari', 'bothan', 'duros', 'trandoshan', 'nautolan', 'ithorian', 'hutt', 'jawa', 'gamorrean', 'rattataki', 'arkanian', 'echani', 'iktotchi', 'cerean', 'toydarian']);
 const speciesFor = (s: GameState): string => (ENTITY_SPECIES.has(s.character.speciesId) ? s.character.speciesId : 'human');
-const ageNow = (s: GameState): number => (s.clock.now.day - s.character.birthDay) / DAYS_PER_YEAR;
+/** The character's stage as a Human age, for the people of its past (a peer of a long-lived child is a child; D-603). */
+const ageNow = (s: GameState): number => trainingAge(speciesDef(s.character.speciesId), (s.clock.now.day - s.character.birthDay) / DAYS_PER_YEAR);
 
 /** A person made real: introduced as an NPC (engine) with the bond seeded (no social-line XP). */
 function personEvents(s: GameState, name: string, who: string, bond: number, role: string, faction: string, age: number): GameEvent[] {

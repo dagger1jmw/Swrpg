@@ -14,7 +14,7 @@ import { efficiency } from '../../engine/fatigue';
 import { nextFloat } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent } from '../../state/types';
-import { selectExactAge } from '../character/selectors';
+import { selectTrainingAge } from '../character/selectors';
 import { selectHasFlag } from '../flags/selectors';
 import { selectLevelExact } from '../progression/selectors';
 import { migrateRanksV1, ranksSliceSchema, type RanksSlice } from './ranks';
@@ -382,7 +382,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         if (slice.programme) return { reject: `already enrolled in ${PROGRAMME_BY_ID.get(slice.programme.id)?.name ?? slice.programme.id}` };
         const s = ctx.state;
         const c = selectCharacter(s);
-        const why = programmeEntry(p, { age: selectExactAge(s), year: dateFromAbsDay(s.clock.now.day).year, species: c.speciesId as SpeciesId, archetype: c.archetype });
+        const why = programmeEntry(p, { age: selectTrainingAge(s), year: dateFromAbsDay(s.clock.now.day).year, species: c.speciesId as SpeciesId, archetype: c.archetype });
         if (why) return { reject: why };
         const endDay = programmeEndDay(p, s.clock.now.day);
         return { slice: { ...slice, programme: { id: p.id, startDay: s.clock.now.day, endDay } }, notes: [`enrolled: ${p.name} (${p.where}), to ${formatDate(endDay)}`] };
@@ -431,7 +431,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         // The Trials open only when every requirement is met, the Forms II-VI competence included (m9-fix-trials, D-602).
         graduated.push(`${told}: every requirement is met. The Trials are the only way to be chosen as a Padawan (Attempt on the sheet's Rank card).`);
         slice = { ...slice, told: { ...slice.told, trialsOpen: day } };
-      } else if (slice.told?.corpsWarning === undefined && selectExactAge(s) >= SELECTION.maxAge - CORPS_WARNING_YEARS && selectExactAge(s) < SELECTION.maxAge) {
+      } else if (slice.told?.corpsWarning === undefined && selectTrainingAge(s) >= SELECTION.maxAge - CORPS_WARNING_YEARS && selectTrainingAge(s) < SELECTION.maxAge) {
         told = `${CORPS_WARNING_YEARS} year until the Council of Reassignment`;
         graduated.push(`${told}: an Initiate not chosen as a Padawan by ${SELECTION.maxAge} goes to the Service Corps. ${selectTrialBlock(s, 'initiate') ?? 'The Initiate Trials are open: attempt them.'}`);
         slice = { ...slice, told: { ...slice.told, corpsWarning: day } };
@@ -442,7 +442,9 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     const emit: GameEvent[] = [...taught];
     const notices: string[] = [...graduated];
     let rng = s.meta.rngState;
-    const age = selectExactAge(s);
+    // Rank and selection ages read the training age (D-474 as amended by D-603): a Hutt Initiate meets the Council of Reassignment
+    // at the Human-equivalent 13 of its own childhood.
+    const age = selectTrainingAge(s);
     // Standing lost to covert learning fades (D-436): COVERT_LEARNING.decayPerYear a year, a twelfth each month.
     const fading = (slice.reputationPenalty ?? 0) > 0 ? { ...slice, reputationPenalty: Math.max(0, (slice.reputationPenalty ?? 0) - COVERT_LEARNING.decayPerYear / 12) } : slice;
     if (slice.rank === 'initiate' && !slice.corps) {

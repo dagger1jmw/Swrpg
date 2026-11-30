@@ -3,12 +3,13 @@
 // at the date (a Jedi Knight or Master of the character's own archetype family first), else none (the old bare notice). Pure; the
 // pick is drawn from its own seed (campaign, day), so the campaign's dice are not moved.
 import { CANON_NPCS } from '../../data/canonNpcs';
+import { speciesDef, trainingAge } from '../../data/species';
 import { canonAgeAt, canonFactionAt, canonOffBoard, canonRoleAt } from '../../engine/canonRoster';
 import { dateFromAbsDay } from '../../engine/calendar';
 import { nextFloat, seedRng } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import type { GameEvent } from '../../state/types';
-import { selectNpcs } from '../npcs/selectors';
+import { creationSpecies, selectNpcs } from '../npcs/selectors';
 
 export interface Chooser {
   /** A known NPC's id, or null when the Knight comes from the roster (introduced first). */
@@ -28,7 +29,7 @@ export function chooseKnight(s: GameState, day: number): Chooser | null {
   if (known.length) return { npcId: known[0]!.id, name: known[0]!.name, introduce: [] };
   const bby = -dateFromAbsDay(day).year;
   const met = new Set(selectNpcs(s).map((n) => n.canonId).filter((c): c is string => !!c));
-  const pool = CANON_NPCS.filter((n) => !met.has(n.canonId) && canonOffBoard(n, bby) === null && canonFactionAt(n, bby) === 'jediOrder' && senior.includes(canonRoleAt(n, bby)) && canonAgeAt(n, bby) >= 25);
+  const pool = CANON_NPCS.filter((n) => !met.has(n.canonId) && canonOffBoard(n, bby) === null && canonFactionAt(n, bby) === 'jediOrder' && senior.includes(canonRoleAt(n, bby)) && trainingAge(speciesDef(creationSpecies(n.speciesId)), canonAgeAt(n, bby)) >= 25);
   if (!pool.length) return null;
   const family = FAMILY[s.character.archetype ?? ''];
   const fitted = family ? pool.filter((n) => FAMILY[n.archetype] === family) : [];

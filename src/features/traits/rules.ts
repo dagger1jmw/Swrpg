@@ -2,7 +2,7 @@
 // The gates, the creation check, the hooks (rolls, learning, reactions, alignment pressures, start money), the quiz's plan
 // and scoring, the suggestions, and the traits of NPCs (canon from the lore list, generated ones from a seed).
 import { pathsInWords } from '../../data/pathWords';
-import { SPECIES_BY_ID } from '../../data/species';
+import { SPECIES_BY_ID, trainingAge } from '../../data/species';
 import {
   FEAR_FACED_TO_OVERCOME,
   JEDI_ATTACHMENT_RULE_YEARS,
@@ -56,6 +56,9 @@ export type TraitHolding = z.infer<typeof holdingSchema>;
 
 
 // ---------------------------------------------------------------- gates
+
+/** A calendar age as a training age by the character's species (a stage: D-474 as amended by D-603). */
+const stageAge = (ctx: Partial<Pick<TraitContext, 'speciesId'>>, age: number): number => { const sp = ctx.speciesId ? SPECIES_BY_ID.get(ctx.speciesId) : undefined; return sp ? trainingAge(sp, age) : age; };
 
 /** What the gates read about a character (from creation inputs or from the state). */
 export interface TraitContext {
@@ -128,9 +131,10 @@ function needsMet(need: NonNullable<TraitDef['gate']>['needs'], ctx: TraitContex
 }
 
 /** The first creation requirement a trait does not meet (m8-fixes D1), as its short reason, or null. */
-export function traitRequirementUnmet(def: TraitDef, ctx: Pick<TraitContext, 'warYears' | 'birthYear' | 'startYear'>): string | null {
+export function traitRequirementUnmet(def: TraitDef, ctx: Pick<TraitContext, 'warYears' | 'birthYear' | 'startYear'> & Partial<Pick<TraitContext, 'speciesId'>>): string | null {
   for (const r of def.requires ?? []) {
-    const v = r.field === 'warYears' ? (ctx.warYears ?? 0) : ctx.startYear - ctx.birthYear;
+    // A start age is a life stage: the training age (D-603; a long-lived child is young at its own pace).
+    const v = r.field === 'warYears' ? (ctx.warYears ?? 0) : stageAge(ctx, ctx.startYear - ctx.birthYear);
     if ((r.above !== undefined && !(v > r.above)) || (r.atLeast !== undefined && !(v >= r.atLeast))) return r.reason;
   }
   return null;
@@ -147,7 +151,7 @@ export function traitRefusal(id: string, ctx: TraitContext): string | null {
   if (g.paths && !g.paths.includes(ctx.path)) return `${def.name} is only for ${pathsInWords(g.paths)}`;
   if (g.notPaths?.includes(ctx.path)) return `${def.name} is not for a ${ctx.path}`;
   if (g.species && !g.species.includes(ctx.speciesId)) return `${def.name} is only for ${g.species.map((id) => SPECIES_BY_ID.get(id)?.name ?? id).join(', ')}`;
-  if (g.templeArrivalBefore !== undefined && !(ctx.trainingStartAge < g.templeArrivalBefore)) return `${def.name} needs arrival at the Temple before age ${g.templeArrivalBefore} (arrived at ${ctx.trainingStartAge}): take an ordinary origin for the life before`;
+  if (g.templeArrivalBefore !== undefined && !(stageAge(ctx, ctx.trainingStartAge) < g.templeArrivalBefore)) return `${def.name} needs arrival at the Temple before age ${g.templeArrivalBefore} (arrived at ${ctx.trainingStartAge}): take an ordinary origin for the life before`;
   if (!needsMet(g.needs, ctx)) return `${def.name} needs ${g.needs === 'war' ? 'war years' : g.needs === 'massacre' ? 'to have lived through a massacre (the Sacking of Coruscant, Order 66, the Massacre at Ossus)' : g.needs === 'sithEmpire' ? 'an Imperial birth in the Sith Empire' : g.needs === 'coruscant3653' ? 'to have been on Coruscant in 3,653 BBY' : g.needs === 'jediAttachmentRules' ? "the Order's rule against attachment" : g.needs}`;
   return null;
 }
@@ -347,7 +351,17 @@ export interface QuizInput {
   seed: string;
   /** Milestones reached (A12, D-600): flags, or the ones the starting rank implies. A scene that presumes another is never drawn. */
   milestones?: readonly string[];
+  /**
+   * The species' age of adulthood (D-603): fromAge and toAge are training ages (childhood at the species' pace, adult 18); dated
+   * scenes (the Sacking, a war) convert calendar years with it. Absent = a Human's 18.
+   */
+  maturity?: number;
 }
+
+const HUMAN_ADULT = 18;
+/** A calendar age as a training age, and back (data/species trainingAge, ageFromTraining, by the maturity alone). */
+const toTraining = (q: QuizInput, age: number): number => { const m = q.maturity ?? HUMAN_ADULT; return age <= m ? (age * HUMAN_ADULT) / m : HUMAN_ADULT + (age - m); };
+const fromTraining = (q: QuizInput, t: number): number => { const m = q.maturity ?? HUMAN_ADULT; return t <= HUMAN_ADULT ? (t * m) / HUMAN_ADULT : m + (t - HUMAN_ADULT); };
 
 export interface QuizPlan {
   /** The event ids, in the order the scenes come (oldest first). */
@@ -367,14 +381,14 @@ function eventFits(e: FormativeEvent, q: QuizInput, lo: number, hi: number): boo
   if (e.milestone && !(q.milestones ?? []).includes(e.milestone)) return false;
   switch (e.needs) {
     case 'sacking': {
-      const age = -3653 - q.birthYear;
+      const age = toTraining(q, -3653 - q.birthYear);
       return q.atCoruscant3653 && age >= Math.max(lo, e.ages[0]) && age <= Math.min(hi, e.ages[1]);
     }
     case 'war':
       // A scene that implies war years (m8-audit A3: a first battle) fits only when the form could record them by the start: a war
       // year begun from the veteran age (exactly 14 at the start has none yet).
       if (e.implies?.warYears && Math.ceil(q.toAge - VETERAN_AGE - 1e-9) < e.implies.warYears) return false;
-      return warsLived({ birthYear: q.birthYear, startYear: q.birthYear + hi }, Math.max(lo, e.ages[0]), Math.min(hi, e.ages[1])).length > 0;
+      return warsLived({ birthYear: q.birthYear, startYear: q.birthYear + fromTraining(q, hi) }, fromTraining(q, Math.max(lo, e.ages[0])), fromTraining(q, Math.min(hi, e.ages[1]))).length > 0;
     case 'forceSensitive':
       return q.forceSensitive;
     default:

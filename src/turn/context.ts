@@ -41,7 +41,7 @@ import { archetypeDef } from '../data/archetypes';
 import { SKILL_BY_ID, SKILL_IDS } from '../data/skills';
 import { speciesDef, speciesTableId } from '../data/species';
 import { traitsOf } from '../data/speciesTraits';
-import { PC_REF, selectAge, selectCharacter, selectCharacterName, selectIsTestCharacter } from '../features/character/selectors';
+import { PC_REF, selectAgeWords, selectCharacter, selectCharacterName, selectIsTestCharacter } from '../features/character/selectors';
 import { pendingScenario } from './devScenario';
 import { selectFatigue } from '../features/health/selectors';
 import { selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
@@ -327,7 +327,7 @@ export function stateBlock(
   const mood = selectMoodTags(state);
   const base = [
     'STATE',
-    `Character: ${selectCharacterName(state)} (${PC_REF}), age ${selectAge(state)}, ${characterLine(state)}`,
+    `Character: ${selectCharacterName(state)} (${PC_REF}), ${selectAgeWords(state)}, ${characterLine(state)}`,
     ...speciesLines(state),
     conditionLine(state),
     healthLine(state),

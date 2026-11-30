@@ -1,5 +1,7 @@
 # Species (v1)
 
+**Amended by m9-fix-species-ages (29 Nov 2026; D-603):** every rank, trial, selection and life-stage gate reads the training age (D-474 [3]): a Hutt Initiate meets the Trials at training age 10 (about 111 calendar years) and the Council of Reassignment at 13 (about 144); countdowns convert back with ageFromTraining. The narrator and the sheet show the real age with the stage in plain words. Body ageing keeps the Human-equivalent age.
+
 Legends-only (CLAUDE.md). Lifespans and traits marked LORE CHECK must be confirmed against
 Docs/SWRPG lore/ or Legends sources before M8; until then the values below are design
 defaults, logged as such.

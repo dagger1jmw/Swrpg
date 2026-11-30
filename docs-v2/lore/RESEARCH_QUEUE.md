@@ -243,6 +243,7 @@ Ordered by priority. Each brief is a one-paragraph prompt for the research bot.
 - **A prime age** for any species but the Wookiee; and an adult age for the species still at 18 with no source (Human, Zabrak, Miraluka, Kel Dor, Nautolan, Gand, Kaleesh, Weequay, Talz, Epicanthix, Falleen, Jawa, Dashade, Chagrian, Selkath, Ithorian, Zeltron, Gran, Yoda's species, and the 15 above).
 - **Yoda's species apart from the Jedi:** every known member was a Jedi, so its lifespan without the Force is unknown.
 - **Vandar Tokare's age** (Jared, D-474): his birth year or age, and his species entry. The lore files hold none of them, so he cannot be checked against the age curve.
+- **Yoda's species: childhood and training ages** (Jared, 29 Nov 2026, D-603): the game sets its maturity at 18 (`invented`), so its Initiates, Padawans and selection read a Human's stages. Wanted from Legends: when a member of the species counts as a child, a youngling and an adult; when Yoda, Yaddle and Vandar Tokare began training, became Padawans and were knighted (ages or dates). The number is not to change before the research is in.
 - **How much Force Control lengthens a life:** the files give only "up to 200" for Forceful Humans. Wanted: ages of old Human Masters with a known mastery.
 - **The order stats fail in:** the lore has no source for Agility falling before Strength (a design choice).
 

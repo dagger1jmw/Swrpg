@@ -297,6 +297,8 @@ export const SPECIES: readonly SpeciesDef[] = [
   plain('houk', 'Houk', 100, 18, HD, { playable: false }),
   plain('gormak', 'Gormak', 100, 18, HD, { playable: false, knownFrom: -3645 }),
   plain('gektl', 'Gektl', 100, 18, HD, { playable: false }),
+  // Maturity 18 is invented (no Legends source); queued for research (RESEARCH_QUEUE: childhood and training ages for Yoda, Yaddle,
+  // Vandar Tokare; D-603). Not to change before the research is in.
   plain('yodas_species', "Yoda's species", 900, 18, { lifespan: 'lore', maturity: 'invented', basis: `Yoda died at 900 (${P2}, Yoda's species)` }, { playable: false, lifespanIncludesForce: true }),
   plain('sarkhai', 'Sarkhai', 100, 18, HD, { playable: false }),
   plain('echani', 'Echani', 100, 18, HD, { playable: false }),

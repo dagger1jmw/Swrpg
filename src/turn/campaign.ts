@@ -1,5 +1,6 @@
 // New campaign and resume. A new campaign commits its turn-0 state immediately, so the autosave
 // always holds the current campaign (legacy save bug 4: New Game undone by a reload).
+import { speciesDef, trainingAge } from '../data/species';
 import { absDayFromDate, DAYS_PER_YEAR, isValidDate, type CalendarDate } from '../engine/calendar';
 import { traitCreationEvents } from '../features/traits';
 import { isYounglingStart, onCoruscant3653, quizAnswerErrors, quizImplies, quizPlan, quizTrack, rankMilestones, traitChoiceErrors, type QuizAnswer, type QuizInput, type TraitChoice, type TraitContext } from '../features/traits/selectors';
@@ -115,15 +116,17 @@ export const creationQuizSeed = (input: NewCampaignInput): string => `${input.na
 export function quizDeferred(input: NewCampaignInput): boolean {
   const cr = input.creation;
   if (!cr) return false;
-  return isYounglingStart(cr.path, cr.rank, (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR);
+  // The youngling age is a training age (D-603): a long-lived child is a youngling at its own pace.
+  return isYounglingStart(cr.path, cr.rank, trainingAge(speciesDef(cr.speciesId ?? 'human'), (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR));
 }
 
 /** The creation quiz's inputs (childhood to the start age), or null (no traits, a youngling start, or nothing to cover). */
 export function creationQuizInput(input: NewCampaignInput): QuizInput | null {
   const ctx = creationTraitContext(input);
   if (!ctx || !input.traits || quizDeferred(input)) return null;
-  const age = (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR;
-  return { track: quizTrack(ctx.path, ctx.archetype), fromAge: 0, toAge: age, birthYear: ctx.birthYear, origin: input.traits.origin, forceSensitive: ctx.path !== 'career', atCoruscant3653: onCoruscant3653(ctx), seed: creationQuizSeed(input), milestones: rankMilestones(input.creation?.rank) };
+  const sp = speciesDef(input.creation?.speciesId ?? 'human');
+  const age = trainingAge(sp, (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR);
+  return { track: quizTrack(ctx.path, ctx.archetype), fromAge: 0, toAge: age, maturity: sp.maturity, birthYear: ctx.birthYear, origin: input.traits.origin, forceSensitive: ctx.path !== 'career', atCoruscant3653: onCoruscant3653(ctx), seed: creationQuizSeed(input), milestones: rankMilestones(input.creation?.rank) };
 }
 
 /** Errors in a new campaign's traits and quiz answers. */
