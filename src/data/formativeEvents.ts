@@ -124,7 +124,7 @@ export const FORMATIVE_EVENTS: readonly FormativeEvent[] = [
     ],
   },
   {
-    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13], milestone: 'initiateTrialsPassed',
+    id: 'init.gathering', set: 'initiate', title: 'The Gathering', ages: [8, 13], milestone: 'gatheringDone',
     text: 'In the crystal cave a vision frightens you.',
     choices: [
       { id: 'face', label: 'Face it and press on', leans: ['idealistic', 'proud'], fact: 'Faced a frightening vision in the crystal cave and pressed on.' },

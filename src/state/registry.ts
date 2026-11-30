@@ -12,6 +12,7 @@
 // hands) after they have moved, ends a mission or rolls the day's assignment.
 import { battlesFeature } from '../features/battles';
 import { possessionsFeature } from '../features/possessions';
+import { padawanPathFeature } from '../features/padawanPath';
 import { shipsFeature } from '../features/ships';
 import { tacticsFeature } from '../features/tactics';
 import { characterFeature } from '../features/character';
@@ -58,6 +59,7 @@ export const REGISTRY: Registry<GameState> = [
   shipsFeature,
   tacticsFeature,
   possessionsFeature,
+  padawanPathFeature,
   dutyFeature,
   pacingFeature,
 ];
@@ -86,6 +88,7 @@ export const HOOK_ORDER: readonly string[] = [
   'ships',
   'tactics',
   'possessions',
+  'padawanPath',
   'duty',
   'pacing',
 ];

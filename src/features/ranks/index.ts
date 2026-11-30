@@ -454,7 +454,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const corps = SERVICE_CORPS[Math.min(SERVICE_CORPS.length - 1, Math.floor(u * SERVICE_CORPS.length))]!;
         emit.push({ type: 'councilReassignment', corps });
         notices.push(`Not chosen as a Padawan by 13: the Council of Reassignment sends you to the ${corps} Corps. You may accept, leave the Order, or hope a Knight takes interest later.`);
-      } else if (selectHasFlag(s, 'initiateTrialsPassed')) {
+      } else if (selectHasFlag(s, 'initiateTrialsPassed') && s.character.path !== 'jedi') {
+        // A Jedi entrant is chosen at the Apprentice Tournament (m9-padawan-path, D-606); the monthly roll stays for the others.
         let u: number;
         [u, rng] = nextFloat(rng);
         if (u < selectionChance(selectStanding(s))) {

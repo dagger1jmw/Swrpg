@@ -373,7 +373,7 @@ export interface QuizPlan {
 const upbringingOf = (origin: string): FormativeSet => UPBRINGING_BY_ORIGIN[origin] ?? 'anyone';
 
 /** Milestones a rank implies (A12, D-600): past Initiate or acolyte, the Initiate Trials were passed. */
-export const rankMilestones = (rank: string | undefined): string[] => (rank && rank !== 'initiate' && rank !== 'acolyte' ? ['initiateTrialsPassed'] : []);
+export const rankMilestones = (rank: string | undefined): string[] => (rank && rank !== 'initiate' && rank !== 'acolyte' ? ['initiateTrialsPassed', 'gatheringDone'] : []);
 
 function eventFits(e: FormativeEvent, q: QuizInput, lo: number, hi: number): boolean {
   if (!overlaps(lo, hi, e.ages[0], e.ages[1])) return false;

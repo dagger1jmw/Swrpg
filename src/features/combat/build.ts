@@ -1,5 +1,7 @@
 // Building duel fighters from the game state (rolls.md §1: effective levels from the real skill levels, wounds,
 // rust, Spent and fatigue). Pure; reads other features only through their selectors.
+import { selectOwnLightsaber } from '../possessions/selectors';
+import { CURVED_HILT_MAKASHI } from '../../data/padawanPath.config';
 import { SITH_ACADEMIES, SPARRING_DEFAULT_BY_RANK, moraleFor, subdueFor, withdrawChanceFor, type SparringMode } from '../../data/combat.config';
 import { MINION_KINDS, beskarChanceAt } from '../../data/npcGen.config';
 import { nextFloat, seedRng } from '../../engine/rng';
@@ -69,6 +71,9 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
   const c = selectCharacter(s);
   const loadout = loadoutFor(selectArchetype(s), live ? null : selectRank(s));
   const { skillId, form } = fightingSkill(loadout, (id) => selectLevelExact(s, id), c.mainFormId);
+  // The character's own lightsaber with a curved hilt adds to the Makashi the duel reads (m9-padawan-path, D-604; invented).
+  const own = loadout.weapon === 'lightsaber' ? selectOwnLightsaber(s) : null;
+  const hilt = own?.design.style === 'curved' && skillId === 'makashi' ? CURVED_HILT_MAKASHI : 0;
   const caps = selectCapacities(s);
   const blade = loadout.weapon === 'lightsaber' ? bladeColorFor(selectPath(s), selectArchetype(s), c.name) : null;
   const playerEdges = traitEdges(selectTraitHoldings(s));
@@ -77,7 +82,7 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
     id: 'pc',
     name: c.name,
     skillId,
-    level: selectPerformance(s, skillId),
+    level: selectPerformance(s, skillId) + hilt,
     rust: selectRust(s, skillId),
     form,
     weapon: loadout.weapon,
@@ -134,7 +139,7 @@ function styleFor(held: Readonly<Record<string, number>>, weapon: WeaponKind, sk
   return st ? { style: st } : {};
 }
 
-function fighterFromLevels(id: string, name: string, levels: Readonly<Record<string, number>>, loadout: Loadout, opts: { minion: boolean; vitalityLost: number; wounds: readonly Wound[]; lasting: readonly LastingInjury[]; shatterpoint: number; lightSide: boolean; forceBody?: number; styles?: Readonly<Record<string, number>> }): Fighter {
+export function fighterFromLevels(id: string, name: string, levels: Readonly<Record<string, number>>, loadout: Loadout, opts: { minion: boolean; vitalityLost: number; wounds: readonly Wound[]; lasting: readonly LastingInjury[]; shatterpoint: number; lightSide: boolean; forceBody?: number; styles?: Readonly<Record<string, number>> }): Fighter {
   const lv = (k: string): number => levels[k] ?? 0;
   const { skillId, form } = fightingSkill(loadout, lv, null);
   // The Force in the body, as the player's is (D-495).

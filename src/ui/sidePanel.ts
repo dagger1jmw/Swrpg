@@ -1,6 +1,8 @@
 // Side panel (D-100): tabs Character, Possessions and Tactics (m8-ship-life), People (with the review queue, architecture §7), Places,
 // Threads, Memory, Debug (M2 debug view). Rendering and player actions only: reads state through
 // selectors, sends player events back to the app.
+import { CAVE_APPROACHES, selectGathering, selectLastMasterReason, selectTournamentOpen } from '../features/padawanPath/selectors';
+import { HILT_DESIGN } from '../data/padawanPath.config';
 import { formPlanEditor } from './formPlanEditor';
 import { DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS } from '../features/character/selectors';
 import type { ContextReport, SectionReport } from '../turn/context';
@@ -290,6 +292,8 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       s.ranks.apprenticeId ? el('button', { text: 'Your Padawan is knighted', on: { click: () => send({ type: 'apprenticeKnighted' }) } }) : null,
       s.ranks.corps ? kv('Service Corps', s.ranks.corps) : null,
       ...trials.map(trialRow),
+      // The Padawan path (m9-padawan-path, D-604 to D-607): the Gathering, the build, the tournament, the master's reason.
+      ...padawanPathRows(s, send, p.busy),
       s.ranks.pendingChoice
         ? el('div', { class: 'kv' }, ['A third failure: ', ...([['serviceCorps', 'Service Corps'], ['remainPadawan', 'Remain a Padawan in service'], ['leaveOrder', 'Leave the Order']] as const).map(([c, label]) => el('button', { text: label, on: { click: () => send({ type: 'trialFailureChoice', choice: c }) } }))])
         : null,
@@ -668,4 +672,35 @@ function formPlanRows(s: GameState, p: { playerEvents(events: GameEvent[]): void
     plan ? kv(young ? 'Form plan (from Padawan)' : 'Form plan', words(plan)) : null,
     box,
   ];
+}
+
+/** The Rank card's Padawan path rows: the cave's choice, the design screen, the rebuild date, the tournament and the master's reason. */
+function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boolean): (HTMLElement | null)[] {
+  const g = selectGathering(s);
+  const rows: (HTMLElement | null)[] = [];
+  if (g?.status === 'due' && g.obstacle) {
+    const label: Readonly<Record<string, string>> = { face: 'Face it', still: 'Be still and wait', withdraw: 'Step back, then return' };
+    rows.push(
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'The Gathering: ' }), `${g.site}'s crystal caves. ${g.obstacle.text}.`]),
+      el('div', { class: 'train-row' }, CAVE_APPROACHES.map((a) => el('button', { class: 'small', text: label[a] ?? a, attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'gatheringCaveEntered', approach: a }) } }))),
+    );
+  }
+  if (g && (g.status === 'crystal' || g.status === 'rebuild')) {
+    const pick = (label: string, options: readonly string[]): HTMLSelectElement => el('select', { attrs: { 'aria-label': label } }, options.map((o) => el('option', { text: o, attrs: { value: o } }))) as HTMLSelectElement;
+    const style = pick('Hilt style', HILT_DESIGN.style);
+    const material = pick('Material', HILT_DESIGN.material);
+    const length = pick('Length', HILT_DESIGN.length);
+    const emitter = pick('Emitter', HILT_DESIGN.emitter);
+    rows.push(
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'Your crystal: ' }), `${g.crystalName}, ${g.colour}`]),
+      g.status === 'rebuild' ? el('div', { class: 'hint', text: `The first build failed; the crystal is kept. Rebuilt on the next free day (${g.rebuildDay !== null ? formatDate(g.rebuildDay) : 'soon'}).` }) : null,
+      el('div', { class: 'hint', text: 'Design the hilt (a curved hilt suits Makashi; the rest is your own look). The build tests Repair and Force Control.' }),
+      el('div', { class: 'train-row' }, [style, material, length, emitter]),
+      el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } as never }) } }),
+    );
+  }
+  if (selectTournamentOpen(s)) rows.push(el('button', { text: 'Fight in the Apprentice Tournament', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'tournamentFought' }) } }));
+  const reason = selectLastMasterReason(s);
+  if (reason) rows.push(el('div', { class: 'hint', text: reason }));
+  return rows;
 }

@@ -304,3 +304,5 @@ export function selectInitiateCompetence(s: GameState): { met: number; need: num
   const c = TRIALS.initiate.competence;
   return c ? competenceOf(c, (k) => selectLevelExact(s, k), dateFromAbsDay(s.clock.now.day).year) : null;
 }
+
+export { selectionChance } from './rules';

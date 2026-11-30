@@ -1,6 +1,6 @@
 # Starting traits and formative events (as built, M8 checklist item 16)
 
-**Amended by m9-playtest-fixes (29 Nov 2026; D-600):** a milestone scene (the Gathering, "Not yet chosen") needs its milestone (initiateTrialsPassed, or a starting rank past Initiate), not just the age band; a short window may hold fewer than four scenes; the quiz screen says the scenes are memories of the skipped years.
+**Amended by m9-playtest-fixes (29 Nov 2026; D-600):** a milestone scene needs its milestone (the Gathering: gatheringDone since m9-padawan-path, D-604; "Not yet chosen": initiateTrialsPassed; or a starting rank past Initiate), not just the age band; a short window may hold fewer than four scenes; the quiz screen says the scenes are memories of the skipped years.
 
 Design: [m8-design-notes.md](m8-design-notes.md), "Starting traits and formative events", with its trait catalog (44 traits) and the five event sets, all agreed by Jared on 25 Nov 2026. Extends [character-creation.md](character-creation.md) (talents, background flags, backstory facts, philosophy). Decision: D-515. Report: docs-v2/reports/m8-traits.md. **Every number not from Jared is `invented`; section 9 lists them all.**
 

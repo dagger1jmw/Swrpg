@@ -13,6 +13,7 @@ import type { MemorySlice } from '../features/memory/memory';
 import type { NpcsSlice } from '../features/npcs/npcs';
 import type { PacingSlice } from '../features/pacing/pacing';
 import type { PossessionsSlice } from '../features/possessions/possessions';
+import type { PadawanPathSlice } from '../features/padawanPath/padawanPath';
 import type { ShipsSlice } from '../features/ships/ships';
 import type { TacticsSlice } from '../features/tactics/tactics';
 import type { ProgressionSlice } from '../features/progression/progression';
@@ -47,6 +48,7 @@ export type GameState = {
   ships: ShipsSlice;
   tactics: TacticsSlice;
   possessions: PossessionsSlice;
+  padawanPath: PadawanPathSlice;
   duty: DutySlice;
   pacing: PacingSlice;
 };

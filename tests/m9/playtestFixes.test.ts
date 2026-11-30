@@ -8,6 +8,7 @@ import type { DuelState } from '../../src/engine/duel';
 import { migrateRoutinesV1 } from '../../src/features/routines/routines';
 import { selectRankRuleLine } from '../../src/features/duty/selectors';
 import { selectDaysUntilTrialsOpen, selectInitiateCompetence, selectTrialBlock } from '../../src/features/ranks/selectors';
+import { selectTournamentOpen } from '../../src/features/padawanPath/selectors';
 import { planDay, selectPlanForms } from '../../src/features/routines/scheduler';
 import { significantContent } from '../../src/features/world/eventContent';
 import { selectExactAge } from '../../src/features/character/selectors';
@@ -129,13 +130,14 @@ describe('A9: the Trials, told and skippable to', () => {
 });
 
 describe('A12: milestone scenes need the milestone', () => {
-  it('the Gathering is drawn only once the Initiate Trials are passed', async () => {
+  // m9-padawan-path (D-604): the Gathering scene's milestone is the Gathering itself (gatheringDone), no longer the Trials.
+  it('the Gathering is drawn only once the Gathering is played', async () => {
     const { quizPlan } = await import('../../src/features/traits/selectors');
     const q = { track: 'jedi' as never, fromAge: 7, toAge: 12.5, birthYear: -3669, origin: 'templeRaised', forceSensitive: true, atCoruscant3653: false, seed: 's' };
     for (let i = 0; i < 30; i++) {
       expect(quizPlan({ ...q, seed: `s${i}` }).events).not.toContain('init.gathering');
     }
-    const seen = Array.from({ length: 30 }, (_, i) => quizPlan({ ...q, seed: `s${i}`, milestones: ['initiateTrialsPassed'] }).events).flat();
+    const seen = Array.from({ length: 30 }, (_, i) => quizPlan({ ...q, seed: `s${i}`, milestones: ['gatheringDone'] }).events).flat();
     expect(seen).toContain('init.gathering');
   });
 });
@@ -207,20 +209,21 @@ describe('the full Initiate path: creation at 7, the Trials at 10, Padawan with 
       if (!(comp.met >= comp.need && selectTrialBlock(session.state, 'initiate') === null)) await month();
     }
     expect(session.state.flags.set).toContain('initiateTrialsPassed');
-    // Months pass until a Knight chooses the character (the monthly selection roll).
+    // m9-padawan-path (D-606): months pass to the yearly Apprentice Tournament; the master who chooses is set at once (no accepting).
     for (let i = 0; i < 40 && session.state.ranks.rank === 'initiate'; i++) {
+      if (selectTournamentOpen(session.state)) {
+        session = { ...session, state: player(session.state, [{ type: 'tournamentFought' }]).state };
+        continue;
+      }
       const t = await playTurn(d, session, { kind: 'choice', choice: { label: 'Skip ahead', intent: { actionType: 'train' }, pacingHint: 'montage', spanDays: 31 } as never });
       session = t.session;
     }
     const s = session.state;
     expect(s.ranks.rank).toBe('padawan');
     expect(s.ranks.corps).toBeNull();
-    const knight = s.ranks.chosenBy!;
+    const knight = s.ranks.masterId!;
     expect(s.npcs.byId[knight]?.factionId).toBe('jediOrder');
-    // Accept them as master in one press (the Rank card's button sends masterSet).
-    const accepted = player(s, [{ type: 'masterSet', npcRef: knight }]).state;
-    expect(accepted.ranks.masterId).toBe(knight);
-    expect(accepted.ranks.chosenBy).toBeUndefined();
+    const accepted = s;
     // The form plan is asked for when chosen, and it trains once set.
     const planned = player(accepted, [{ type: 'formPlanSet', plan: { soresu: 2, shiiCho: 1 } }]).state;
     expect(selectPlanForms(planned)).toEqual({ soresu: 2, shiiCho: 1 });

@@ -6,6 +6,7 @@ import { TRIALS } from '../../src/data/ranks.config';
 import { seedRng } from '../../src/engine/rng';
 import { selectExactAge } from '../../src/features/character/selectors';
 import { selectTrialBlock } from '../../src/features/ranks/selectors';
+import { selectTournamentOpen } from '../../src/features/padawanPath/selectors';
 import { retakeWaitDays, rollTrial } from '../../src/features/ranks/rules';
 import { selectLevelExact } from '../../src/features/progression/selectors';
 import { advanceByRoutine } from '../../src/state/advanceRoutine';
@@ -103,6 +104,11 @@ describe('m9-fix-trials: the Initiate Trials match readiness', () => {
       for (let i = 0; i < 120 && session.state.ranks.rank === 'initiate' && session.state.ranks.corps === null; i++) {
         if (selectTrialBlock(session.state, 'initiate') === null) {
           session = { ...session, state: player(session.state, [{ type: 'trialAttempted', trial: 'initiate' }]).state };
+          continue;
+        }
+        // m9-padawan-path (D-606): the Apprentice Tournament chooses the master for a Jedi entrant.
+        if (selectTournamentOpen(session.state)) {
+          session = { ...session, state: player(session.state, [{ type: 'tournamentFought' }]).state };
           continue;
         }
         session = (await playTurn(d, session, { kind: 'choice', choice: { label: 'Skip ahead', intent: { actionType: 'train' }, pacingHint: 'montage', spanDays: 31 } as never })).session;

@@ -31,3 +31,4 @@ export const selectPlayerFightingLevel = (s: GameState): number => buildPlayerFi
 export const selectShipCrew = (s: GameState): Crew => crewFromLevels({ piloting: selectPerformance(s, 'piloting'), gunnery: selectPerformance(s, 'gunnery'), repair: selectPerformance(s, 'repair'), forceSense: selectLevelExact(s, 'forceSense') });
 /** An NPC as a ship's crew, or as a turret gunner (Gunnery, never Blaster; D-513). */
 export const selectNpcShipCrew = (s: GameState, id: string): Crew => crewFromLevels(selectNpcLevels(s, id));
+export { buildContext, buildPlayerFighter, fighterFromLevels } from './build';

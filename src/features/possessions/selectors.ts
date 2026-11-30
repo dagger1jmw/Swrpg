@@ -45,3 +45,6 @@ export function selectHoldings(s: GameState): { counts: { label: string; credits
   if (e.orderFunds > 0) never.push(`the Order's mission funds (${Math.round(e.orderFunds).toLocaleString('en-US')} cr, to be returned)`);
   return { counts: [{ label: 'credits on hand', credits: wallet }, { label: 'goods and ships bought (at their price)', credits: Math.round(e.possessions) }], never, limit: s.character.path === 'jedi' ? JEDI_MONEY.wealth : null };
 }
+
+/** The character's own lightsaber (built at the Gathering, D-604), or null. */
+export const selectOwnLightsaber = (s: GameState) => s.possessions.items.find((i) => i.lightsaber)?.lightsaber ?? null;

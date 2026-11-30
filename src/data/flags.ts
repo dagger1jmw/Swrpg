@@ -22,6 +22,7 @@ export const FLAGS: readonly FlagDef[] = [
   { id: 'trialPassed', param: true, sources: ['engine'], section: 'rank', readBy: 'Knight eligibility, retakes' },
   { id: 'trialFailed', param: true, sources: ['engine'], section: 'rank', readBy: 'retakes, third-failure choice' },
   { id: 'initiateTrialsPassed', sources: ['engine'], section: 'rank', readBy: 'Padawan selection window' },
+  { id: 'gatheringDone', sources: ['engine'], section: 'rank', readBy: 'the formative quiz (the Gathering scene; m9-padawan-path, D-604)' },
   { id: 'deed', param: true, sources: ['engine'], section: 'rank', readBy: 'standing S (ranks.md §1)' },
   { id: 'redemptionTurningPoint', sources: ['engine', 'player'], section: 'rank', readBy: 'redemption past Consumed (alignment.md §7)' },
   { id: 'turnConfirmed', sources: ['player'], section: 'rank', readBy: 'alignment' },

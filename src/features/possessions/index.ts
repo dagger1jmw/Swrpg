@@ -111,6 +111,17 @@ export const possessionsFeature: FeatureModule<PossessionsSlice, GameState> = {
         return { slice: next };
       },
     },
+    /** Engine (the Gathering's build, D-604): the character's own lightsaber, with its crystal and design. Carried. */
+    lightsaberAdded: {
+      schema: z.object({ type: z.literal('lightsaberAdded'), crystalId: z.string(), crystalName: z.string(), colour: z.string(), design: z.object({ style: z.string(), material: z.string(), length: z.string(), emitter: z.string() }) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const day = ctx.state.clock.now.day;
+        const design = e['design'] as { style: string; material: string; length: string; emitter: string };
+        const item = { id: `item:${slice.nextId}`, priceId: 'lightsaber', name: `lightsaber (${String(e['colour'])}, ${design.style} hilt)`.slice(0, 60), size: 'small' as const, where: { kind: 'carried' as const }, issued: false, day, lightsaber: { crystalId: String(e['crystalId']), crystalName: String(e['crystalName']), colour: String(e['colour']), design } };
+        return { slice: { items: [...slice.items, item], nextId: slice.nextId + 1 }, notes: [`the character's own lightsaber: ${item.name}`] };
+      },
+    },
     /** Engine (the economy's trade): an item sold; a carried one first. */
     itemRemoved: {
       schema: z.object({ type: z.literal('itemRemoved'), priceId: z.string(), qty: z.number().int().min(1).max(20).optional() }),

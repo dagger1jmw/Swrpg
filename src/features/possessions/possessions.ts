@@ -24,6 +24,11 @@ export const itemSchema = z.object({
   /** Issued gear (the quartermaster, military kit, the start's Order or service kit): never a Jedi's holding. */
   issued: z.boolean(),
   day: z.number().int(),
+  /**
+   * The character's own lightsaber (m9-padawan-path, D-604): its crystal, colour and hilt design (cosmetic, except a curved hilt's
+   * Makashi bonus). Absent on every other item.
+   */
+  lightsaber: z.object({ crystalId: z.string(), crystalName: z.string(), colour: z.string(), design: z.object({ style: z.string(), material: z.string(), length: z.string(), emitter: z.string() }) }).optional(),
 });
 export type Item = z.infer<typeof itemSchema>;
 
