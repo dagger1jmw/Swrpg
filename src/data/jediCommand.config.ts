@@ -104,10 +104,33 @@ export const BRIDGE_CASUALTY = { chance: 0.25 } as const;
 
 /**
  * Canon Clone Wars Jedi and the ships they sailed in (m9-jedi-command2): the ship and its admiral are recorded; the Jedi is aboard
- * and advises. From the lore files since m9-jedi-command3 (SW_Starships_Classes.md, Named ships; the admiral on the roster by id).
+ * and advises. From the lore files (SW_Starships_Classes.md, Named ships; the admiral on the roster by id). Since m9-fix-yularen
+ * (D-627) one row per ship, Jedi and class span: a ship The Clone Wars shows as a Venator before the Venator's pre-2008 entry
+ * (20 BBY) is an Acclamator then (`fitted`), keeping its name and battles. `lostBby`: the ship is destroyed in that year and no
+ * row runs past it (the Resolute at Sullust, 20 BBY; Yularen escaped).
  */
-export const CLONE_WARS_FLAGSHIPS: readonly { jediCanonId: string; ship: string; classId: string; commander: string; commanderCanonId: string | null; fromBby: number; toBby: number; source: string }[] = [
-  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'venator', commander: 'Admiral Wullf Yularen', commanderCanonId: 'lore:wullf-yularen', fromBby: 22, toBby: 19, source: 'SW_Starships_Classes.md › Named ships (the Resolute); SW_Characters_12_CloneWars.md › Wullf Yularen' },
+export interface CloneWarsFlagshipRecord {
+  jediCanonId: string;
+  ship: string;
+  classId: string;
+  commander: string;
+  commanderCanonId: string | null;
+  fromBby: number;
+  toBby: number;
+  /** The class is fitted to the pre-2008 dates (D-627). */
+  fitted?: string;
+  lostBby?: number;
+  source: string;
+}
+const FIT = 'class fitted to pre-2008 dates; TCW shows a Venator';
+const NAMED = 'SW_Starships_Classes.md › Named ships';
+const YUL = 'SW_Characters_12_CloneWars.md › Wullf Yularen';
+const YULAREN = { commander: 'Admiral Wullf Yularen', commanderCanonId: 'lore:wullf-yularen' } as const;
+export const CLONE_WARS_FLAGSHIPS: readonly CloneWarsFlagshipRecord[] = [
+  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'acclamator', ...YULAREN, fromBby: 22, toBby: 21, fitted: FIT, source: `${NAMED} (the Resolute: Bothawui, Kothlis, Lanteeb, Ryloth, Devaron); ${YUL}` },
+  { jediCanonId: 'lore:anakin-skywalker', ship: 'Resolute', classId: 'venator', ...YULAREN, fromBby: 20, toBby: 20, lostBby: 20, source: `${NAMED} (the Resolute, a Venator from 20 BBY; destroyed at Sullust, 20 BBY); ${YUL}` },
+  { jediCanonId: 'lore:obi-wan-kenobi', ship: 'Spirit of the Republic', classId: 'acclamator', ...YULAREN, fromBby: 22, toBby: 22, fitted: FIT, source: `${NAMED} (the Spirit of the Republic: Yularen's flagship early in the war, Kenobi to and from Tatooine, Teth, 22 BBY); ${YUL}` },
+  { jediCanonId: 'lore:mace-windu', ship: 'Indomitable', classId: 'acclamator', ...YULAREN, fromBby: 21, toBby: 21, fitted: FIT, source: `${NAMED} (the Indomitable: Kothlis and Lanteeb, 21 BBY; Windu and Yularen coordinated the attacks from it at Lanteeb); ${YUL}` },
 ];
 
 /** A canon Jedi's dated command (point 5): the grant the lore records, kept as data. Their hand-set Tactics are unchanged. */

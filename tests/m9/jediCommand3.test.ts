@@ -66,12 +66,12 @@ describe('advising in every era', () => {
 
 describe('the Resolute and Admiral Yularen come from the lore files and the roster', () => {
   it('the lore files carry them; the roster has him by canon id with dated ranks and posts', () => {
-    expect(readFileSync('Docs/SWRPG lore/SW_Starships_Classes.md', 'utf8')).toMatch(/\| \*Resolute\* \| \*Venator\*-class Star Destroyer .*Admiral Wullf Yularen, with Jedi General Anakin Skywalker/);
+    expect(readFileSync('Docs/SWRPG lore/SW_Starships_Classes.md', 'utf8')).toMatch(/\| \*Resolute\* \| \*Acclamator\*-class assault ship, 22–21 BBY .*\*Venator\*-class Star Destroyer, 20 BBY .*Admiral Wullf Yularen's flagship for most of the war, with Jedi General Anakin Skywalker/);
     expect(LORE_INDEX.entities.find((e) => e.canonId === 'lore:wullf-yularen')?.chunkId).toBe('c12:wullf-yularen');
     const y = CANON_BY_ID.get('lore:wullf-yularen')!;
     expect([y.archetype, y.deathBby]).toEqual(['navalOfficer', 0]);
-    expect(y.ranks.map((r) => [r.title, r.fromBby, r.toBby])).toEqual([['Captain', 34, 23], ['Admiral', 22, 19], ['Colonel (Imperial Security Bureau)', 19, 0]]);
-    expect(y.locations?.[0]?.place).toBe('the Resolute');
+    // Rewritten from his Wookieepedia page in m9-fix-yularen (D-628); those ranks are tested in tests/m9/fixYularen.test.ts.
+    expect(y.locations?.some((l) => l.place === 'the Resolute')).toBe(true);
     expect(CLONE_WARS_FLAGSHIPS[0]).toMatchObject({ ship: 'Resolute', commanderCanonId: 'lore:wullf-yularen' });
     expect(CLONE_WARS_FLAGSHIPS[0]!.source).toMatch(/SW_Starships_Classes\.md/);
   });
@@ -168,7 +168,7 @@ describe('the officer\'s offer of command', () => {
 
 describe('an NPC Jedi aboard when the player is not advising', () => {
   it('the same rules: a weak chain hands the NPC Jedi command, decided by the code', () => {
-    let s = ev(jedi(-21, 'padawan'), [{ type: 'npcIntroduced', name: 'Master Vel', species: 'human', faction: 'jediOrder', role: 'jediKnight', description: '' }]).state;
+    let s = ev(jedi(-20, 'padawan'), [{ type: 'npcIntroduced', name: 'Master Vel', species: 'human', faction: 'jediOrder', role: 'jediKnight', description: '' }]).state;
     const vel = Object.values(s.npcs.byId).find((n) => n.name === 'Master Vel')!;
     s = { ...s, pacing: { ...s.pacing, scene: { ...s.pacing.scene, presentNpcIds: [vel.id] } } };
     const s0 = fleet(s, CW_FLEET).state;

@@ -165,8 +165,8 @@ describe('the Clone Wars: Generals on the ground, admirals in the fleet', () => 
     expect(menu.options.every((o) => o.group === 'advise' && o.orders.advise)).toBe(true);
     expect(menu.options.some((o) => o.orders.advise?.focus)).toBe(true);
     expect(selectJediCommandLine(fleet(s, CW_FLEET).state)).toMatch(/the admiral commands the fleet; the Jedi is aboard as an advisor/);
-    // A Jedi flying in the fighter screen is a pilot, without command or advice.
-    const pilot = selectActiveBattle(fleet(s, `${CW_FLEET}; mine: ARC-170; role: pilot`).state);
+    // A Jedi flying in the fighter screen is a pilot, without command or advice (20 BBY: the ARC-170 enters then, D-627).
+    const pilot = selectActiveBattle(fleet(jedi(-20), `${CW_FLEET}; mine: ARC-170; role: pilot`).state);
     expect([pilot?.role, pilot?.advisor ?? null]).toEqual(['pilot', null]);
   });
   it('the suggestion followed gives the tactic its effect; refused, the admiral keeps to the plan', () => {

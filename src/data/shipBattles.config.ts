@@ -218,6 +218,15 @@ export const CLASS_SIDES: Readonly<Record<string, readonly string[]>> = {
   quasarFire: ['republic'],
 };
 
+/**
+ * A class named before its pre-2008 entry date, fitted to the class those sources give for the time (m9-fix-yularen, D-627):
+ * The Clone Wars (2008) shows Venators from 22 BBY; the pre-2008 revision dates the Venator from 20 BBY, and before it the
+ * Republic's capital line is the Acclamator. A narrator's "Venator" in 22-21 BBY reads as an Acclamator, never refused.
+ */
+export const CLASS_FITTED: Readonly<Record<string, { classId: string; note: string }>> = {
+  venator: { classId: 'acclamator', note: 'class fitted to pre-2008 dates; TCW shows a Venator' },
+};
+
 /** Crew aboard, by kind, for the casualties a battle raises (invented round numbers in the lore's range: a CR90 30-165, a Venator 7,400, an ISD 37,000). */
 export const CREW_BY_KIND: Readonly<Record<string, number>> = { fighter: 1, freighter: 4, corvette: 80, frigate: 900, heavyCruiser: 3000, starDestroyer: 9000, battleship: 20000, battlecruiser: 25000, dreadnought: 280000 };
 /** Share of a crew lost with a ship destroyed, abandoned or taken (invented). */

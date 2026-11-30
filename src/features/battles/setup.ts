@@ -4,7 +4,7 @@
 // data, whatever the words say. Pure; reads the state through selectors.
 import { selectWoundPenalty } from '../health/selectors';
 import { cloneWarsFlagshipHere, fleetAdvicePenalty, FLEET_HANDOVER_REFUSED, inCloneWars, jediCommandBasis, npcJediAboard, storyHandoverAllowed } from './jediCommand';
-import { BATTLE_LIMITS, BLOCKADE_PICKETS, CLASS_SIDES, CLASS_WORDS, DEFAULT_PICKETS, FIRST_OFFICER_GAP, GENERIC_CREW, NPC_FORMATION, STANDING_FORCES, type BattleRole, type BattleTrigger, type StandingForce } from '../../data/shipBattles.config';
+import { BATTLE_LIMITS, BLOCKADE_PICKETS, CLASS_FITTED, CLASS_SIDES, CLASS_WORDS, DEFAULT_PICKETS, FIRST_OFFICER_GAP, GENERIC_CREW, NPC_FORMATION, STANDING_FORCES, type BattleRole, type BattleTrigger, type StandingForce } from '../../data/shipBattles.config';
 import { BLOCKADES, type BlockadeDef } from '../../data/blockades';
 import { FLEET_ADVICE } from '../../data/jediCommand.config';
 import { minionKindInEra, MINION_ERA_FALLBACK } from '../../data/npcGen.config';
@@ -90,6 +90,17 @@ function shortNames(c: ShipClass): string[] {
 export interface ParsedShips {
   ships: { classId: string; count: number }[];
   errors: string[];
+  /** Named classes read as another before their pre-2008 entry date (CLASS_FITTED): what was named, what stands, why. */
+  fitted?: { named: string; classId: string; note: string }[];
+}
+
+/** The class a named one is fitted to in a year before it enters service (CLASS_FITTED), or null. */
+export function fittedClass(classId: string, year: number): string | null {
+  const c = SHIP_CLASSES.find((x) => x.id === classId);
+  const f = CLASS_FITTED[classId];
+  if (!c || !f || c.from === null || year >= c.from) return null;
+  const to = SHIP_CLASSES.find((x) => x.id === f.classId);
+  return to && shipInService(to, year) ? to.id : null;
 }
 
 /** The classes in service for a side of a kind (for a plain word: "a Sith frigate"). */
@@ -100,6 +111,7 @@ export const classesFor = (faction: string, year: number, kinds: readonly string
 export function parseShips(text: string, faction: string, year: number): ParsedShips {
   const ships: ParsedShips['ships'] = [];
   const errors: string[] = [];
+  let fitted: ParsedShips['fitted'];
   const chunks = text.toLowerCase().split(/,|;|\band\b|\bplus\b|\bwith\b|\+/).map((x) => x.trim()).filter(Boolean);
   for (const chunk of chunks) {
     const num = chunk.match(/\b(\d{1,3})\b/);
@@ -111,6 +123,12 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
     // A named class: it must be in service this year.
     if (named.length) {
       const inYear = named.find((x) => shipInService(x.c, year));
+      const fit = inYear ? null : fittedClass(named[0]!.c.id, year);
+      if (fit) {
+        ships.push({ classId: fit, count: Math.max(1, count) });
+        (fitted ??= []).push({ named: named[0]!.c.id, classId: fit, note: CLASS_FITTED[named[0]!.c.id]!.note });
+        continue;
+      }
       if (!inYear) {
         errors.push(`${named[0]!.c.name} is not in service in ${year < 0 ? `${-year} BBY` : `${year} ABY`}`);
         continue;
@@ -125,14 +143,16 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
       continue;
     }
     const kinds = kind === 'frigate' ? ['frigate', 'corvette'] : kind === 'starDestroyer' ? ['starDestroyer', 'battlecruiser', 'heavyCruiser'] : [kind];
-    const c = classesFor(faction, year, kinds)[0] ?? SHIP_CLASSES.find((x) => shipInService(x, year) && kinds.includes(x.role === 'bomber' ? 'bomber' : x.kind));
+    // The asked kind first ("a star destroyer" is a Star Destroyer when one is in service, else the nearest kind).
+    const rank = (x: ShipClass): number => kinds.indexOf(x.role === 'bomber' ? 'bomber' : x.kind);
+    const c = [...classesFor(faction, year, kinds)].sort((a, b) => rank(a) - rank(b))[0] ?? SHIP_CLASSES.find((x) => shipInService(x, year) && kinds.includes(x.role === 'bomber' ? 'bomber' : x.kind));
     if (!c) {
       errors.push(`no ${kind} class is on record for ${faction} in ${year < 0 ? `${-year} BBY` : `${year} ABY`}`);
       continue;
     }
     ships.push({ classId: c.id, count: Math.max(1, count) });
   }
-  return { ships, errors };
+  return { ships, errors, ...(fitted ? { fitted } : {}) };
 }
 
 /** The troops a side sends across to board, by faction and year (a minion kind). */
