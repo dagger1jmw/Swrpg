@@ -1,0 +1,75 @@
+// B3 (REPRO, partly; three of four tests expected to FAIL on 8cda5ba): an Initiate's routine priorities (Telekinesis, Force
+// Push, Force Jump, Force Speed, Mind Trick at regular, Ataru focus, Meditation, Djem So) get little or no time.
+// Evidence: screenshots 96df2fc6 / a69a4169 / cb2a50c7 (typical day inside "budget 5 h"), the log's "Getting rusty:
+// Telekinesis 3.3%, Force Push 3.3%, Force Jump 3.3%, Mind Trick 3.3%, Force Speed 3.3%".
+// Root cause (src/features/routines/scheduler.ts planDay): the Initiate's Order row is a flat 4 h (data/orderRequirements.ts:
+// 62-67) taken first and never trimmed (lines 270-314); locked blocks next (316-328); the fill is only
+// `Math.max(0, budget - used)` (line 331). The budget for a child of 10 or less is easy 3 h / standard 4 h / push 5 h
+// (data/progression.config.ts BUDGET). So: push = 1 h a day for ALL priorities, standard (the default) = 0 h, easy = the
+// Order's 4 h overrun a 3 h budget, and a 1 h locked block on push takes the last hour.
+import { describe, expect, it } from 'vitest';
+import { advanceByRoutine } from '../../src/state/advanceRoutine';
+import { applyEvents } from '../../src/state/applyEvents';
+import type { GameState } from '../../src/state/gameState';
+import { REGISTRY } from '../../src/state/registry';
+import { previewRoutine } from '../../src/state/routinePreview';
+import { jared } from './_jared';
+
+const P = (skillId: string, weight = 2) => ({ skillId, weight });
+const PRIORITIES = [P('telekinesis'), P('forcePush'), P('forceJump'), P('forceSpeed'), P('mindTrick'), P('ataru', 3), P('meditation'), P('djemSo')];
+const POWERS = ['telekinesis', 'forcePush', 'forceJump', 'forceSpeed', 'mindTrick'];
+const routine = (effort: 'easy' | 'standard' | 'push', lockedBlocks: unknown[] = []) => ({ priorities: PRIORITIES, effort, daysPerWeek: 6, wakeSecond: 6 * 3600, sleepHours: 8, lockedBlocks, masterRef: null, fillSource: null });
+
+/** Hours trained per skill over `days` days of the real day loop (interruptions resumed, as the player does). */
+function hoursOver(state: GameState, r: unknown, days: number): { hours: Record<string, number>; trainingDays: number } {
+  let s = applyEvents(REGISTRY, state, [{ type: 'routineSet', routine: r }], { source: 'player' }).state;
+  const untilAbs = (s.clock.now.day + days) * 86_400 + 6 * 3600;
+  const hours: Record<string, number> = {};
+  let trainingDays = 0;
+  for (let guard = 0; guard < 40 && s.clock.now.day * 86_400 + s.clock.now.second < untilAbs; guard++) {
+    const run = advanceByRoutine(REGISTRY, s, { untilAbs, reason: 'montage', jump: true });
+    for (const d of run.days) {
+      if (d.sessions.length) trainingDays++;
+      for (const x of d.sessions) if (!x.refused) hours[x.skillId] = (hours[x.skillId] ?? 0) + x.hours;
+    }
+    if (run.state.clock.now.day === s.clock.now.day && run.state.clock.now.second === s.clock.now.second) break;
+    s = run.state;
+  }
+  return { hours, trainingDays };
+}
+
+describe('B3: an Initiate’s routine priorities', () => {
+  it('push, no locked block (passes: documents what the player gets): 1 h a day shared by all 8 priorities', async () => {
+    const s = (await jared('b3')).state;
+    const pv = previewRoutine(REGISTRY, s, routine('push') as never);
+    expect(pv.ok).toBe(true);
+    expect(pv.budget).toBe(5);
+    const fill = pv.typicalDay.filter((x) => x.kind === 'train' && !x.fixed).reduce((a, x) => a + x.hours, 0);
+    expect(fill).toBe(1);
+    const { hours, trainingDays } = hoursOver(s, routine('push'), 60);
+    // About 0.5 h every fourth training day for a "regular" power.
+    for (const p of POWERS) expect(hours[p]! / trainingDays, p).toBeLessThan(0.2);
+    for (const p of POWERS) expect(hours[p], p).toBeGreaterThan(0);
+  });
+
+  it('standard (the default effort): priorities should get some time in 60 days', async () => {
+    const s = (await jared('b3')).state;
+    const { hours } = hoursOver(s, routine('standard'), 60);
+    const none = PRIORITIES.map((p) => p.skillId).filter((id) => !(hours[id]! > 0));
+    expect(none, `no hours in 60 days: ${none.join(', ')}; hours: ${JSON.stringify(hours)}`).toEqual([]);
+  });
+
+  it('push with the player’s 1 h locked block (screenshot cb2a50c7): priorities should still get some time in 60 days', async () => {
+    const s = (await jared('b3')).state;
+    const { hours } = hoursOver(s, routine('push', [{ activityId: 'shienDjemSoBasics', startSecond: 10 * 3600, hours: 1 }]), 60);
+    const none = POWERS.filter((id) => !(hours[id]! > 0));
+    expect(none, `no hours in 60 days: ${none.join(', ')}; hours: ${JSON.stringify(hours)}`).toEqual([]);
+  });
+
+  it('"budget not followed": on easy the planned training hours should not pass the budget the preview shows', async () => {
+    const s = (await jared('b3')).state;
+    const pv = previewRoutine(REGISTRY, s, routine('easy') as never);
+    const planned = pv.typicalDay.filter((x) => x.kind === 'train').reduce((a, x) => a + x.hours, 0);
+    expect(planned, `budget ${pv.budget} h, planned ${planned} h`).toBeLessThanOrEqual(pv.budget);
+  });
+});
