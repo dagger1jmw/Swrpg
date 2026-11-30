@@ -1,5 +1,7 @@
 # Ranks, Order requirements and milestones (v1)
 
+**Amended by m9-fix-trials (29 Nov 2026; D-602):** the Initiate Trials open only when every requirement is met (the Forms II-VI competence included); their checks are shaped by readiness (DC 5 + the minimum / 10, a bonus rising to 3 points at Form I 34 and Force Control 25; a natural 1 fails): about 64% at the minimums, about 90% well above; a failure waits 123 days and there is no failure limit (the age-13 Council of Reassignment is the only end). The Knight Trials keep the year's wait and the three failures.
+
 **Amended by m9-playtest-fixes (29 Nov 2026; D-592, D-599):** the Initiate row's hours scale by age (section 1a: the saber block 1 h to 10, 1.5 h by 13; the default template gives the saber class its cut hours back). The Trials' opening is told with a skip stop (with the dueling test's competence count), a warning stops a skip a year before the Council of Reassignment, "Skip until the Trials open" jumps there, and padawanChosen names the choosing Knight, offered as the master in one press.
 
 All skill minimums are checked against the progression curve: an Average profile meets each

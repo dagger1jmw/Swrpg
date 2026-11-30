@@ -37,7 +37,8 @@ function skipTo(s0: GameState, age: number): { state: GameState; told: string[];
 describe('B11: the Initiate Trials', () => {
   it('documents the rule (passes): closed at 7 for age alone, open at 10 with the minimums met', async () => {
     const s = (await jared('b11')).state;
-    expect(selectTrialBlock(s, 'initiate')).toBe('the Initiate Trials open at age 10');
+    // m9-fix-trials (D-602): the block lists every missing requirement.
+    expect(selectTrialBlock(s, 'initiate')).toMatch(/^the Initiate Trials open when you have: age 10/);
     const later = skipTo(s, 10.3);
     expect(later.openedAt).not.toBeNull();
     expect(later.openedAt!).toBeLessThan(10.3);

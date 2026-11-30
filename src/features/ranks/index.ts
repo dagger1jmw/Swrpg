@@ -27,7 +27,7 @@ import { PAST_INITIATE, PROGRAMME_TACTICS } from '../../data/tactics';
 import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { selectCharacter } from '../character/selectors';
 import type { SpeciesId } from '../../data/entities.config';
-import { covertEscalation, NO_RECORD, paceMilestonesDue, rollTrial, selectionChance, trialsHeldUntil } from './rules';
+import { covertEscalation, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialsHeldUntil } from './rules';
 import {
   selectAheadYears,
   selectBypassUnmet,
@@ -40,7 +40,6 @@ import {
   selectRank,
   selectRankName,
   selectStanding,
-  selectInitiateCompetence,
   selectTrialBlock,
 } from './selectors';
 
@@ -119,7 +118,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const day = ctx.state.clock.now.day;
         const prev = slice.trials[t] ?? NO_RECORD;
         const rec = r.passed ? { ...prev, passed: true, lastDay: day } : { ...prev, fails: prev.fails + 1, lastDay: day };
-        const third = !r.passed && rec.fails >= TRIAL_RULES.maxFailures;
+        // The Initiate Trials have no failure limit (D-602): the age-13 Council of Reassignment is the only end.
+        const third = !r.passed && !def.noFailureLimit && rec.fails >= TRIAL_RULES.maxFailures;
         const flag: GameEvent = { type: 'flagSet', flag: r.passed ? (t === 'initiate' ? 'initiateTrialsPassed' : `trialPassed:${t}`) : `trialFailed:${t}` };
         const card = [
           ...r.rolls.map((x) => `${x.skill} ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}`),
@@ -129,7 +129,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
           slice: { ...slice, trials: { ...slice.trials, [t]: rec }, pendingChoice: slice.pendingChoice || third },
           rng: r.rng,
           emit: [flag],
-          notes: [`${def.name}: ${r.passed ? 'PASSED' : 'FAILED'} (${card})${third ? `; a third failure: choose the Service Corps, to remain a Padawan in service, or to leave the Order` : ''}`],
+          notes: [`${def.name}: ${r.passed ? 'PASSED' : 'FAILED'} (${card})${third ? `; a third failure: choose the Service Corps, to remain a Padawan in service, or to leave the Order` : ''}${!r.passed && !third ? `; the next attempt from ${formatDate(day + retakeWaitDays(t))}` : ''}`],
         };
       },
     },
@@ -428,11 +428,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     if (slice.rank === 'initiate' && !slice.corps && !selectHasFlag(s, 'initiateTrialsPassed')) {
       if (slice.told?.trialsOpen === undefined && selectTrialBlock(s, 'initiate') === null) {
         told = 'You may now attempt the Initiate Trials';
-        // The dueling test's basic competence in Forms II-VI (D-459) is part of the Trials, not of the eligibility: say where it
-        // stands, so the notice never invites a certain failure (a failure waits a year).
-        const comp = selectInitiateCompetence(s);
-        const compLine = comp ? ` The dueling test also wants basic competence in ${comp.need} of Forms II-VI at ${comp.floor} or more: now ${comp.met} of ${comp.of}${comp.met < comp.need ? ' (the survey of the forms builds it; an attempt before then fails, and a retake waits a year)' : ''}.` : '';
-        graduated.push(`${told}: the Trials are the only way to be chosen as a Padawan (Attempt on the sheet's Rank card).${compLine}`);
+        // The Trials open only when every requirement is met, the Forms II-VI competence included (m9-fix-trials, D-602).
+        graduated.push(`${told}: every requirement is met. The Trials are the only way to be chosen as a Padawan (Attempt on the sheet's Rank card).`);
         slice = { ...slice, told: { ...slice.told, trialsOpen: day } };
       } else if (slice.told?.corpsWarning === undefined && selectExactAge(s) >= SELECTION.maxAge - CORPS_WARNING_YEARS && selectExactAge(s) < SELECTION.maxAge) {
         told = `${CORPS_WARNING_YEARS} year until the Council of Reassignment`;

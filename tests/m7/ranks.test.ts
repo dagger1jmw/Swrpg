@@ -52,7 +52,8 @@ describe('rules (pure)', () => {
   it('test 4: retakes wait a year; a third failure ends the attempts', () => {
     const c = { rank: 'padawan', age: 25, padawanYears: 12, masterApproval: true, unmetKnight: [], unmetInitiate: [], corps: false };
     expect(trialBlock('courage', c, NO_RECORD, 1000)).toBeNull();
-    expect(trialBlock('courage', c, { passed: false, fails: 1, lastDay: 900 }, 1000)).toMatch(/waits a year/);
+    // The Knight Trials keep the year's wait, shown as a date (m9-fix-trials, D-602).
+    expect(trialBlock('courage', c, { passed: false, fails: 1, lastDay: 900 }, 1000)).toMatch(/waits until .+ \(268 days left\)/);
     expect(trialBlock('courage', c, { passed: false, fails: 1, lastDay: 600 }, 1000)).toBeNull();
     expect(trialBlock('courage', c, { passed: false, fails: 3, lastDay: 0 }, 1000)).toMatch(/no more attempts/);
     expect(trialBlock('courage', { ...c, masterApproval: false }, NO_RECORD, 1000)).toMatch(/approval/);

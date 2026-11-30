@@ -2,7 +2,7 @@
 // selectors feed them. Every promotion is a story event the player plays: code checks the requirements, rolls the
 // checks and applies the result; the AI only proposes.
 import { COVERT_ESCALATION, COVERT_LEARNING, ORDER_POWER_RULES, TRIALS_HOLD, type CovertEscalationFlag } from '../../data/orderPowerRules';
-import { DAYS_PER_YEAR } from '../../engine/calendar';
+import { DAYS_PER_YEAR, formatDate } from '../../engine/calendar';
 import { formExistsAt } from '../../data/initiateCurriculum';
 import { COUNCIL_BYPASS, DEED_POINTS, DEEDS_PAST, KNIGHT_TRIAL_IDS, PACE_MILESTONES, SELECTION, STANDING_WEIGHTS, TRIALS, TRIAL_RULES, type PaceMilestone, type TrialDef, type TrialId } from '../../data/ranks.config';
 import { KNIGHT_TRIALS } from '../../data/rankMinimums';
@@ -105,17 +105,20 @@ export const selectionChance = (s: number): number => Math.max(0, Math.min(1, s 
 /** Why a trial may not be attempted now, or null (ranks.md §1: eligibility; retakes after 1 year; three failures end it). */
 export function trialBlock(
   trial: TrialId,
-  c: { rank: string; age: number; padawanYears: number; masterApproval: boolean; unmetKnight: readonly string[]; unmetInitiate: readonly string[]; corps: boolean; heldUntil?: number | null },
+  c: { rank: string; age: number; padawanYears: number; masterApproval: boolean; unmetKnight: readonly string[]; unmetInitiate: readonly string[]; corps: boolean; heldUntil?: number | null; competenceShort?: string | null },
   record: TrialRecord,
   today: number,
 ): string | null {
-  if (record.passed) return `${TRIALS[trial].name} is already passed`;
-  if (record.fails >= TRIAL_RULES.maxFailures) return `${TRIALS[trial].name} was failed ${TRIAL_RULES.maxFailures} times: no more attempts`;
-  if (record.lastDay !== null && today - record.lastDay < TRIAL_RULES.retakeWaitDays) return `a retake waits a year after a failure (${Math.ceil(TRIAL_RULES.retakeWaitDays - (today - record.lastDay))} days left)`;
+  const def = TRIALS[trial];
+  if (record.passed) return `${def.name} is already passed`;
+  if (!def.noFailureLimit && record.fails >= TRIAL_RULES.maxFailures) return `${def.name} was failed ${TRIAL_RULES.maxFailures} times: no more attempts`;
+  const wait = retakeWaitDays(trial);
+  if (record.lastDay !== null && today - record.lastDay < wait) return `a retake waits until ${formatDate(record.lastDay + wait)} (${Math.ceil(wait - (today - record.lastDay))} days left)`;
   if (trial === 'initiate') {
     if (c.rank !== 'initiate' || c.corps) return 'the Initiate Trials are for Initiates in the Temple';
-    if (c.age < 10) return 'the Initiate Trials open at age 10';
-    if (c.unmetInitiate.length) return `unmet minimums: ${c.unmetInitiate.join(', ')}`;
+    // Every requirement, so an attempt that cannot pass is never offered (m9-fix-trials, D-602).
+    const missing = [...(c.age < 10 ? ['age 10'] : []), ...c.unmetInitiate, ...(c.competenceShort ? [c.competenceShort] : [])];
+    if (missing.length) return `the Initiate Trials open when you have: ${missing.join('; ')}`;
     return null;
   }
   if (c.rank !== 'padawan') return 'the Knight Trials are for Padawans';
@@ -126,6 +129,18 @@ export function trialBlock(
   if (!c.masterApproval) return "the master's approval is needed (masterApproval)";
   if (c.unmetKnight.length) return `unmet Knight minimums: ${c.unmetKnight.join(', ')}`;
   return null;
+}
+
+/** The retake wait after a failure (days): the trial's own (the Initiate Trials about four months, D-602), else a year. */
+export const retakeWaitDays = (trial: TrialId): number => TRIALS[trial].retakeWaitDays ?? TRIAL_RULES.retakeWaitDays;
+
+/**
+ * The readiness bonus (D-602): the whole gain over the minimum (the level's own tenth plus this) reaches `points` at the full
+ * level, rising linearly from the minimum; past the full level the level's tenth carries on alone.
+ */
+export function readinessBonus(level: number, r: { min: number; full: number }, points: number): number {
+  const t = Math.max(0, Math.min(1, (level - r.min) / (r.full - r.min)));
+  return Math.max(0, points * t - Math.max(0, level - r.min) / 10);
 }
 
 /** One trial check's roll (rolls.md §1): d20 + level / 10 against DC 10 + rating / 10. */
@@ -143,10 +158,13 @@ export function rollTrial(rng: RngState, def: TrialDef, levelOf: (skill: string)
   let r = rng;
   const rolls: TrialRoll[] = [];
   for (const chk of def.checks) {
-    const [roll, next] = basicRoll(r, levelOf(chk.skill), []);
+    const level = levelOf(chk.skill);
+    // Readiness-shaped (D-602): DC base + minimum / 10, and the bonus for being above the minimum.
+    const shaped = chk.readiness && def.readiness ? { dc: def.readiness.base + chk.readiness.min / 10, bonus: readinessBonus(level, chk.readiness, def.readiness.points) } : null;
+    const [roll, next] = basicRoll(r, level, shaped && shaped.bonus > 0 ? [{ source: 'readiness', value: shaped.bonus }] : []);
     r = next;
-    const dc = def.id === 'spirit' ? 10 + darkPressure / 5 + 4 : dcForRating(chk.rating);
-    rolls.push({ ...roll, skill: chk.skill, dc, success: roll.total >= dc });
+    const dc = shaped ? shaped.dc : def.id === 'spirit' ? 10 + darkPressure / 5 + 4 : dcForRating(chk.rating);
+    rolls.push({ ...roll, skill: chk.skill, dc, success: roll.natural !== 'nat1' && roll.total >= dc });
   }
   const comp = def.competence ? competenceOf(def.competence, levelOf, year) : undefined;
   return { passed: rolls.filter((x) => x.success).length >= def.need && (comp ? comp.met >= comp.need : true), rolls, rng: r, ...(comp ? { competence: comp } : {}) };

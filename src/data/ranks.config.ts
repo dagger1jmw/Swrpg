@@ -4,6 +4,7 @@
 
 /** The five Knight Trials (ranks.md §1). Each check is a skill against a difficulty rating (DC = 10 + rating / 10). */
 import { INITIATE_CURRICULUM } from './initiateCurriculum';
+import { INITIATE_TRIALS } from './rankMinimums';
 
 export const KNIGHT_TRIAL_IDS = ['skill', 'courage', 'flesh', 'spirit', 'insight'] as const;
 export type KnightTrialId = (typeof KNIGHT_TRIAL_IDS)[number];
@@ -14,6 +15,11 @@ export interface TrialCheckDef {
   skill: string;
   /** Difficulty rating; 'spirit' reads the dark pressure instead (DC 10 + D / 5 + 4). */
   rating: number;
+  /**
+   * Readiness (m9-fix-trials, D-602): the check is shaped by how far the character is above the trial's minimum. `min` the
+   * minimum the check reads, `full` the level at which the character counts as well prepared.
+   */
+  readiness?: { min: number; full: number };
 }
 export interface TrialDef {
   id: TrialId;
@@ -30,6 +36,16 @@ export interface TrialDef {
    * The Initiate Trials' Forms II-VI (D-459).
    */
   competence?: { groups: readonly (readonly string[])[]; need: number; floor: number };
+  /**
+   * Readiness-shaped checks (m9-fix-trials, D-602): the DC is `base` + the minimum / 10 (at the minimum the d20 needs `base`),
+   * and a readiness bonus brings the whole gain over the minimum to `points` at the `full` level (smooth in between; the level's
+   * own tenth counts toward it). A natural 1 always fails.
+   */
+  readiness?: { base: number; points: number };
+  /** The retake wait after a failure (days); absent = TRIAL_RULES.retakeWaitDays. */
+  retakeWaitDays?: number;
+  /** No limit on failures (the Initiate Trials: the age-13 Council of Reassignment is the only end). */
+  noFailureLimit?: boolean;
   note: string;
 }
 
@@ -41,12 +57,19 @@ export const TRIALS: Readonly<Record<TrialId, TrialDef>> = {
     // Initiate curriculum (4 of 5 at 18+: the Average's lowest of Forms II-VI after a survey year, rounded down; D-460:
     // 18.0 at 11, measured 2026-11-23, gated seed, K 11.64, the gate at 5 and Form I at 75% in the survey; D-459 had
     // 16.4 at K 11.5); Force Control at rating 20 as before.
+    // m9-fix-trials (Jared, D-602; invented, to tune): readiness-shaped checks. At the minimums each check needs d20 >= 5 (16 in
+    // 20, both about 64%); at Form I 34 and Force Control 25 every face but a natural 1 passes (each 95%, both about 90%); a
+    // natural 1 always fails, so never above 90.25%; never below 64% once eligible.
     checks: [
-      { skill: 'shiiCho', rating: 20 },
-      { skill: 'forceControl', rating: 20 },
+      { skill: 'shiiCho', rating: 20, readiness: { min: INITIATE_TRIALS.minimums.shiiCho, full: 34 } },
+      { skill: 'forceControl', rating: 20, readiness: { min: INITIATE_TRIALS.minimums.forceControl, full: 25 } },
     ],
     need: 2,
     competence: { groups: INITIATE_CURRICULUM.surveyForms, need: 4, floor: 18 },
+    readiness: { base: 5, points: 3 },
+    // A failure costs about four months (a third of the 368-day year), never the career (D-602).
+    retakeWaitDays: 123,
+    noFailureLimit: true,
     note: 'eligibility to be chosen as a Padawan (ranks.md §1: Form I and Force Control at rating 20; 4 of Forms II-VI at 18+)',
   },
   skill: {

@@ -174,6 +174,14 @@ export function selectTrialsHeldUntil(s: GameState): number | null {
   return until !== null && s.clock.now.day < until ? until : null;
 }
 
+/** The Forms II-VI competence still missing for the Initiate Trials, in words, or null (D-602: part of the opening). */
+function initiateCompetenceShort(s: GameState): string | null {
+  const c = TRIALS.initiate.competence;
+  if (!c) return null;
+  const k = competenceOf(c, (id) => selectLevelExact(s, id), dateFromAbsDay(s.clock.now.day).year);
+  return k.met >= k.need ? null : `${k.need} of Forms II-VI at ${k.floor} or more (now ${k.met} of ${k.of})`;
+}
+
 /** Why a trial cannot be attempted now, or null. */
 export function selectTrialBlock(s: GameState, t: TrialId): string | null {
   return trialBlock(
@@ -187,6 +195,7 @@ export function selectTrialBlock(s: GameState, t: TrialId): string | null {
       unmetInitiate: selectUnmetFor(s, 'padawan'),
       corps: s.ranks.corps !== null,
       heldUntil: selectTrialsHeldUntil(s),
+      ...(t === 'initiate' ? { competenceShort: initiateCompetenceShort(s) } : {}),
     },
     selectTrialRecord(s, t),
     s.clock.now.day,

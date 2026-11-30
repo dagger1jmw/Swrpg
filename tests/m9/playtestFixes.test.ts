@@ -121,7 +121,7 @@ describe('A8: teachers need to be there', () => {
 describe('A9: the Trials, told and skippable to', () => {
   it('the block reason and the day count for "Skip until the Trials open"', async () => {
     const s = (await jared('a9')).state;
-    expect(selectTrialBlock(s, 'initiate')).toBe('the Initiate Trials open at age 10');
+    expect(selectTrialBlock(s, 'initiate')).toMatch(/^the Initiate Trials open when you have: age 10/);
     const days = selectDaysUntilTrialsOpen(s)!;
     expect(days).toBeGreaterThan(2 * 368);
     expect(days).toBeLessThan(3 * 368);
@@ -181,7 +181,8 @@ describe('the full Initiate path: creation at 7, the Trials at 10, Padawan with 
     }
     expect(selectTrialBlock(session.state, 'initiate')).toBeNull();
     expect(told.some((n) => /may now attempt the Initiate Trials/.test(n)), told.filter(Boolean).join(' | ')).toBe(true);
-    expect(told.some((n) => /dueling test also wants basic competence in 4 of Forms II-VI/.test(n)), told.filter((n) => /Trials/.test(n)).map((n) => n.slice(0, 400)).join(' # ')).toBe(true);
+    // m9-fix-trials (D-602): the Trials open only with every requirement met, the Forms II-VI competence included.
+    expect(told.some((n) => /every requirement is met/.test(n)), told.filter((n) => /Trials/.test(n)).map((n) => n.slice(0, 400)).join(' # ')).toBe(true);
     expect(selectExactAge(session.state)).toBeGreaterThanOrEqual(10);
     // The notice states the dueling test's competence in Forms II-VI; the player trains on (the survey) until it is there, then
     // attempts the Trials, retaking them after the year's wait if a roll fails.

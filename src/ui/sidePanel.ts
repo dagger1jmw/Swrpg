@@ -33,7 +33,7 @@ import { renderHealthCard } from './healthCard';
 import { renderMissionCard } from './missionCard';
 import { selectTraitRows, selectTraitsEmptyNote } from '../features/traits/selectors';
 import { KNIGHT_TRIAL_IDS, TRIALS, type TrialId } from '../data/ranks.config';
-import { selectInitiateCompetence, selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
+import { selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
 import { el } from './dom';
 import { renderPossessions } from './possessionsTab';
 import { renderTactics } from './tacticsTab';
@@ -264,14 +264,11 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
   const trialRow = (t: TrialId): HTMLElement => {
     const rec = s.ranks.trials[t];
     const block = selectTrialBlock(s, t);
-    const comp = t === 'initiate' ? selectInitiateCompetence(s) : null;
     const status = rec?.passed ? 'passed' : rec?.fails ? `failed ${rec.fails}x` : 'not attempted';
     // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
     return el('div', {}, [
       el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => send({ type: 'trialAttempted', trial: t }) } })]),
       !rec?.passed && block ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
-      // The dueling test's competence in Forms II-VI (D-459), so an attempt is never a blind failure.
-      t === 'initiate' && !rec?.passed && comp && comp.met < comp.need ? el('div', { class: 'hint', text: `The dueling test wants ${comp.need} of Forms II-VI at ${comp.floor} or more: now ${comp.met} of ${comp.of}.` }) : null,
     ]);
   };
   const select = (label: string, list: typeof npcs, onPick: (id: string) => void): HTMLElement | null => {
