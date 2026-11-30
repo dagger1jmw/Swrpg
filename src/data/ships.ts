@@ -24,6 +24,13 @@ export interface Mount {
   settings?: boolean;
 }
 
+/** A hangar slot: the class it carries, and the classes that stand in for it when it is out of service (sourced alternatives). */
+export interface HangarSlot {
+  classId: string;
+  count: number;
+  or?: readonly string[];
+}
+
 export interface ShipSpec {
   id: string;
   name: string;
@@ -45,7 +52,11 @@ export interface ShipSpec {
   generators?: number;
   hardy?: boolean;
   weapons: readonly Mount[];
-  hangar?: readonly { classId: string; count: number }[];
+  /**
+   * The fighter complement. Read by year (m9-fix-ships2, D-629): a slot flies its class when that class is in service, else the
+   * first of `or` in service, else it stays empty (engine/ships.ts, hangarAt).
+   */
+  hangar?: readonly HangarSlot[];
   /** On piloting and evasion rolls. */
   handling: number;
   /** Sublight, 0-10, for who sets the range; 5 when absent. */
@@ -98,6 +109,9 @@ const FIGHTERS: readonly ShipSpec[] = [
   { id: 'supremacy', name: 'Mark VI Supremacy-class starfighter', kind: 'fighter', role: 'interceptor', from: -3681, to: -3600, like: 10, sbd: 25, ru: 14, handling: 3, letter: 'f', weapons: [m('laser', 2, ahead(1))], invented: ['shields', 'hull', 'weapons'], note: 'invented throughout' },
   { id: 'extinction', name: 'B28 Extinction-class bomber', kind: 'fighter', role: 'bomber', from: -3681, to: -3600, like: 14, sbd: 40, ru: 34, handling: -1, letter: 'b', weapons: [m('laser', 2, ahead(1)), m('torpedo', 1, ahead(2), { ammo: 4 })], invented: ['shields', 'hull', 'weapons'], note: 'after the Y-wing and the TIE bomber' },
   { id: 'vulture', name: 'Vulture-class droid starfighter', kind: 'fighter', role: 'interceptor', from: -32, to: CE, like: 4, sbd: 0, ru: 8, handling: 2, letter: 'f', weapons: [m('lightLaser', 4, ahead(1))], invented: ['shields', 'hull', 'weapons'], note: "not in the lore files' tables; after the TIE/LN" },
+  { id: 'delta7', name: 'Delta-7 Aethersprite', kind: 'fighter', role: 'interceptor', from: CC, len: 8, sbd: 30, ru: 12, handling: 4, letter: 'f', weapons: [m('laser', 4, ahead(1))], invented: ['shields', 'hull'], note: 'the Jedi fighter: 2 twin laser cannons, a booster ring for hyperspace; first use 22 BBY (pre-TCW revision, oldid 2099731)' },
+  { id: 'v19', name: 'V-19 Torrent', kind: 'fighter', role: 'fighter', from: CC, to: CE, len: 6, sbd: 30, ru: 14, handling: 2, letter: 'f', weapons: [m('laser', 2, ahead(1)), m('missile', 1, ahead(2), { ammo: 4 })], invented: ['shields', 'hull', 'missile load', 'retirement'], note: "the Republic's clone assault fighter of the war, a predecessor of the V-wing: 2 blaster cannons, 2 concussion missile launchers, Class 1; first use 22 BBY (pre-TCW revision, oldid 2089396)" },
+  { id: 'z95', name: 'Z-95 Headhunter', kind: 'fighter', role: 'fighter', from: -40, len: 11.8, sbd: 40, ru: 20, handling: 1, letter: 'f', weapons: [m('laser', 2, ahead(1)), m('missile', 1, ahead(2), { ammo: 4 })], invented: ['dates', 'shields', 'hull', 'missile load'], note: 'Incom/Subpro, designed years before the Invasion of Naboo (no first-use date; read as 40 BBY); Republic users, later private and low-priority forces; 2 lasers, 2 concussion missile launchers (pre-TCW revision, oldid 2080262). The TCW "clone Z-95" is not used' },
   { id: 'arc170', name: 'ARC-170', kind: 'fighter', role: 'bomber', from: -20, like: 14, sbd: 70, ru: 36, handling: 0, letter: 'f', weapons: [m('laser', 2, ahead(1)), m('laser', 2, { aft: 1 }, { turret: true }), m('torpedo', 1, ahead(1), { ammo: 6 })], invented: ['shields', 'hull'], note: 'armament lore; pools after the Y-wing' },
   { id: 'vwing', name: 'Alpha-3 Nimbus V-wing', kind: 'fighter', role: 'interceptor', from: CE, like: 8, sbd: 30, ru: 14, handling: 3, letter: 'f', weapons: [m('lightLaser', 4, ahead(1))], invented: ['shields', 'hull'], note: 'two light twin lasers (ROTS ICS)' },
   { id: 'xwing', name: 'T-65 X-wing', kind: 'fighter', role: 'fighter', from: -1, like: 12, sbd: 50, ru: 20, handling: 2, letter: 'f', weapons: [m('laser', 4, ahead(1)), m('torpedo', 1, ahead(2), { ammo: 3 })], invented: ['dates'] },
@@ -131,8 +145,8 @@ const CAPITALS: readonly ShipSpec[] = [
   { id: 'harrower', name: 'Harrower-class dreadnought', kind: 'heavyCruiser', role: 'warship', from: -3681, to: -3596, len: 800, hullX: 1.2, generators: 4, handling: -3, letter: 'H', wedge: true, weapons: [m('turbolaser', BATTERY, forward(32)), m('quadLaser', 1, even(16)), m('heavyIon', 1, forward(8)), m('torpedo', 1, ahead(6), { ammo: 8 }), m('missile', 1, even(8), { ammo: 8 })], hangar: [{ classId: 'supremacy', count: 95 }, { classId: 'extinction', count: 32 }], invented: ['weapon counts'], note: '32+ turbolaser batteries, 4 shield generators, reinforced hull, 95 and 32 small craft (lore); the other counts and the guns a battery invented' },
   { id: 'terminus', name: 'Terminus-class destroyer', kind: 'frigate', role: 'warship', from: -3653, to: -3600, like: 350, handling: -2, letter: 'T', wedge: true, weapons: [m('turbolaser', 1, { all: 5, fore: 7 }), m('pdLaser', 1, even(6)), m('ion', 1, ahead(1)), m('missile', 1, ahead(2), { ammo: 8 })], hangar: [{ classId: 'supremacy', count: 14 }], invented: ['weapon counts'], note: 'a match for a Thranta or a Hammerhead; one ion cannon, 14 fighters (lore); counts invented' },
   { id: 'acclamator', name: 'Acclamator-class assault ship', kind: 'heavyCruiser', role: 'warship', from: CC, len: 752, shieldX: 0.8, watts: 2e23, handling: -3, letter: 'A', wedge: true, weapons: [m('lightTurbolaser', 4, forward(12)), m('pdLightLaser', 1, even(24)), m('torpedo', 1, ahead(4), { ammo: 25 })], note: 'a troop transport; counts lore (AOTC ICS)' },
-  { id: 'dreadnaught', name: 'Dreadnaught-class heavy cruiser', kind: 'heavyCruiser', role: 'warship', from: -119, len: 600, sbd: 1920, ru: 1056, handling: -3, speed: 4, letter: 'D', weak: true, weapons: [m('turbolaser', 1, { fore: 5, aft: 5 }), m('lightTurbolaser', 4, flanks(20)), m('heavyLaser', 1, even(20))], hangar: [{ classId: 'ywing', count: 12 }], note: 'counts FFG 2014; its 12 fighters are whatever its side flies' },
-  { id: 'venator', name: 'Venator-class Star Destroyer', kind: 'starDestroyer', role: 'warshipCarrier', from: -20, len: 1137, shieldX: 0.9, hullX: 0.9, watts: 3.6e24, handling: -3, speed: 7, letter: 'V', wedge: true, trueWarship: true, weapons: [m('heavyTurbolaser', 2, flanks(8), { settings: true }), m('turbolaser', 2, ahead(2)), m('pdLaser', 2, even(52)), m('torpedo', 1, ahead(4), { ammo: 16 })], hangar: [{ classId: 'vwing', count: 192 }, { classId: 'arc170', count: 36 }], note: 'counts lore (ROTS ICS). Hangar from its page (192 V-wings or V-19s, 36 ARC-170s); its 192 Eta-2 have no class here' },
+  { id: 'dreadnaught', name: 'Dreadnaught-class heavy cruiser', kind: 'heavyCruiser', role: 'warship', from: -119, len: 600, sbd: 1920, ru: 1056, handling: -3, speed: 4, letter: 'D', weak: true, weapons: [m('turbolaser', 1, { fore: 5, aft: 5 }), m('lightTurbolaser', 4, flanks(20)), m('heavyLaser', 1, even(20))], hangar: [{ classId: 'ywing', count: 12, or: ['z95'] }], note: 'counts FFG 2014; its 12 fighters are whatever its side flies' },
+  { id: 'venator', name: 'Venator-class Star Destroyer', kind: 'starDestroyer', role: 'warshipCarrier', from: -20, len: 1137, shieldX: 0.9, hullX: 0.9, watts: 3.6e24, handling: -3, speed: 7, letter: 'V', wedge: true, trueWarship: true, weapons: [m('heavyTurbolaser', 2, flanks(8), { settings: true }), m('turbolaser', 2, ahead(2)), m('pdLaser', 2, even(52)), m('torpedo', 1, ahead(4), { ammo: 16 })], hangar: [{ classId: 'vwing', count: 192, or: ['v19'] }, { classId: 'arc170', count: 36 }], note: 'counts lore (ROTS ICS). Hangar from its page (192 V-wings or V-19s, 36 ARC-170s); its 192 Eta-2 have no class here' },
   { id: 'victory1', name: 'Victory I-class Star Destroyer', kind: 'starDestroyer', role: 'warship', from: -20, len: 900, sbd: 3200, ru: 1520, handling: -3, speed: 4, letter: 'v', wedge: true, weapons: [m('turbolaser', 4, flanks(10)), m('turbolaser', 2, { fore: 10, port: 15, starboard: 15 }), m('heavyMissile', 1, even(80), { ammo: 4 })], hangar: [{ classId: 'tieln', count: 24 }], note: 'arcs game (Imperial Sourcebook)' },
   { id: 'victory2', name: 'Victory II-class Star Destroyer', kind: 'starDestroyer', role: 'warship', from: -19, len: 900, sbd: 3200, ru: 1520, handling: -3, letter: 'v', wedge: true, weapons: [m('turbolaser', 4, flanks(16)), m('turbolaser', 2, { fore: 10, port: 15, starboard: 15 }), m('heavyIon', 1, forward(20))], hangar: [{ classId: 'tieln', count: 24 }], invented: ['weapon counts', 'shields', 'hull', 'dates'], note: 'missiles traded for ion cannons and turbolasers (lore); ratings after the Victory I' },
   { id: 'lucrehulk', name: 'Lucrehulk-class battleship', kind: 'battleship', role: 'warshipCarrier', from: -32, to: CE, len: 3170, shieldX: 0.6, hullX: 0.8, handling: -6, speed: 2, letter: 'L', weapons: [m('turbolaser', 4, even(48)), m('turbolaser', 1, even(3)), m('pdQuadLaser', 1, even(185)), m('laser', 1, even(472)), m('assaultLaser', 1, even(48))], hangar: [{ classId: 'vulture', count: 1500 }], note: 'a Venator flotilla breaks its shields with ease (ROTS ICS); counts lore and game' },

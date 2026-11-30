@@ -30,6 +30,7 @@ import {
   canAct,
   damageState,
   freshest,
+  hangarAt,
   hitSystem,
   hitTower,
   ionTolerance,
@@ -161,8 +162,13 @@ export const fleetSide = (name: string, ships: ShipState[], over: Partial<FleetS
 });
 
 /** The wings a ship carries, aboard. */
-export function wingsOf(s: ShipState, level: number, mission: Wing['mission'] = 'screen'): Wing[] {
-  return shipClass(s.classId).hangar.map((h, i) => ({ id: `${s.id}:w${i}`, classId: h.classId, count: h.count, level, state: 'aboard' as const, mission: shipClass(h.classId).role === 'bomber' ? ('strike' as const) : mission, warheads: warheadLoad(h.classId), from: s.id }));
+/**
+ * A ship's fighter wings. With `year`, its hangar as flown that year (hangarAt: no fighter before or after its dates); without, the
+ * class's listed complement (engine tests of the mechanics).
+ */
+export function wingsOf(s: ShipState, level: number, mission: Wing['mission'] = 'screen', year?: number): Wing[] {
+  const c = shipClass(s.classId);
+  return (year === undefined ? c.hangar : hangarAt(c, year)).map((h, i) => ({ id: `${s.id}:w${i}`, classId: h.classId, count: h.count, level, state: 'aboard' as const, mission: shipClass(h.classId).role === 'bomber' ? ('strike' as const) : mission, warheads: warheadLoad(h.classId), from: s.id }));
 }
 export const warheadLoad = (classId: string): number => shipClass(classId).weapons.reduce((t, m) => t + (m.ammo ?? 0) * mountCount(m), 0);
 

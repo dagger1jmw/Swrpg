@@ -83,7 +83,7 @@ function shortNames(c: ShipClass): string[] {
   if (m) out.add(m[1]!.trim());
   const t = n.match(/^(?:[a-z0-9/-]+\s+)?([a-z0-9-]+(?:\s[a-z0-9-]+)?)$/);
   if (t) out.add(t[1]!);
-  for (const w of n.replace(/-class.*/, '').split(/\s+/)) if (w.length >= 5 && !['class', 'starfighter', 'cruiser', 'frigate', 'destroyer', 'corvette', 'freighter', 'bomber', 'tactical'].includes(w)) out.add(w);
+  for (const w of n.replace(/-class.*/, '').split(/\s+/)) if (w.length >= 5 && !['class', 'starfighter', 'fighter', 'cruiser', 'frigate', 'destroyer', 'corvette', 'freighter', 'bomber', 'tactical'].includes(w)) out.add(w);
   return [...out];
 }
 
@@ -403,8 +403,8 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
     playerShips.push(fighter);
     ownShipId = fighter.id;
   }
-  const playerWings = playerShips.filter((x) => x.id !== ownShipId || role !== 'pilot').flatMap((x) => wingsOf(x, allyCrew));
-  const enemyWings = [...enemyShips.flatMap((x) => wingsOf(x, enemyCrew)), ...(againstForce ? force!.wings.map((w, i) => ({ id: `${id}:fw${i}`, classId: w.classId, count: w.count, level: enemyCrew, state: 'aboard' as const, mission: 'screen' as const, warheads: 0, from: enemyShips[0]?.id ?? null })) : [])];
+  const playerWings = playerShips.filter((x) => x.id !== ownShipId || role !== 'pilot').flatMap((x) => wingsOf(x, allyCrew, 'screen', year));
+  const enemyWings = [...enemyShips.flatMap((x) => wingsOf(x, enemyCrew, 'screen', year)), ...(againstForce ? force!.wings.map((w, i) => ({ id: `${id}:fw${i}`, classId: w.classId, count: w.count, level: enemyCrew, state: 'aboard' as const, mission: 'screen' as const, warheads: 0, from: enemyShips[0]?.id ?? null })) : [])];
   return {
     setup: {
       id,
@@ -486,8 +486,8 @@ export function setupFromBlockade(s: GameState, b: BlockadeDef, to: string, dire
       playerShips,
       enemyShips,
       ownShipId: playerShips[0]!.id,
-      playerWings: playerShips.flatMap((x) => wingsOf(x, genericCrew('navy'))),
-      enemyWings: [...enemyShips.flatMap((x) => wingsOf(x, crew)), ...(fighter ? [{ id: `${id}:pw`, classId: fighter, count: fightersN, level: crew, state: 'out' as const, mission: 'screen' as const, warheads: 0, from: null }] : [])],
+      playerWings: playerShips.flatMap((x) => wingsOf(x, genericCrew('navy'), 'screen', year)),
+      enemyWings: [...enemyShips.flatMap((x) => wingsOf(x, crew, 'screen', year)), ...(fighter ? [{ id: `${id}:pw`, classId: fighter, count: fightersN, level: crew, state: 'out' as const, mission: 'screen' as const, warheads: 0, from: null }] : [])],
       rng,
       playerCommands: cmd,
       blockade: { id: b.id, to, direction },

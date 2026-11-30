@@ -111,8 +111,8 @@ describe('Wullf Yularen from his Wookieepedia page', () => {
     expect(y.ranks.filter((r) => /Admiral/.test(r.title) && r.fromBby > 22)).toEqual([]);
     expect(y.ranks.some((r) => r.title === 'Captain' && r.toBby === 23)).toBe(false);
   });
-  it('homeworld Anaxes; birth an estimate; death at Yavin', () => {
-    expect(y.facts?.homeworld).toMatch(/^Anaxes/);
+  it('born on Coruscant, raised on Anaxes (m9-fix-ships2 ruling); birth an estimate; death at Yavin', () => {
+    expect([y.facts?.homeworld, y.facts?.birthplace, y.facts?.raised]).toEqual(['Coruscant', expect.stringMatching(/^Coruscant/), expect.stringMatching(/^Anaxes/)]);
     expect([y.birthBby, y.birthSource, y.deathBby]).toEqual([66, 'estimate', 0]);
   });
   it('his flagship and its class by date; never the Resolute after Sullust', () => {
@@ -142,7 +142,7 @@ describe('Wullf Yularen from his Wookieepedia page', () => {
     expect(e).not.toMatch(/web search summary/);
     expect(e).toMatch(/No Republic Navy service before the war/);
     expect(e).toMatch(/Listehol Campaign, 18 BBY/);
-    expect(e).toMatch(/\*\*Homeworld:\*\* Anaxes/);
+    expect(e).toMatch(/\*\*Homeworld:\*\* Born on Coruscant.*raised on Anaxes/);
     const t = readFileSync('Docs/SWRPG lore/SW_Starships_Classes.md', 'utf8');
     for (const ship of ['Spirit of the Republic', 'Resolute', 'Indomitable']) expect(t).toMatch(new RegExp(`\\| \\*${ship}\\* \\| \\*Acclamator\\*-class assault ship`));
     expect(t).not.toMatch(/web search summary/);

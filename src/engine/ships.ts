@@ -1,6 +1,6 @@
 // Ships as combatants (D-505; docs-v2/spec/combat-scales.md section B): the class built from data, the ship in a fight, its
 // shields, power and damage. Pure; seeded RNG. Nothing here rolls to hit: dogfight.ts and fleetBattle.ts decide what lands.
-import { FACINGS, PARTICLE_BY_KIND, SHIP_SPECS, type Arc, type Facing, type Mount, type ShipKind, type ShipRole, type ShipSpec } from '../data/ships';
+import { FACINGS, PARTICLE_BY_KIND, SHIP_SPECS, type Arc, type Facing, type HangarSlot, type Mount, type ShipKind, type ShipRole, type ShipSpec } from '../data/ships';
 import {
   BREAK_UP,
   BURNOUT_SHARE,
@@ -62,7 +62,7 @@ export interface ShipClass {
   reactor: number;
   particle: number;
   weapons: readonly Mount[];
-  hangar: readonly { classId: string; count: number }[];
+  hangar: readonly HangarSlot[];
   handling: number;
   speed: number;
   gunsMax: number;
@@ -141,6 +141,16 @@ export function shipClass(id: string): ShipClass {
 }
 /** In service in a calendar year (D-438: one dated list, read for the year). */
 export const shipInService = (c: ShipClass, year: number): boolean => (c.from === null || year >= c.from) && (c.to === null || year <= c.to);
+/**
+ * The fighters a ship carries in a calendar year (m9-fix-ships2, D-629): each slot flies its class when in service, else the first
+ * of its `or` in service, else it is empty. Read as ship classes are, so no fighter flies before (or after) its dates.
+ */
+export function hangarAt(c: ShipClass, year: number): { classId: string; count: number }[] {
+  return c.hangar.flatMap((h) => {
+    const id = [h.classId, ...(h.or ?? [])].find((x) => shipInService(shipClass(x), year));
+    return id ? [{ classId: id, count: h.count }] : [];
+  });
+}
 export const totalShields = (c: ShipClass): number => Object.values(c.shields).reduce((a, b) => a + b, 0);
 export const targetSize = (c: ShipClass): TargetSize => (c.kind === 'fighter' ? 'fighter' : c.kind === 'freighter' || c.kind === 'corvette' ? 'small' : 'capital');
 

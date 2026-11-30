@@ -339,7 +339,7 @@ Each sheet: **Core Stats** (6) · **Force Stats** (5) · **Lightsaber Forms/Blad
 ## Wullf Yularen — Admiral, commander of the Resolute
 - **Sheet snapshot:** Clone Wars — Republic Navy admiral, recalled from retirement at the outbreak of the war; flagships the *Spirit of the Republic*, the *Resolute* (Anakin Skywalker's forces aboard) and the *Indomitable*
 - **Species / Affiliation / Rank:** Human · Planetary Security Forces → Kwymar Sector Forces (Captain) → Senate Bureau of Intelligence (special agent) → Office of the Supreme Chancellor (special agent, anti-corruption unit) → Republic Navy (Admiral) → Galactic Empire (Admiral; then Colonel, Imperial Security Bureau)
-- **Homeworld:** Anaxes. Born to an influential Coruscanti family and raised on Anaxes [conflict: the page's infobox gives Coruscant; its text calls Anaxes "his homeworld as a youth". Ruled 30 Nov 2026: Anaxes]
+- **Homeworld:** Born on Coruscant, to an influential Coruscanti family; raised on Anaxes, his homeworld as a youth, where he later retired
 - **Lifespan:** Birth year not given [estimate: about 66 BBY, read from a Kwymar captaincy before 34 BBY]; died aboard the first Death Star at Yavin, 0 BBY
 - **Service:**
   - Planetary Security Forces, then the Kwymar Sector Forces: Captain, leading an Outer Rim patrol against slavers and Sikurdian pirates, before 34 BBY (the end unknown)

@@ -177,7 +177,8 @@ describe('the hold', () => {
       expect(share(NEAR, 'sidious', setting), setting).toBeLessThan(near);
     }
     expect(share(MASTER, 'malgus', 'interior')).toBeGreaterThan(share(MASTER, 'malgus', 'hangar'));
-  });
+    // A measurement over many duels: about 5.4 s under a full parallel run, past the 5 s default (m9-fix-ships2).
+  }, 30_000);
 
   it('the setting is the recorded location', () => {
     const of = (kind: string, name = 'x', ...up: string[]) => holdSetting([{ kind, name, aliases: [] }, ...up.map((k) => ({ kind: k, name: 'y', aliases: [] }))] as Parameters<typeof holdSetting>[0]);

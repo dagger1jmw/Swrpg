@@ -145,6 +145,9 @@ export interface CanonNpc extends CanonTimeline {
   facts?: Readonly<{
     sex?: 'male' | 'female';
     homeworld?: string;
+    /** Where born and where raised, when they differ (Yularen: Coruscant, Anaxes). */
+    birthplace?: string;
+    raised?: string;
     group?: string;
     summary?: string;
     teachers?: string;
