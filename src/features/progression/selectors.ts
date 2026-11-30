@@ -9,10 +9,11 @@ import { lastingPenalty, type LastingInjury } from '../../engine/lasting';
 import { CAPACITY_ENDURANCE_KINDS } from '../../data/health.config';
 import { assumedAgeing, bodyAge, type Ageing } from '../../engine/ageing';
 import { bodyCapAt, forceBoost, naturalLevel, physicalPerformance } from '../../engine/species';
-import { speciesDef } from '../../data/species';
+import { speciesDef, trainingAge } from '../../data/species';
+import { isTempleBasicsSkill, templeBasicsFloor } from '../../engine/templeBasics';
 import type { StateOfMind, TierName } from '../../data/progression.config';
 import type { GameState } from '../../state/gameState';
-import { selectExactAge, selectSpeciesId } from '../character/selectors';
+import { selectExactAge, selectSpeciesId, selectTrainingAge } from '../character/selectors';
 import { activeState, despairMult, griefMult, type TierBeat } from './progression';
 
 export const selectSkillXp = (s: GameState, id: string): number => s.progression.skills[id]?.xp ?? 0;
@@ -23,6 +24,20 @@ export const selectNatural = (s: GameState, id: string): number => naturalLevel(
 export function selectLevelExact(s: GameState, id: string): number {
   return levelWithNatural(selectSkillXp(s, id), selectNatural(s, id));
 }
+
+/**
+ * Temple field basics (D-615): the floor a Temple-trained Jedi's field skills never fall below, by the training age through the Initiate
+ * years (0 for any other skill, path, or a character with no training start). Not the trained level: XP, rust, the pace and the
+ * calibration read selectLevelExact; checks, the duel and the sheet read the usable level.
+ */
+export function selectTempleBasics(s: GameState, id: string): number {
+  const c = s.character;
+  if (c.path !== 'jedi' || c.trainingStartAge === null || !isTempleBasicsSkill(id)) return 0;
+  return templeBasicsFloor(selectTrainingAge(s), trainingAge(speciesDef(c.speciesId), c.trainingStartAge));
+}
+
+/** The level a skill is used at (D-615): the trained level, or the Temple basics floor when that is higher. */
+export const selectUsableLevel = (s: GameState, id: string): number => Math.max(selectLevelExact(s, id), selectTempleBasics(s, id));
 
 /** The displayed level (floor). */
 export const selectLevel = (s: GameState, id: string): number => Math.floor(selectLevelExact(s, id) + 1e-9);
@@ -42,8 +57,16 @@ export const selectBodyAgeNow = (s: GameState): number => bodyAge(speciesDef(sel
 export const selectAgeing = (s: GameState): Ageing => s.progression.ageing ?? assumedAgeing(selectBodyAgeNow(s));
 export const selectBodyCap = (s: GameState, stat: PhysicalStat): number => bodyCapAt(selectSpeciesId(s), stat, selectAgeing(s).bodyAge);
 
-/** Physical performance = min(level less the age loss, body cap) + Force boost; other skills are their level. */
+/**
+ * Physical performance = min(level less the age loss, body cap) + Force boost; other skills are their level, or the Temple basics floor
+ * when that is higher (D-615: a usable level; none of its skills is physical).
+ */
 export function selectPerformance(s: GameState, id: string): number {
+  return Math.max(selectTrainedPerformance(s, id), selectTempleBasics(s, id));
+}
+
+/** The performance of the trained level alone (no Temple basics floor): what training's own challenge reads (D-615). */
+export function selectTrainedPerformance(s: GameState, id: string): number {
   const level = selectLevelExact(s, id);
   if (SKILL_BY_ID.get(id)?.category !== 'physical') return level;
   const stat = id as PhysicalStat;
@@ -90,6 +113,8 @@ export interface SkillView {
   performance: number;
   rust: number;
   tier: TierName;
+  /** The Temple basics floor (D-615), 0 when none; the sheet shows it when it is above the trained level. */
+  basics: number;
 }
 
 /** Every skill the character has (trained XP or a natural baseline), for the sheet and the prompt. */
@@ -98,11 +123,12 @@ export function selectSkillViews(s: GameState): SkillView[] {
   for (const sk of SKILLS) {
     const xp = selectSkillXp(s, sk.id);
     const natural = selectNatural(s, sk.id);
-    if (xp <= 0 && natural <= 0) continue;
+    const basics = selectTempleBasics(s, sk.id);
+    if (xp <= 0 && natural <= 0 && basics <= 0) continue;
     const exact = levelWithNatural(xp, natural);
     const level = Math.floor(exact + 1e-9);
     const xpTotal = xpForLevel(natural) + xp;
-    out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp, xpTotal, levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural, performance: selectPerformance(s, sk.id), rust: selectRust(s, sk.id), tier: tierOf(level) });
+    out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp, xpTotal, levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural, performance: selectPerformance(s, sk.id), rust: selectRust(s, sk.id), tier: tierOf(level), basics });
   }
   return out;
 }

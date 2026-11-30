@@ -28,7 +28,7 @@ import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { preRuusan } from '../../data/padawanPath.config';
 import { selectCharacter } from '../character/selectors';
 import type { SpeciesId } from '../../data/entities.config';
-import { covertEscalation, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialsHeldUntil } from './rules';
+import { covertEscalation, initiateFirstTest, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialsHeldUntil } from './rules';
 import {
   selectAheadYears,
   selectBypassUnmet,
@@ -113,7 +113,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         if (block) return { reject: `${TRIALS[t].name}: ${block}` };
         // Before the Ruusan Reformation the second test is the lightsaber build (D-611): while it waits, the Trials are under way.
         if (t === 'initiate' && ctx.state.padawanPath?.gathering.status === 'trialBuild') return { reject: `${TRIALS[t].name}: the second test, the lightsaber build, is under way (design the hilt on the Rank card)` };
-        const def = TRIALS[t];
+        // Before the Reformation the build is the second test and the first leaves the build's check to it (D-614).
+        const def = t === 'initiate' ? initiateFirstTest(TRIALS[t], preRuusan(dateFromAbsDay(ctx.state.clock.now.day).year)) : TRIALS[t];
         // Flesh starts the scene fatigued: efficiency at f 0.8 (rolls.md §1: x(1 - 0.25 (1 - e)), e(0.8) = 0.367).
         const fatigue = def.startF !== undefined ? 1 - 0.25 * (1 - efficiency(def.startF)) : 1;
         const levelOf = (skill: string): number => (skill.startsWith('$') ? selectMinimumLevel(ctx.state, skill) : selectLevelExact(ctx.state, skill)) * fatigue;

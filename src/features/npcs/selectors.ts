@@ -15,6 +15,7 @@ import { PRIME_H } from '../../data/ageing.config';
 import { CLASS_HEROES, PAST_SHEET } from '../../data/canon/growthCap';
 import { bodyCapAt } from '../../engine/species';
 import { isOutsideForce } from '../../engine/speed';
+import { templeBasicsFloor, withTempleBasics } from '../../engine/templeBasics';
 import { canonLevelsAt, canonLevelsDiverged, type CanonStatDeps } from '../../engine/canonStats';
 import { canonFallBby, canonLivedAgeAt, canonRankAt, withoutDeath } from '../../engine/canonRoster';
 import { ROLE_RANK } from '../../data/npcGen.config';
@@ -234,7 +235,9 @@ export function selectNpcLevels(s: GameState, id: string): Readonly<Record<strin
   const gen = selectNpcGen(s, id);
   const levels = gen ? npcLevelsFor(gen, n.speciesId, selectNpcAgeOrDefault(s, id), s.clock.now.day) : {};
   // A figure the lore knows with no sheet in the game (Sidious) is a canon Force user too (D-497).
-  return gen && n.canonId ? withForceSpeed(null, gen.archetype, levels) : levels;
+  if (gen && n.canonId) return withForceSpeed(null, gen.archetype, levels);
+  // A generated Temple-trained Jedi has the Temple basics floor (D-615), by its training age; canon figures keep their sheets.
+  return gen && gen.path === 'jedi' ? withTempleBasics(levels, templeBasicsFloor(trainingAge(speciesDef(creationSpecies(n.speciesId)), selectNpcAgeOrDefault(s, id)), gen.startAge)) : levels;
 }
 
 export const selectNpcLevel = (s: GameState, id: string, skillId: string): number => selectNpcLevels(s, id)[skillId] ?? 0;

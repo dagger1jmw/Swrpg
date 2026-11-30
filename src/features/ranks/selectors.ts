@@ -331,3 +331,5 @@ export function selectInitiateCompetence(s: GameState): { met: number; need: num
 }
 
 export { selectionChance } from './rules';
+/** The lightsaber build's check (D-614), rolled by the Padawan path: the Initiate Trials' Force Control check alone. */
+export { buildTrial, rollTrial } from './rules';

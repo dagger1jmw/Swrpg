@@ -57,6 +57,9 @@ export const profileSchema = z.object({
   ffaStood: z.boolean(),
   /** Exchanges fought pushing through (the temper record reads it, D-610). Absent on older records. */
   pushes: z.number().int().optional(),
+  /** Taunts made in the bouts, and bouts lost gracefully (lost, not given up, in a round without a taunt): a Proud Initiate's humility record (D-616). Absent on older records. */
+  taunts: z.number().int().optional(),
+  graceful: z.number().int().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
@@ -74,6 +77,8 @@ export const roundStatsSchema = z.object({
   pushes: z.number().int(),
   surrenders: z.number().int(),
   ffa: z.boolean(),
+  taunts: z.number().int().optional(),
+  graceful: z.number().int().optional(),
 });
 
 export const tournamentRecordSchema = z.object({
@@ -107,8 +112,13 @@ export const tournamentRunSchema = z.object({
 });
 export type TournamentRun = z.infer<typeof tournamentRunSchema>;
 
-/** A temper moment the narrator logged (D-610): a calm one or an outburst, with the day. */
-export const temperEntrySchema = z.object({ day: z.number().int(), kind: z.enum(['calm', 'outburst']), why: z.string().max(120) });
+/**
+ * A temper moment the narrator logged (D-610): a calm one or an outburst, with the day. For a Proud Initiate (D-616) the humility
+ * record's moments: humble (accepting correction, losing gracefully) or gloat (gloating, a taunt).
+ */
+export const TEMPER_KINDS = ['calm', 'outburst', 'humble', 'gloat'] as const;
+export type TemperKind = (typeof TEMPER_KINDS)[number];
+export const temperEntrySchema = z.object({ day: z.number().int(), kind: z.enum(TEMPER_KINDS), why: z.string().max(120) });
 
 /** A master chosen early from afar (D-610 a): how the new Padawan reaches them. */
 export const joiningSchema = z.object({

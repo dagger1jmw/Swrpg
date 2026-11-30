@@ -11,14 +11,14 @@ import { selectCharacter } from '../character/selectors';
 import { selectHasFlag } from '../flags/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectNpcs } from '../npcs/selectors';
-import { selectLevelExact } from '../progression/selectors';
+import { selectLevelExact, selectUsableLevel } from '../progression/selectors';
 import { archetypeDef } from '../../data/archetypes';
 import { selectHighestForm, selectMinimumLevel, selectRank, selectSide, selectStanding } from '../ranks/selectors';
 
 const yearNow = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
 
 /** The strongest fighting skill: a form, melee or blaster. */
-const selectCombatLevel = (s: GameState): number => Math.max(selectHighestForm(s), selectLevelExact(s, 'melee'), selectLevelExact(s, 'blaster'));
+const selectCombatLevel = (s: GameState): number => Math.max(selectHighestForm(s), selectUsableLevel(s, 'melee'), selectLevelExact(s, 'blaster'));
 
 /** A Jedi, a Sith or another trained in the Force; never a career character (D-493). */
 const isForceUser = (s: GameState): boolean => archetypeDef(selectCharacter(s).archetype).path !== 'career';

@@ -23,7 +23,7 @@ import { selectPath } from '../character/selectors';
 import { selectNow } from '../clock/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
-import { selectLevelExact, selectPerformance } from '../progression/selectors';
+import { selectLevelExact, selectPerformance, selectUsableLevel } from '../progression/selectors';
 import { buildContext, buildNpcFighter } from './build';
 import type { Hold, Pursuit } from './combat';
 
@@ -118,7 +118,7 @@ const CONCEAL_MIN_STEALTH = 20;
  * who has learned to go unseen (invented).
  */
 export function selectConcealment(s: GameState): number {
-  const stealth = selectLevelExact(s, 'stealth');
+  const stealth = selectUsableLevel(s, 'stealth');
   return selectPath(s) === 'career' || stealth < CONCEAL_MIN_STEALTH ? 0 : (stealth + selectLevelExact(s, 'forceControl')) / 2;
 }
 

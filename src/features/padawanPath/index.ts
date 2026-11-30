@@ -13,7 +13,7 @@ import type { FeatureModule, GameEvent, HandleResult } from '../../state/types';
 import { selectTrainingAge } from '../character/selectors';
 import { selectHasFlag } from '../flags/selectors';
 import { isTrainingDay } from '../routines/selectors';
-import { CAVE_APPROACHES, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type CaveApproach, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
+import { CAVE_APPROACHES, TEMPER_KINDS, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type CaveApproach, type TemperKind, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
 import {
   buildRoll, caveNudge, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
   temperTrack, tournamentDay, tournamentEntrants, type MasterCandidate,
@@ -33,7 +33,7 @@ function nextFreeDay(s: GameState, from: number): number {
 }
 
 /** A temper moment appended (the last 20 kept). */
-const withTemper = (slice: PadawanPathSlice, day: number, kind: 'calm' | 'outburst', why: string): PadawanPathSlice => ({ ...slice, temper: [...(slice.temper ?? []), { day, kind, why: why.slice(0, 120) }].slice(-20) });
+const withTemper = (slice: PadawanPathSlice, day: number, kind: TemperKind, why: string): PadawanPathSlice => ({ ...slice, temper: [...(slice.temper ?? []), { day, kind, why: why.slice(0, 120) }].slice(-20) });
 
 /**
  * The choosing after a tournament (or on a selection day on the record): the master, the other entrants, the record, the notes.
@@ -101,11 +101,12 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         const approach = e['approach'] as CaveApproach;
         const c = chooseCrystal(ctx.state, g.site);
         const grew = g.obstacle.growth === approach;
-        // Growing past a temper's obstacle is a calm handling of a trait moment (the temper record, D-610).
+        // Growing past a temper's obstacle is a calm handling of a trait moment (the temper record, D-610); past pride's, a humble one (D-616).
         const calm = grew && g.obstacle.traitId !== null && TEMPER_TRACK[g.obstacle.traitId] !== undefined;
+        const kind: TemperKind = g.obstacle.traitId === 'proud' ? 'humble' : 'calm';
         const base = { ...slice, gathering: { ...g, status: 'crystal' as const, approach, crystalId: c.crystal.id, crystalName: c.name, colour: c.colour } };
         return {
-          slice: calm ? withTemper(base, ctx.state.clock.now.day, 'calm', 'grew past the cave of the Gathering') : base,
+          slice: calm ? withTemper(base, ctx.state.clock.now.day, kind, 'grew past the cave of the Gathering') : base,
           emit: [...caveNudge(g.obstacle, approach), { type: 'flagSet', flag: 'gatheringDone' }],
           notes: [`the Gathering: ${g.obstacle.text}; met by ${approach}${grew ? ' (it grows past it)' : ''}. The crystal chose: ${c.name}, ${c.colour}`],
         };
@@ -136,7 +137,7 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         };
       },
     },
-    /** The player's design: the build rolls Repair and Force Control (as the Gathering's build, or as the second Initiate Trial). */
+    /** The player's design: the build rolls Force Control (D-614; as the Gathering's build, or as the second Initiate Trial). */
     lightsaberDesigned: {
       schema: z.object({ type: z.literal('lightsaberDesigned'), design: hiltDesignSchema }),
       sources: ['player'],
@@ -146,7 +147,7 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         if (g.status === 'rebuild') return { slice: { ...slice, gathering: { ...g, design } }, notes: [`the new design waits for the rebuild on ${formatDate(g.rebuildDay ?? ctx.state.clock.now.day)}`] };
         if ((g.status !== 'crystal' && g.status !== 'trialBuild') || !g.crystalId) return { reject: 'there is no crystal waiting for a hilt' };
         const b = buildRoll(ctx.state, ctx.state.meta.rngState);
-        const card = b.cards.map((c) => `${c.label} ${c.total.toFixed(1)} vs DC ${c.dc} ${c.success ? 'pass' : 'fail'}`).join('; ');
+        const card = b.line;
         const added: GameEvent = { type: 'lightsaberAdded', crystalId: g.crystalId, crystalName: g.crystalName ?? g.crystalId, colour: g.colour ?? 'blue', design };
         // The second Initiate Trial (D-611): a failed build is a failed Trials attempt (the crystal is kept for the retake).
         if (g.status === 'trialBuild') {
@@ -204,15 +205,20 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
     },
     /**
      * The narrator logs a temper moment of an Initiate on the ambition or temper track (D-610): a calm handling of a provocation or a
-     * trait moment, or an anger outburst. The masters' choosing reads the record; it never changes a trait, stat or skill.
+     * trait moment, or an anger outburst; for a Proud Initiate (D-616) a humble moment (accepting correction, losing gracefully) or a
+     * gloat (gloating, a taunt). The masters' choosing reads the record; it never changes a trait, stat or skill.
      */
     temperShown: {
-      schema: z.object({ type: z.literal('temperShown'), kind: z.enum(['calm', 'outburst']), why: z.string().min(1).max(120) }),
+      schema: z.object({ type: z.literal('temperShown'), kind: z.enum(TEMPER_KINDS), why: z.string().min(1).max(120) }),
       sources: ['ai', 'engine'],
       narrative: (s) => s.character.path === 'jedi' && s.ranks.rank === 'initiate' && temperTrack(s) !== null,
       handle: (slice, e, ctx): R => {
-        if (!temperTrack(ctx.state)) return { reject: 'temperShown is for an Initiate who is Ambitious, Hot-headed or Reckless' };
-        return { slice: withTemper(slice, ctx.state.clock.now.day, e['kind'] as 'calm' | 'outburst', String(e['why'])), notes: [`temper on record: ${String(e['kind'])} (${String(e['why'])})`] };
+        const t = temperTrack(ctx.state);
+        if (!t) return { reject: 'temperShown is for an Initiate who is Ambitious, Hot-headed, Reckless or Proud' };
+        const kind = e['kind'] as TemperKind;
+        const proud = t.trait === 'proud';
+        if (proud !== (kind === 'humble' || kind === 'gloat')) return { reject: proud ? 'the record of a Proud Initiate is humility: send humble or gloat' : 'send calm or outburst (humble and gloat are for a Proud Initiate)' };
+        return { slice: withTemper(slice, ctx.state.clock.now.day, kind, String(e['why'])), notes: [`temper on record: ${String(e['kind'])} (${String(e['why'])})`] };
       },
     },
     /** Engine: the Corps chance fired (D-612): a Knight on a mission crosses the character's path at the posting; a crisis tests them. */
@@ -322,7 +328,7 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         const m = early.master;
         const free = s.duty?.status === 'home' && !s.duty.posting && !s.duty.off;
         const escort = free && early.daysLeft >= EARLY_SELECTION.escortFromDays;
-        const reason = `${m.name} (a ${m.type} like you, away on a mission to ${m.away}) chose you early: too far ahead to wait another year; your ${temperTrack(s)?.track === 'fire' ? 'fire' : 'ambition'} read as a student above the others. ${escort ? `You are sent, escorted, to join them on ${m.away}.` : `They collect you at their mission's end (${formatDate(day + early.daysLeft)}).`}`;
+        const reason = `${m.name} (a ${m.type} like you, away on a mission to ${m.away}) chose you early: too far ahead to wait another year; your ${temperTrack(s)?.trait === 'proud' ? 'pride' : temperTrack(s)?.track === 'fire' ? 'fire' : 'ambition'} read as a student above the others. ${escort ? `You are sent, escorted, to join them on ${m.away}.` : `They collect you at their mission's end (${formatDate(day + early.daysLeft)}).`}`;
         emit.push(...masterEvents(m, `chose the character early, from a mission on ${m.away}`));
         next = {
           ...next,
@@ -373,7 +379,11 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
     if (j && s.ranks.rank === 'padawan') lines.push(`THE ABSENT MASTER (the code's): ${j.master} chose the character early from a mission on ${j.world}; ${j.mode === 'escort' ? 'the character is sent, escorted, to join them' : `they collect the character at the mission's end (${formatDate(j.untilDay)})`}.`);
     const reason = selectMasterReason(s);
     if (reason) lines.push(`THE MASTER (the code's; play the meeting, never change who): ${reason}`);
-    if (temperTrack(s) && s.ranks.rank === 'initiate' && s.character.path === 'jedi') lines.push('TEMPER (the masters watch an Initiate on the ambition or temper track): send temperShown (calm or outburst) when the scene shows the character handling a provocation calmly or losing their temper.');
+    const track = temperTrack(s);
+    if (track && s.ranks.rank === 'initiate' && s.character.path === 'jedi')
+      lines.push(track.trait === 'proud'
+        ? 'PRIDE (the masters watch a Proud Initiate for humility): send temperShown humble when the scene shows the character losing gracefully or accepting correction, gloat when they gloat over a win or taunt someone.'
+        : 'TEMPER (the masters watch an Initiate on the ambition or temper track): send temperShown (calm or outburst) when the scene shows the character handling a provocation calmly or losing their temper.');
     return lines.length ? lines.join('\n') : null;
   },
 };

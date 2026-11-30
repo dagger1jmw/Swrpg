@@ -315,6 +315,8 @@ export interface DuelState {
   end: DuelEnd | null;
   log: readonly ExchangeRecord[];
   rng: RngState;
+  /** Taunts the player (side A) made in this duel (D-616: a Proud Initiate's humility record reads them). Absent: none. */
+  tauntsA?: number;
 }
 
 const clampTrack = (v: number): number => Math.max(-ADVANTAGE_MAX, Math.min(ADVANTAGE_MAX, v));

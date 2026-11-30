@@ -7,8 +7,8 @@ import { APPRENTICESHIPS } from '../../data/canon/apprenticeships';
 import { INITIATE_TRIALS } from '../../data/rankMinimums';
 import { CANON_NPCS } from '../../data/canonNpcs';
 import {
-  CANON_UNORTHODOX, CHOOSE_CHANCE, CHOOSE_CHANCE_RECORD, CORPS_CRISES, CORPS_ENCOUNTER, CORPS_MISSIONS, CRYSTAL_ROLL, CURVED_HILT_MAKASHI, EARLY_SELECTION, ENTRANT_NAMES, FIELD_BAND, FIELD_BASE, FIELD_TRAIT_LEAN, GATHERING,
-  GATHERING_SITES, LIGHTSABER_BUILD, MASTER_FLAGS, MASTER_NAMES, MASTER_TEMPERAMENTS, MASTER_TOPUP_SPREAD, RECORD_STRENGTH, SELECTION_WEIGHTS, SITE_COLOURS, TEMPER, TEMPER_TRACK, TEMPERAMENT_COMPLEMENTS,
+  CANON_UNORTHODOX, CHOOSE_CHANCE, HUMILITY, CHOOSE_CHANCE_RECORD, CORPS_CRISES, CORPS_ENCOUNTER, CORPS_MISSIONS, CRYSTAL_ROLL, CURVED_HILT_MAKASHI, EARLY_SELECTION, ENTRANT_NAMES, FIELD_BAND, FIELD_BASE, FIELD_TRAIT_LEAN, GATHERING,
+  GATHERING_SITES, MASTER_FLAGS, MASTER_NAMES, MASTER_TEMPERAMENTS, MASTER_TOPUP_SPREAD, RECORD_STRENGTH, SELECTION_WEIGHTS, SITE_COLOURS, TEMPER, TEMPER_TRACK, TEMPERAMENT_COMPLEMENTS,
   TOP_MASTERS, TOURNAMENT, TYPE_OF_ARCHETYPE, preRuusan, type HiltDesign, type JediType,
 } from '../../data/padawanPath.config';
 import { crystalAvailability, crystalNameAt, crystalsFromWorld, type Crystal } from '../../data/crystals';
@@ -31,7 +31,8 @@ import { buildContext, buildPlayerFighter, fighterFromLevels } from '../combat/s
 import { sameNamed, selectHomeBase } from '../duty/selectors';
 import { creationSpecies, npcLevelsFor, selectNpcs } from '../npcs/selectors';
 import { selectLevelExact, selectPerformance } from '../progression/selectors';
-import { selectRecordPercentiles, selectStanding } from '../ranks/selectors';
+import { TRIALS } from '../../data/ranks.config';
+import { buildTrial, rollTrial, selectRecordPercentiles, selectStanding } from '../ranks/selectors';
 import { selectTraitHoldings } from '../traits/selectors';
 import type { CaveApproach, CorpsEncounter, Gathering, PadawanPathSlice, Profile } from './padawanPath';
 
@@ -110,17 +111,16 @@ export function chooseCrystal(s: GameState, site: string): { crystal: Crystal; n
   return { crystal, name: crystalNameAt(crystal, year), colour };
 }
 
-/** The build: Repair and Force Control checks; both must pass. A failure keeps the crystal and waits for the next free day. */
-export function buildRoll(s: GameState, rng: RngState): { ok: boolean; cards: CheckCard[]; rng: RngState } {
-  const cards: CheckCard[] = [];
-  let r = rng;
-  for (const [skillId, rating] of [['repair', LIGHTSABER_BUILD.repairRating], ['forceControl', LIGHTSABER_BUILD.forceControlRating]] as const) {
-    // At the build's own ratings (m9-padawan-tune: a difficulty word here mapped 10 and 30 to the ratings 30 and 50).
-    const [card, next] = checkRating(r, { label: `Build the lightsaber: ${skillId === 'repair' ? 'Repair' : 'Force Control'}`, skillId, levelInputs: { level: selectPerformance(s, skillId), woundPenalty: 0, rust: 0, vitalitySpent: false, fatigueEfficiency: 1 }, modifiers: [], rating, notes: [] });
-    cards.push(card);
-    r = next;
-  }
-  return { ok: cards.every((c) => c.success), cards, rng: r };
+/**
+ * The build (m9-padawan-tune2, D-614): a lightsaber is built through the Force, so the build rolls Force Control only, in every era, as
+ * the Initiate Trials' Force Control check (readiness-shaped: the needed roll at the minimum, the readiness bonus to the full gain, a
+ * natural 1 fails). Repair never enters it. A failure keeps the crystal (the Gathering: rebuilt on the next free day; before the
+ * Reformation: a failed Trials attempt).
+ */
+export function buildRoll(s: GameState, rng: RngState): { ok: boolean; line: string; rng: RngState } {
+  const r = rollTrial(rng, buildTrial(TRIALS.initiate), (id) => selectLevelExact(s, id), 0);
+  const line = r.rolls.map((x) => `Build the lightsaber: Force Control ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}${x.natural === 'nat1' ? ' (a natural 1)' : ''}`).join('; ');
+  return { ok: r.passed, line, rng: r.rng };
 }
 
 /** The curved hilt's bonus to the Makashi level a duel reads (D-604), from the character's own built lightsaber. */
@@ -443,6 +443,38 @@ export function levelHeadedness(s: GameState, p: Profile | null, sinceDay: numbe
 }
 
 /**
+ * A Proud Initiate's humility record (D-616), -1..1: bouts lost gracefully and humble moments (accepting correction) for it, taunts in
+ * the bouts and gloats against it (either a confirmed flaw). Composure and restraint are the temper's record, not pride's.
+ */
+export function humilityRecord(s: GameState, p: Profile | null, sinceDay: number): { L: number; noticed: string | null; flaw: boolean } {
+  const log = (s.padawanPath?.temper ?? []).filter((t) => t.day >= sinceDay);
+  const humble = log.filter((t) => t.kind === 'humble').length;
+  const gloats = log.filter((t) => t.kind === 'gloat').length;
+  const taunts = p?.taunts ?? 0;
+  const graceful = Math.min(HUMILITY.gracefulMax, HUMILITY.gracefulLoss * (p?.graceful ?? 0));
+  const moments = Math.max(-1, Math.min(HUMILITY.momentsMax, HUMILITY.humble * humble + HUMILITY.gloat * gloats));
+  const L = Math.max(-1, Math.min(1, graceful + moments + HUMILITY.taunt * taunts));
+  const flaw = gloats > 0 || taunts > 0;
+  const noticed = gloats > 0
+    ? 'the masters noted your pride: gloating is on record'
+    : taunts > 0
+      ? 'the masters noted your taunts in the bouts'
+      : L >= 0.4
+        ? 'your humility since last year was noticed'
+        : null;
+  return { L, noticed, flaw };
+}
+
+/** The record a track Initiate's recovery reads (D-616): humility for Proud, level-headedness for the others. */
+export function temperRecord(s: GameState, p: Profile | null, sinceDay: number): { L: number; noticed: string | null; flaw: boolean } {
+  return temperTrack(s)?.trait === 'proud' ? humilityRecord(s, p, sinceDay) : levelHeadedness(s, p, sinceDay);
+}
+
+/** The trait's word for the Rank card (D-616: pride for Proud). */
+const temperWord = (t: { trait: string; track: 'ambition' | 'fire' }): { fire: string; weighed: string } =>
+  t.trait === 'proud' ? { fire: 'pride', weighed: 'pride' } : t.track === 'ambition' ? { fire: 'ambition', weighed: 'ambition' } : { fire: 'fire', weighed: 'temper' };
+
+/**
  * The trait's effect on the chance (D-610): a talented track Initiate has none (the unconventional masters weigh them higher
  * instead); an untalented one -15% at the first selection, then the penalty halves each time and the level-headedness record moves
  * it either way (a composed year turns it into a bonus, a confirmed flaw deepens it). Never below the floor: never denial.
@@ -450,10 +482,10 @@ export function levelHeadedness(s: GameState, p: Profile | null, sinceDay: numbe
 export function temperEffect(s: GameState, p: Profile | null, k: number, sinceDay: number): { mult: number; talented: boolean; note: string | null } {
   const t = temperTrack(s);
   if (!t) return { mult: 1, talented: false, note: null };
-  const words = t.track === 'ambition' ? 'ambition' : 'fire';
-  if (talentScore(s, p) >= TEMPER.backsAt) return { mult: 1, talented: true, note: `your ${words} read as a student above the others, who needs the right guidance` };
-  if (k <= 1) return { mult: TEMPER.firstPenalty, talented: false, note: `the masters weighed your ${t.track === 'ambition' ? 'ambition' : 'temper'} against what your record shows` };
-  const lh = levelHeadedness(s, p, sinceDay);
+  const words = temperWord(t);
+  if (talentScore(s, p) >= TEMPER.backsAt) return { mult: 1, talented: true, note: `your ${words.fire} read as a student above the others, who needs the right guidance` };
+  if (k <= 1) return { mult: TEMPER.firstPenalty, talented: false, note: `the masters weighed your ${words.weighed} against what your record shows` };
+  const lh = temperRecord(s, p, sinceDay);
   const base = 1 - (1 - TEMPER.firstPenalty) * Math.pow(TEMPER.penaltyDecay, k - 1);
   const mult = Math.max(TEMPER.floor, Math.min(TEMPER.ceiling, base + TEMPER.recordWeight * lh.L));
   return { mult, talented: false, note: lh.noticed };
@@ -621,7 +653,7 @@ export function corpsResolve(s: GameState, approach: 'steady' | 'bold' | 'wait',
   };
   const composure = roll('willpower', CORPS_ENCOUNTER.composureRating, 'Keep your composure in the crisis: Willpower');
   const judgement = roll('forceSense', CORPS_ENCOUNTER.judgementRating, 'Read what the crisis needs: Force Sense');
-  const lh = levelHeadedness(s, null, s.clock.now.day - DAYS_PER_YEAR);
+  const lh = temperRecord(s, null, s.clock.now.day - DAYS_PER_YEAR);
   const growth = approach === 'steady' && composure.success && judgement.success && !lh.flaw;
   const cards = [composure, judgement].map((c) => `${c.label} ${c.total.toFixed(1)} vs DC ${c.dc} ${c.success ? 'pass' : 'fail'}`).join('; ');
   const why = growth
@@ -629,7 +661,7 @@ export function corpsResolve(s: GameState, approach: 'steady' | 'bold' | 'wait',
     : approach !== 'steady'
       ? `the ${approach === 'bold' ? 'rash' : 'hesitant'} way the crisis was met`
       : lh.flaw
-        ? 'a temper still on record'
+        ? temperTrack(s)?.trait === 'proud' ? 'pride still on record' : 'a temper still on record'
         : 'the crisis got the better of the character';
   return { chosen: growth, line: `${cards}; ${growth ? 'growth shown' : 'no growth shown'}: ${why}`, rng: r };
 }

@@ -280,7 +280,10 @@ function skillsLine(state: GameState): string {
     .filter((v) => v.level >= 1)
     .sort((a, b) => b.levelExact - a.levelExact)
     .slice(0, 14);
-  return `Skills by tier: ${views.length ? views.map((v) => `${v.name} ${v.tier}`).join(', ') : 'none trained'}`;
+  // The Temple basics floor (D-615): the field skills a Temple-trained Jedi can do at a basic level whatever the training shows.
+  const basics = selectSkillViews(state).filter((v) => v.basics > v.levelExact && v.basics >= 1);
+  const floorLine = basics.length ? `; Temple basics (field skills at a basic level from the Initiate years): ${basics.map((v) => v.name).join(', ')} at ${Math.floor(basics[0]!.basics + 1e-9)}` : '';
+  return `Skills by tier: ${views.length ? views.map((v) => `${v.name} ${v.tier}`).join(', ') : 'none trained'}${floorLine}`;
 }
 
 function beatsLines(state: GameState): string[] {

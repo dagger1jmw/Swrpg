@@ -24,7 +24,9 @@ describe('battle turns through the pipeline', () => {
     const router = createModelRouter({ getLists: () => getSettings().modelLists, getLimits: () => getSettings().limits, getUsage: () => store.usage, getQuota: () => store.quota, setQuota: (q) => (store.quota = q), now: () => 0 });
     let ms = Date.UTC(2026, 10, 26);
     const requests: string[] = [];
-    const deps: TurnDeps = { registry: REGISTRY, provider, router, storage: createMemoryStorage(), getSettings, wallClock: () => ({ ms: (ms += 1000), iso: new Date(ms).toISOString() }), onRequest: (r) => requests.push(r.messages.map((m) => m.text).join('\n')) };
+    // Narrator calls only: a 30-turn chapter's summary call is not narration (m9-padawan-tune2: with the Temple Piloting floor, D-615,
+    // the Knight's fight outlasts 30 turns).
+    const deps: TurnDeps = { registry: REGISTRY, provider, router, storage: createMemoryStorage(), getSettings, wallClock: () => ({ ms: (ms += 1000), iso: new Date(ms).toISOString() }), onRequest: (r) => { if (r.callType === 'narrative') requests.push(r.messages.map((m) => m.text).join('\n')); } };
     const base = createInitialState<GameState>(REGISTRY, { campaignId: 'c', branchId: 'b', seed: 'bp', start: { day: START, second: 8 * 3600 }, character: { name: 'Kael', birthDay: START - 30 * 368, path: 'jedi', archetype: 'jediGuardian', mainFormId: 'soresu', trainingStartAge: 4 }, rank: 'knight' });
     const state = applyEvents(REGISTRY, base, [{ type: 'shipBattleProposed', what: 'enemy: two Imperial Supremacy fighters; mine: Aurek' }], { source: 'dev' }).state;
     let session: Session = { state, history: [], campaign: { campaignId: 'c', name: 'Kael', createdAt: 'x', lastPlayedAt: 'x' } };

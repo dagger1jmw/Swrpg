@@ -159,7 +159,7 @@ export function runSequence(
       success = u.total >= d.total && u.natural !== 'nat1';
       // A first use jumps toward the strike, at most FIRST_USE_MAX_GAIN steps in one move (D-220).
       const gain = success ? (firstUse ? Math.min(FIRST_USE_MAX_GAIN, Math.max(CIRCUMSTANCE.openingAdvantage, STRIKE_AT - duel.advantage)) : CIRCUMSTANCE.openingAdvantage) : 0;
-      st = { ...st, duel: { ...duel, rng: r2, advantage: Math.min(5, duel.advantage + gain) } };
+      st = { ...st, duel: { ...duel, rng: r2, advantage: Math.min(5, duel.advantage + gain), ...(step.tactic === 'taunt' ? { tauntsA: (duel.tauntsA ?? 0) + 1 } : {}) } };
       note = `${success ? 'an opening' : 'seen through'}: ${duel.a.name} d20 ${u.d20} = ${u.total.toFixed(1)} vs ${target.name} d20 ${d.d20} = ${d.total.toFixed(1)} (margin ${(u.total - d.total).toFixed(1)})`;
     } else if (step.kind === 'forceAction') {
       let size: ObjectSize | undefined;

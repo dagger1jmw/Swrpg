@@ -171,6 +171,22 @@ export function rollTrial(rng: RngState, def: TrialDef, levelOf: (skill: string)
 }
 
 /**
+ * The Initiate Trials as attempted at a date (D-614): from the Ruusan Reformation on, as defined; before it the build is the second
+ * test, so the first test leaves the build's check (Force Control) to it and the whole attempt is still two readiness checks.
+ */
+export function initiateFirstTest(def: TrialDef, preReformation: boolean): TrialDef {
+  if (!preReformation || !def.buildCheck) return def;
+  const checks = def.checks.filter((c) => c.skill !== def.buildCheck);
+  return { ...def, checks, need: Math.max(0, def.need - (def.checks.length - checks.length)) };
+}
+
+/** The lightsaber build as a check (D-614): the Initiate Trials' Force Control check alone, readiness-shaped (a natural 1 fails), no competence. */
+export function buildTrial(def: TrialDef): TrialDef {
+  const { competence: _c, ...rest } = def;
+  return { ...rest, checks: def.checks.filter((c) => c.skill === def.buildCheck), need: 1 };
+}
+
+/**
  * Basic competence (D-459): how many form groups reach the floor (a group reads its best form). Only the forms that exist
  * at the year count (D-463); with fewer groups, all but one are needed (4 of 5 when all exist).
  */

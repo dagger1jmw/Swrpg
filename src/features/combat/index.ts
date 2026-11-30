@@ -31,7 +31,7 @@ import { selectPath } from '../character/selectors';
 import { selectNow } from '../clock/selectors';
 import { selectFatigue, selectMaxVitality } from '../health/selectors';
 import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
-import { selectCI, selectLevelExact, selectPerformance } from '../progression/selectors';
+import { selectCI, selectLevelExact, selectPerformance, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
@@ -121,7 +121,7 @@ function startFight(s: GameState, spec: PendingFight, fightId: string): { active
   let surprise: 'A' | 'B' | null = null;
   if (spec.ambushClaim && opponents.length) {
     const stealth = Math.max(...spec.opponentRefs.map((id) => selectNpcLevels(s, id)['stealth'] ?? 0), 0);
-    const [d, r1] = basicRoll(rng, Math.max(player.forceSense, selectLevelExact(s, 'investigation')), []);
+    const [d, r1] = basicRoll(rng, Math.max(player.forceSense, selectUsableLevel(s, 'investigation')), []);
     const [a, r2] = basicRoll(r1, stealth, []);
     rng = r2;
     if (a.total > d.total) {

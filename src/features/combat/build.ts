@@ -32,7 +32,7 @@ import { selectArchetype, selectCharacter, selectPath } from '../character/selec
 import { selectLasting, selectMaxVitality, selectSuppression, selectVitality, selectWounds } from '../health/selectors';
 import { selectCurrentLocation } from '../locations/selectors';
 import { npcLevelsFor, selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
-import { capacityEndurance, selectCapacities, selectGriefMult, selectLevelExact, selectPerformance, selectRust, selectStateOfMind } from '../progression/selectors';
+import { capacityEndurance, selectCapacities, selectGriefMult, selectLevelExact, selectPerformance, selectRust, selectStateOfMind, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { selectStyles } from '../progression/selectors';
 import { fightStyle } from '../../engine/martialStyles';
@@ -70,7 +70,8 @@ function combatState(s: GameState): string | null {
 export function buildPlayerFighter(s: GameState, live = false): Fighter {
   const c = selectCharacter(s);
   const loadout = loadoutFor(selectArchetype(s), live ? null : selectRank(s));
-  const { skillId, form } = fightingSkill(loadout, (id) => selectLevelExact(s, id), c.mainFormId);
+  // The usable level (D-615): a Temple-trained Jedi's Melee floor counts for fighting unarmed on Melee.
+  const { skillId, form } = fightingSkill(loadout, (id) => selectUsableLevel(s, id), c.mainFormId);
   // The character's own lightsaber with a curved hilt adds to the Makashi the duel reads (m9-padawan-path, D-604; invented).
   const own = loadout.weapon === 'lightsaber' ? selectOwnLightsaber(s) : null;
   const hilt = own?.design.style === 'curved' && skillId === 'makashi' ? CURVED_HILT_MAKASHI : 0;
@@ -116,7 +117,7 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
     forceTraits: speciesForceTraits(c.speciesId),
     speciesId: c.speciesId,
     weaponHand: c.dominantHand,
-    ...styleFor(selectStyles(s), loadout.weapon, skillId, selectLevelExact(s, 'melee')),
+    ...styleFor(selectStyles(s), loadout.weapon, skillId, selectUsableLevel(s, 'melee')),
     ...(playerEdges ? { traits: playerEdges } : {}),
   };
 }

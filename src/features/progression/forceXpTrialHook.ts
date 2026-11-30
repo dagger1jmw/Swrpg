@@ -10,7 +10,7 @@ import { FORCE_XP_TRIAL, buildExercise, drillHours, exerciseKind, gapForChalleng
 import type { GameState } from '../../state/gameState';
 import { selectPath } from '../character/selectors';
 import { selectRank } from '../ranks/selectors';
-import { selectLevelExact, selectPerformance } from './selectors';
+import { selectLevelExact, selectTrainedPerformance } from './selectors';
 
 const DAY = 86_400;
 const WAKE = 6 * 3600;
@@ -142,7 +142,7 @@ const targetGap = (row: TrialRow, effort: 'standard' | 'push', skillId: string, 
 
 /** The session's default exercise (proposal §1-3; neutral start: rating = level + the gap whose challenge is the row's target). */
 export function exerciseFor(s: GameState, skillId: string, effort: 'standard' | 'push', poolMax: number, challengeLevel?: number): Exercise {
-  const level = challengeLevel ?? selectPerformance(s, skillId);
+  const level = challengeLevel ?? selectTrainedPerformance(s, skillId);
   return buildExercise(skillId, { level, forceControl: selectLevelExact(s, 'forceControl'), poolMax, targetRating: level + targetGap(trialRow(s), effort, skillId, level) });
 }
 

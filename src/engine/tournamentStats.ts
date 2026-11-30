@@ -23,6 +23,9 @@ export interface RoundStats {
   /** Bouts given up (a surrender, or the session stopped by the player). */
   surrenders: number;
   ffa: boolean;
+  /** Taunts the player made (D-616); bouts lost to the opponent, not given up, in a round without a taunt (losing gracefully). */
+  taunts?: number | undefined;
+  graceful?: number | undefined;
 }
 
 /** One round's numbers from its log (from `fromExchange` on: a played round's log can carry earlier exchanges). */
@@ -57,11 +60,13 @@ export function roundStats(duel: DuelState, session: SparSessionState, ffa: bool
     pushes,
     surrenders: session.bouts.filter((b) => /surrender|stopped/.test(b.reason)).length,
     ffa,
+    taunts: duel.tauntsA ?? 0,
+    graceful: (duel.tauntsA ?? 0) > 0 ? 0 : session.bouts.filter((b) => b.winner === 'B' && !/surrender|stopped/.test(b.reason)).length,
   };
 }
 
 /** The performance profile from the rounds (D-605's formula, unchanged; `pushes` kept for the temper record, D-610). */
-export function profileFromRounds(rounds: readonly RoundStats[]): { bouts: number; won: number; margin: number; forceUses: number; restraint: number; composure: number; ffaWon: number; ffaStood: boolean; pushes: number } {
+export function profileFromRounds(rounds: readonly RoundStats[]): { bouts: number; won: number; margin: number; forceUses: number; restraint: number; composure: number; ffaWon: number; ffaStood: boolean; pushes: number; taunts: number; graceful: number } {
   const sum = (f: (r: RoundStats) => number): number => rounds.reduce((a, r) => a + f(r), 0);
   const strikes = sum((r) => r.strikes);
   const behind = rounds.filter((r) => r.behind).length;
@@ -78,5 +83,7 @@ export function profileFromRounds(rounds: readonly RoundStats[]): { bouts: numbe
     ffaWon: ffa?.won ?? 0,
     ffaStood: ffa ? ffa.lost === 0 : true,
     pushes,
+    taunts: sum((r) => r.taunts ?? 0),
+    graceful: sum((r) => r.graceful ?? 0),
   };
 }

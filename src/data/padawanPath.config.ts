@@ -45,8 +45,8 @@ export type HiltDesign = { style: (typeof HILT_DESIGN.style)[number]; material: 
 /** A curved hilt adds this to the Makashi level the duel reads (read as levels, not d20 points; to confirm). */
 export const CURVED_HILT_MAKASHI = 3;
 
-/** The build: Repair and Force Control checks at these ratings (DC 10 + rating / 10); both must pass. */
-export const LIGHTSABER_BUILD = { repairRating: 10, forceControlRating: 30 } as const;
+// The build (D-614) is the Initiate Trials' Force Control check (ranks.config TRIALS.initiate.buildCheck); D-604's Repair and Force Control
+// ratings are gone.
 
 /** The Apprentice Tournament: once a year at the home base, for Initiates who passed the Trials and are not chosen. */
 export const TOURNAMENT = {
@@ -138,9 +138,16 @@ export const preRuusan = (year: number): boolean => year < RUUSAN_YEAR;
 
 /**
  * Ambition and temper (Jared, 30 Nov 2026; D-610): the temperaments read on this rule and their track (Reckless rides on the
- * Hot-headed track). Proud is the candidate to join the Ambitious track (reported, not added).
+ * Hot-headed track; m9-padawan-tune2, D-616: Proud joins it too, its recovery read from humility instead of temper). Stubborn stays out.
  */
-export const TEMPER_TRACK: Readonly<Record<string, 'ambition' | 'fire'>> = { ambitious: 'ambition', hotHeaded: 'fire', reckless: 'fire' };
+export const TEMPER_TRACK: Readonly<Record<string, 'ambition' | 'fire'>> = { ambitious: 'ambition', hotHeaded: 'fire', reckless: 'fire', proud: 'fire' };
+
+/**
+ * A Proud Initiate's humility record (D-616; invented, to tune), -1..1 like the level-headedness record: each bout lost gracefully
+ * (lost, not given up, in a round without a taunt) and each humble moment (accepting correction, losing gracefully) count for it; a
+ * taunt in the bouts and a gloat count against it, and either is a confirmed flaw.
+ */
+export const HUMILITY = { gracefulLoss: 0.15, gracefulMax: 0.3, humble: 0.3, gloat: -0.8, taunt: -0.25, momentsMax: 0.6 } as const;
 export const TEMPER = {
   /** "Talent backs it": the talent score (the record percentile 60%, the tournament's win share 40%) at or above this (top 15%; invented). */
   backsAt: 0.85,

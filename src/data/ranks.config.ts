@@ -46,6 +46,11 @@ export interface TrialDef {
   retakeWaitDays?: number;
   /** No limit on failures (the Initiate Trials: the age-13 Council of Reassignment is the only end). */
   noFailureLimit?: boolean;
+  /**
+   * The check the lightsaber build is (m9-padawan-tune2, D-614): the build rolls this check alone, readiness-shaped, in every era. Before
+   * the Ruusan Reformation the build is the second test, so the first test leaves this check to it.
+   */
+  buildCheck?: string;
   note: string;
 }
 
@@ -70,6 +75,8 @@ export const TRIALS: Readonly<Record<TrialId, TrialDef>> = {
     // A failure costs about four months (a third of the 368-day year), never the career (D-602).
     retakeWaitDays: 123,
     noFailureLimit: true,
+    // m9-padawan-tune2 (Jared, D-614): a lightsaber is built through the Force; the build is this Force Control check.
+    buildCheck: 'forceControl',
     note: 'eligibility to be chosen as a Padawan (ranks.md §1: Form I and Force Control at rating 20; 4 of Forms II-VI at 18+)',
   },
   skill: {

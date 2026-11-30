@@ -136,11 +136,13 @@ function skillRow(v: SkillView): HTMLElement {
   const span = Math.max(1e-9, v.nextXp - v.levelXp);
   const progress = Math.min(1, Math.max(0, (v.xpTotal - v.levelXp) / span));
   const perf = v.category === 'physical' && Math.abs(v.performance - v.levelExact) > 0.05 ? ` · performance ${v.performance.toFixed(1)}` : '';
+  // The Temple basics floor (D-615), shown plainly when it is above the trained level.
+  const basics = v.basics > v.levelExact ? ` · Temple basics: ${Math.floor(v.basics + 1e-9)}` : '';
   return el('div', { class: 'skill-row' }, [
     el('span', { class: 'skill-name', text: v.name }),
     el('span', { class: 'skill-level', text: String(v.level) }),
     el('div', { class: 'meter thin', attrs: { title: `${num(v.xpTotal)} / ${num(v.nextXp)} XP` } }, [el('div', { class: 'meter-fill', attrs: { style: `width:${Math.round(progress * 100)}%` } })]),
-    el('span', { class: 'skill-tier hint', text: `XP ${num(v.xpTotal)} / ${num(v.nextXp)} · ${v.tier} · rust ${(v.rust * 100).toFixed(1)}%${perf}` }),
+    el('span', { class: 'skill-tier hint', text: `XP ${num(v.xpTotal)} / ${num(v.nextXp)} · ${v.tier} · rust ${(v.rust * 100).toFixed(1)}%${perf}${basics}` }),
   ]);
 }
 
@@ -335,7 +337,7 @@ function character(p: SidePanelProps): HTMLElement[] {
   const beats = selectTierBeats(s);
   const talents = Object.entries(c.talents).filter(([, l]) => l && l !== 'none').map(([d, l]) => `${l} (${d})`);
   const views = selectSkillViews(s);
-  const byCat = ORDER.map((cat) => ({ cat, rows: views.filter((v) => v.category === cat && v.levelExact >= 0.5).sort((a, b) => b.levelExact - a.levelExact) })).filter((g) => g.rows.length);
+  const byCat = ORDER.map((cat) => ({ cat, rows: views.filter((v) => v.category === cat && Math.max(v.levelExact, v.basics) >= 0.5).sort((a, b) => Math.max(b.levelExact, b.basics) - Math.max(a.levelExact, a.basics)) })).filter((g) => g.rows.length);
   return [
     el('div', { class: 'card' }, [
       el('div', { class: 'card-title' }, [el('strong', { text: selectCharacterName(s) }), el('span', { class: 'rel', text: selectAgeWords(s) })]),
@@ -697,7 +699,7 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
       el('div', { class: 'kv' }, [el('span', { class: 'k', text: 'Your crystal: ' }), `${g.crystalName}, ${g.colour}${g.status === 'trialBuild' && g.givenBy ? ` (from ${g.givenBy})` : ''}`]),
       g.status === 'rebuild' ? el('div', { class: 'hint', text: `The first build failed; the crystal is kept. Rebuilt on the next free day (${g.rebuildDay !== null ? formatDate(g.rebuildDay) : 'soon'}).` }) : null,
       g.status === 'trialBuild' ? el('div', { class: 'hint', text: 'The second Initiate Trial: build your lightsaber (no Gathering before the Ruusan Reformation). A failed build fails this attempt at the Trials.' }) : null,
-      el('div', { class: 'hint', text: 'Design the hilt (a curved hilt suits Makashi; the rest is your own look). The build tests Repair and Force Control.' }),
+      el('div', { class: 'hint', text: 'Design the hilt (a curved hilt suits Makashi; the rest is your own look). The build is a test of Force Control.' }),
       el('div', { class: 'train-row' }, [style, material, length, emitter]),
       el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : g.status === 'trialBuild' ? 'Build the lightsaber (the second trial)' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } as never }) } }),
     );
