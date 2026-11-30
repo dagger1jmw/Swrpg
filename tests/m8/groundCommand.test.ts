@@ -25,14 +25,14 @@ import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { resolveTurn } from '../../src/turn/resolve';
-import { base, meet } from '../support/schemaSituations';
+import { base, meet, withGrant } from '../support/schemaSituations';
 
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' | 'player' | 'dev' = 'ai') => applyEvents(REGISTRY, s, events, { source });
 const PLAN = { type: 'groundBattlePlanned', site: 'the Aldera plains', enemy: 'five Sith infantry, armour, artillery', ours: 'four clone infantry, armour, artillery', terrain: 'a ridge, a river with a bridge, ruins' };
 const CTX: GroundCtx = { playerCombat: 60, commanderTactics: { player: 50, enemy: 45 } };
 
 /** A Jedi Knight in a briefing with an officer, the planning scene open. */
-function planned(over: Partial<typeof PLAN> & { jammed?: boolean; meditator?: string; commandHanded?: string } = {}, s0: GameState = meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }])): GameState {
+function planned(over: Partial<typeof PLAN> & { jammed?: boolean; meditator?: string; commandHanded?: string } = {}, s0: GameState = withGrant(meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }]))): GameState {
   const r = ev(s0, [{ ...PLAN, ...over }]);
   expect(r.rejected.map((x) => x.reason)).toEqual([]);
   return r.state;
@@ -310,8 +310,10 @@ describe('Part C: ground command in play', () => {
   });
 
   it('who plans goes by rank; the story can hand command over; Jedi lead from the front', () => {
+    // A Knight in 3,661 with a mission's grant commands (m9-jedi-command, D-618); without one the Knight leads a sector.
     expect(selectGroundPlanning(planned())!.role).toBe('commander');
     expect(selectGroundPlanning(planned())!.atPost).toBe(false);
+    expect(selectGroundPlanning(planned({}, meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }])))!.role).toBe('leader');
     const padawan = meet(base({ rank: 'padawan' }), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }]);
     expect(selectGroundPlanning(planned({}, padawan))!.role).toBe('leader');
     // A sector leader goes into battle under the NPC commander's plan, leading a sector at the front.
@@ -325,7 +327,9 @@ describe('Part C: ground command in play', () => {
     const g = selectGroundBattle(line.state)!;
     expect(g.playerSector).not.toBeNull();
     expect(ev(line.state, [{ type: 'groundOrdered', orders: { fallBack: true } }], 'player').rejected[0]?.reason).toMatch(/only the one leading/);
-    expect(selectGroundPlanning(planned({ commandHanded: 'the general is dead' }, padawan))!.role).toBe('commander');
+    // The story cannot hand a Jedi command outside the Clone Wars; it can hand it to anyone else.
+    expect(selectGroundPlanning(planned({ commandHanded: 'the general is dead' }, padawan))!.role).toBe('leader');
+    expect(selectGroundPlanning(planned({ commandHanded: 'the general is dead' }, civilian))!.role).toBe('commander');
     const officer = meet(base({ path: 'career', army: true }), [{ name: 'Sergeant Holt', role: 'soldier', faction: 'republic' }]);
     const po = selectGroundPlanning(planned({}, officer))!;
     expect(po.role).toBe('commander');

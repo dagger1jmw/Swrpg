@@ -133,7 +133,9 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
     const count = stage.battle === 'ship' ? 3 : 6;
     const before = state.battles.history.length;
     // A fleet action in plain words the battle code reads (the side's classes of each kind in service).
-    if (stage.battle === 'ship') apply([{ type: 'shipBattleProposed', what: `enemy: ${count} frigates, two corvettes; allies: ${count} frigates, two corvettes` }]);
+    // A mission's fleet grant (m9-jedi-command, D-618) puts the player in command of it; the ground grant is read by who plans.
+    const fleetGrant = m.command?.scope.includes('fleet') === true;
+    if (stage.battle === 'ship') apply([{ type: 'shipBattleProposed', what: `enemy: ${count} frigates, two corvettes; allies: ${count} frigates, two corvettes${fleetGrant ? '; role: commander' : ''}` }]);
     // A front-line engagement holds a position (its objective): the player's side defends it.
     else apply([{ type: 'groundBattlePlanned', site: m.targetWorld, enemy: `${count} ${foe === 'battleDroid' ? 'B1s' : 'troops'}, artillery`, ours: '6 troops, armour, artillery', ...(m.type === 'frontline' ? { defending: true } : {}) }]);
     const opened = run.out.state.battles.planning !== null || run.out.state.battles.active !== null || run.out.state.battles.ground !== null;

@@ -170,7 +170,9 @@ describe('a battle starts only through a validated event, and ends only by the c
     const words = 'enemy: two Imperial Harrower dreadnoughts; allies: four Thranta corvettes';
     expect(selectActiveBattle(propose(fresh(), words).state)!.role).toBe('crew');
     expect(selectActiveBattle(propose(fresh(), `${words}; role: commander`).state)).toBeNull();
-    expect(selectActiveBattle(propose(fresh(), `${words}; command: the admiral is dead`).state)!.role).toBe('commander');
+    // A Jedi in 3,661 holds no military rank (m9-jedi-command, D-618): the story cannot hand them a fleet; anyone else it can.
+    expect(selectActiveBattle(propose(fresh(), `${words}; command: the admiral is dead`).state)).toBeNull();
+    expect(selectActiveBattle(propose(fresh({ path: 'career', archetype: 'smuggler' }), `${words}; command: the admiral is dead`).state)!.role).toBe('commander');
     expect(selectActiveBattle(propose(fresh({ flags: ['fleetCommand'] }), `${words}; role: commander`).state)!.role).toBe('commander');
   });
   it('the plain words read the scale, the side, an ambush and the player\'s ship', () => {

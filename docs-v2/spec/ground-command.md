@@ -10,6 +10,19 @@ Code:
 - UI: `src/ui/groundPanel.ts`. Dev: `/ground <site> | <enemy> [| <ours>] [| <details>]` (the details line is the dev command's shorthand, read into the fields).
 - Tests: `tests/m8/groundCommand.test.ts`, `tests/turn/groundPipeline.test.ts`.
 
+## 1a. Jedi and military rank (m9-jedi-command, D-618; Jared, 30 Nov 2026)
+
+Code: `src/data/jediCommand.config.ts`, `src/features/battles/jediCommand.ts`. Tests: `tests/m9/jediCommand.test.ts`.
+
+- **The Clone Wars (22-19 BBY):** Knights and Masters are Jedi Generals and Padawans Jedi Commanders in the Grand Army. A General plans by rank; a Commander leads a sector under the General (the story may hand them command), as before.
+- **Every other era:** the Jedi are not part of the military and hold no military rank. A Jedi commands military forces only through a **grant recorded on the mission** (`command` on the mission record: the named forces, a temporary title when the source gives one, ground or fleet). It ends when the mission does; it is never a standing service rank. The narrator cannot grant it: `missionCommandGranted` is engine-only, and a story hand-over (`commandHanded`) to a Jedi is refused (ground: the Jedi leads a sector, with a note; fleet: the proposal is refused). A mission stage grants it: a front-line engagement or a fleet action built for a Knight (25%) or a Master (50%), seeded by the mission (invented, to tune); a validated world event can send the same event (none does yet).
+- **Jedi-only forces** may always be led by a Knight or Master: a force of Jedi (the `jedi` ground unit, "two companies of Jedi"; its numbers invented) and the Army of Light on its fronts (`jediArmy` on the Light and Darkness War's Republic fronts: the Order's own army, not the Republic's).
+- **Front postings** in total wars stay as built: an attachment to the war effort, not a rank. The Jedi fights alongside the troops and commands only by a grant.
+- **A real commission** (Luke Skywalker in the Alliance and the New Republic, Jaina Solo in the New Republic's starfighters) is a personal career on the service ladders (any path may join one): it commands by its rung, and the Order rank is untouched.
+- **NPC Jedi** named to command our forces (`commander`) need the same basis: a Clone Wars rank, a canon command of the year (`CANON_JEDI_COMMANDS`: Revan, Meetra Surik, Satele Shan, Orgus Din, Tol Braga's and Kao Cen Darach's, some spans readings), the Order's own army, or a force of Jedi; otherwise the commanding officer plans. Their hand-set Tactics are unchanged.
+- **Tactics are knowledge, not rank:** the Jedi tactics rules (ship-life section 10) are unchanged.
+- **The narrator's COMMAND line** says which holds: the Grand Army title, "holds no military rank", the grant for this mission, the Army of Light, a personal commission.
+
 ## 1. When it applies
 
 - **Only from a planning scene** (Jared): a command centre, a briefing, a council in the field. The narrator opens it with `groundBattlePlanned`; without one, a fight is ordinary combat (`combatStarted`) and the troops follow their standing orders.
@@ -19,7 +32,7 @@ Code:
 ## 2. The planning scene
 
 - **The narrator's words** (one compact event, as combatStarted's `ships`): the site, the enemy forces in plain words with numbers, ours when the story says, and the scene's fields (opt-2 F, D-540; were one details line read by regex): `defending`, `terrain` ("a ridge, a river with a bridge"), `weather`, `commander`, `meditator`, `enemyMeditator`, `commandHanded` (why command is handed over), `jammed`. People are matched by their exact names among the NPCs met. Units are read against the ground units (`GROUND_UNITS`): "troops", "infantry", "battalions" are the side's ordinary troops of the year (the ship battles' `troopsFor`); named kinds (clones, B1s, commandos, Mandalorians, militia, armour, artillery, anti-air, air) are themselves. Words the code cannot read are refused.
-- **Who plans goes by rank** (Jared): an army officer of any rung (a squad leader's raid to an army), a naval officer from captain, a Jedi Knight or Master, a Sith Lord, or the fleet-command flag. The story can hand command over (`command: why`). Otherwise the player is a **sector leader** (a Padawan, an acolyte, a serving soldier: they lead a sector under the NPC commander's plan) or **in the line** (no rank: they fight in a sector).
+- **Who plans goes by rank** (Jared): an army officer of any rung (a squad leader's raid to an army), a naval officer from captain, a Sith Lord, or the fleet-command flag; a Jedi Knight or Master only as section 1a says (m9-jedi-command, D-618). The story can hand command over (`command: why`), except to a Jedi outside the Clone Wars. Otherwise the player is a **sector leader** (a Padawan, an acolyte, a serving soldier: they lead a sector under the NPC commander's plan) or **in the line** (no rank: they fight in a sector).
 - **Jedi plan alongside the officers, then lead from the front:** a Jedi or Sith commander starts at the front, leading a sector; the officers at the post keep the lines. The officer archetype and senior army officers (colonel and up) start at the post. The commander can change it in the planning panel.
 - **The enemy commander** picks a manoeuvre it knows (an army's officers the officer-academy set; droid armies the basics; irregulars their own fighting) for holding or attacking, and deploys: a defender spreads over the positions, heavier on the objectives; an attacker picks its targets by its manoeuvre (a raid or a siege the objectives, a flanking or an envelopment the ends of the line, a feint half of it).
 
@@ -93,7 +106,7 @@ m9-missions (D-551; [missions.md](missions.md) section 6) posts the character to
 ## 11. Readings for Jared
 
 - **What any commander can order** on the ground without training: a frontal assault and a fighting withdrawal (as the fleet's line and brawl). Since m8-fixes (D-524) these are in every character's list, so the Tactics tab shows them.
-- **Who plans:** army officers of every rung (the design notes' "every scale"), naval officers from captain (landing forces), Jedi Knights and Masters, Sith Lords. Padawans and acolytes lead a sector unless the story hands them command.
+- **Who plans:** army officers of every rung (the design notes' "every scale"), naval officers from captain (landing forces), Sith Lords; Jedi Knights and Masters by section 1a (D-618). Padawans and acolytes lead a sector unless the story hands them command (never a Jedi's outside the Clone Wars).
 - **The commanders' Tactics roll** each phase is the reading of "the commander's Tactics roll" in the brief; sector rolls still use each sector leader's Tactics or the troops' quality (D-505).
 - **Known sites:** the lore gives the features, not their layout; the grid squares are invented. Jabiim's lore names no terrain, only places (Cobalt Station, the mines); its "churned ground" is invented and marked so.
 - **Units' bond and fear** are 50 and 0 until postings (item 11) give them.

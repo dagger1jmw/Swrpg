@@ -316,6 +316,11 @@ export interface FrontDef {
    * `base` is the Republic side's, or the shared one where the sides are allied (the Yuuzhan Vong War). Invented names.
    */
   sideBases?: Readonly<Record<string, string>>;
+  /**
+   * The Order's own army fights here (m9-jedi-command, D-618): the Army of Light of the Light and Darkness War was a Jedi army, not
+   * the Republic's, so its Knights and Masters lead it without a grant.
+   */
+  jediArmy?: boolean;
   source: string;
 }
 
@@ -345,8 +350,8 @@ export const FRONTS: readonly FrontDef[] = [
   { id: 'gw.balmorra', warId: 'galacticWar', name: 'the Balmorra resistance', world: 'Balmorra', base: 'the resistance camp on Balmorra', fromBby: 3641, toBby: 3637, sides: [...REP, ...EMP], sideBases: { sithEmpire: 'the Imperial garrison on Balmorra', sith: 'the Imperial garrison on Balmorra' }, source: 'a reading (Balmorra still occupied, the Krikthasi Massacre 3,644)' },
   { id: 'gw.taris', warId: 'galacticWar', name: 'the Taris front', world: 'Taris', base: 'the resettlement base on Taris', fromBby: 3641, toBby: 3637, sides: [...REP, ...EMP], sideBases: { sithEmpire: 'the Imperial outpost on Taris', sith: 'the Imperial outpost on Taris' }, source: 'a reading (the Taris Resettlement, 3,648 on)' },
   // The Light and Darkness War (1,010-1,000).
-  { id: 'ldw.ruusan', warId: 'lightAndDarknessWar', name: 'the Ruusan campaign', world: 'Ruusan', base: 'the Army of Light\'s camp on Ruusan', fromBby: 1002, toBby: 1000, sides: [...REP], source: 'SW_Timeline_2000_1000BBY_Part2 (the seven battles of Ruusan)' },
-  { id: 'ldw.korriban', warId: 'lightAndDarknessWar', name: 'the war against the Brotherhood', world: 'Korriban', base: 'the Army of Light\'s fleet', fromBby: 1010, toBby: 1003, sides: [...REP], source: 'SW_Timeline_2000_1000BBY_Part2 (the Brotherhood\'s headquarters on Korriban); the base a reading' },
+  { id: 'ldw.ruusan', warId: 'lightAndDarknessWar', name: 'the Ruusan campaign', world: 'Ruusan', base: 'the Army of Light\'s camp on Ruusan', fromBby: 1002, toBby: 1000, sides: [...REP], jediArmy: true, source: 'SW_Timeline_2000_1000BBY_Part2 (the seven battles of Ruusan)' },
+  { id: 'ldw.korriban', warId: 'lightAndDarknessWar', name: 'the war against the Brotherhood', world: 'Korriban', base: 'the Army of Light\'s fleet', fromBby: 1010, toBby: 1003, sides: [...REP], jediArmy: true, source: 'SW_Timeline_2000_1000BBY_Part2 (the Brotherhood\'s headquarters on Korriban); the base a reading' },
   // The Brotherhood's own fronts (m9-tune2 item 4: Sith lives fight their era's war; the Army of Light's fleet and camp are no Sith's
   // base). The bases are invented; the Korriban span is a reading.
   { id: 'ldw.sith.korriban', warId: 'lightAndDarknessWar', name: 'the Brotherhood\'s war from Korriban', world: 'Korriban', base: 'the Brotherhood\'s war camp on Korriban', fromBby: 1010, toBby: 1004, sides: ['sith'], source: 'SW_Timeline_2000_1000BBY_Part2 (the Brotherhood\'s headquarters on Korriban, its campaigns from 1,010, the Battle of Korriban 1,006); the span a reading' },

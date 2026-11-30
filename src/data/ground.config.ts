@@ -49,6 +49,9 @@ export const GROUND_UNITS: readonly GroundUnitDef[] = [
   inf('superBattleDroids', 'B2 super battle droids', 'superBattleDroid', { type: 'droids', letter: 'd' }),
   inf('droidekas', 'droidekas', 'droideka', { type: 'droids', letter: 'd' }),
   inf('skytroopers', 'Skytroopers', 'skytrooper', { type: 'droids', letter: 'd' }),
+  // A company of Jedi fighting as a unit (m9-jedi-command, D-618: a Jedi-only force; invented, to tune): lightsabers close in, deflection
+  // against fire, little against armour or air.
+  { id: 'jedi', label: 'Jedi', type: 'infantry', target: 'soft', fire: { soft: 3, hard: 1.2, air: 0.4 }, level: 60, toughness: 1.5, raider: true, letter: 'j', note: 'a company of Jedi: strong close in and on raids, weak against armour and air' },
   { id: 'antiArmour', label: 'anti-armour teams', type: 'antiArmour', target: 'soft', fire: { soft: 1, hard: 3, air: 0.6 }, level: 40, toughness: 1, letter: 't', note: 'strong against armour from cover' },
   { id: 'armour', label: 'armour', type: 'armour', target: 'hard', fire: { soft: 3.5, hard: 2.5, air: 0.2 }, level: 40, toughness: 1.8, letter: 'a', note: 'tanks and walkers: strong in the open' },
   { id: 'droidArmour', label: 'droid armour', type: 'armour', target: 'hard', fire: { soft: 3, hard: 2.2, air: 0.2 }, level: 30, toughness: 1.8, letter: 'a', note: 'armour with a droid brain' },

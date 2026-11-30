@@ -8,6 +8,7 @@ import { selectHasFlag } from '../flags/selectors';
 import { groundMenu, objectivesHeld, type GroundPlanning, type GroundState } from './ground';
 import { selectDeath, selectIsDying, selectIsIncapacitated } from '../health/selectors';
 import type { CommanderCondition } from './command';
+import { jediCommandBasis } from './jediCommand';
 
 /** What the wounded-commander rule reads of the player's health (m8-audit A4). */
 export const commanderCondition = (s: GameState): CommanderCondition => ({ dying: selectIsDying(s), incapacitated: selectIsIncapacitated(s), dead: selectDeath(s) !== null });
@@ -80,13 +81,15 @@ export const selectGroundMenu = (s: GameState): ReturnType<typeof groundMenu> | 
 
 /**
  * Who plans a ground battle by rank (Jared; works at every scale, from a squad leader's raid to an army): an army officer of any
- * rung, a naval officer from captain (marines and landing forces), a Jedi Knight or Master (the Order's generals), a Sith Lord,
- * or the fleet command flag. Otherwise only when the story hands command over.
+ * rung, a naval officer from captain (marines and landing forces), a Sith Lord, or the fleet command flag. A Jedi Knight or Master
+ * plans only as a Jedi General in the Clone Wars, by a mission's recorded grant, with the Order's own army, or over a force of Jedi
+ * only (m9-jedi-command, D-618: outside the Clone Wars the Order holds no military rank); a commissioned Jedi by their service.
+ * Otherwise only when the story hands command over, which a Jedi outside the Clone Wars cannot take (storyHandoverAllowed).
  */
-export function playerMayPlanGround(s: GameState): boolean {
+export function playerMayPlanGround(s: GameState, o: { jediOnly?: boolean } = {}): boolean {
   if (selectHasFlag(s, 'fleetCommand')) return true;
   const rank = s.ranks.rank;
-  if (s.character.path === 'jedi' && (rank === 'knight' || rank === 'master')) return true;
+  if (jediCommandBasis(s, 'ground', o) !== null) return true;
   if (s.character.path === 'sith' && (rank === 'lord' || rank === 'darth')) return true;
   const svc = s.ranks.service;
   if (!svc) return false;
@@ -115,3 +118,6 @@ export function selectGroundLines(s: GameState): string[] {
 
 export type { Battle, BattleMenu, GroundPlanning, GroundState };
 export type { MenuOption } from './rules';
+
+// m9-jedi-command (D-618): the Jedi command rules, for duty (the mission grant) and the narrator's COMMAND line.
+export { missionCommandGrant, selectJediCommandLine } from './jediCommand';

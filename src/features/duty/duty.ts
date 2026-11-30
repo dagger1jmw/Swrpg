@@ -27,6 +27,15 @@ export const missionStageSchema = z.object({
 });
 export type MissionStage = z.infer<typeof missionStageSchema>;
 
+export const missionCommandSchema = z.object({
+  forces: z.string().min(1).max(120),
+  title: z.string().max(40).nullable(),
+  scope: z.array(z.enum(['ground', 'fleet'])).min(1).max(2),
+  source: z.enum(['stage', 'worldEvent']),
+  why: z.string().max(160),
+});
+export type MissionCommand = z.infer<typeof missionCommandSchema>;
+
 export const missionSchema = z.object({
   id: z.string().max(40),
   type: z.string().max(40),
@@ -60,6 +69,12 @@ export const missionSchema = z.object({
   leads: z.number().int().min(0).optional(),
   /** A lead past the job (m9-release A13): a follow-up on the same thread to this world when the mission succeeds. */
   followUp: z.object({ world: z.string().max(80), why: z.string().max(160) }).nullable().optional(),
+  /**
+   * Military command for this mission only (m9-jedi-command, D-618): named forces the military placed under a Jedi outside the
+   * Clone Wars, with a temporary title when the source gives one. Set by the code (a mission stage's grant or a validated world
+   * event), never by the narrator; it ends with the mission and is never a standing service rank.
+   */
+  command: missionCommandSchema.nullable().optional(),
 });
 export type Mission = z.infer<typeof missionSchema>;
 

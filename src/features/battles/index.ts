@@ -616,7 +616,7 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if ('reject' in made) return { reject: made.reject };
         const pl = made.planning;
         const line = `Planning: a battle at ${pl.site}, ${pl.ours.name} against ${pl.enemy.name}; ${pl.role === 'commander' ? 'the player plans it' : `${pl.ours.commander.name} plans it`}.`;
-        return { slice: { ...slice, planning: pl, seq: slice.seq + 1, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line] };
+        return { slice: { ...slice, planning: pl, seq: slice.seq + 1, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line, ...(made.note ? [made.note] : [])] };
       },
     },
     /** Player: the plan as set in the planning scene (the commander only); fixed when the battle begins. */

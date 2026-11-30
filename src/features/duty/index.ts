@@ -13,7 +13,8 @@ import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent, InitCtx } from '../../state/types';
 import { selectWounds } from '../health/selectors';
 import { selectLocationChain } from '../locations/selectors';
-import { dutySliceSchema, emptyRecord, missionSchema, postingSchema, type DutySlice, type Mission } from './duty';
+import { dutySliceSchema, emptyRecord, missionCommandSchema, missionSchema, postingSchema, type DutySlice, type Mission, type MissionCommand } from './duty';
+import { selectJediCommandLine } from '../battles/selectors';
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
 import { buildMission, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
 import { allHandsNow, injuryBlock, missionChance, missionMedian, missionRoll } from './rules';
@@ -107,6 +108,22 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const m = slice.mission;
         if (slice.status !== 'mission' || !m || m.phase !== 'outbound') return { reject: 'no mission to set out for' };
         return { slice: { ...slice, mission: { ...m, setOut: true } } };
+      },
+    },
+    /**
+     * Engine only (m9-jedi-command, D-618): the military places named forces under the character for this mission (a validated
+     * world event, or a stage's grant made after the mission was built). It lives on the mission and ends with it. The narrator
+     * can never send it (a story hand-over of command is refused for a Jedi outside the Clone Wars).
+     */
+    missionCommandGranted: {
+      schema: z.object({ type: z.literal('missionCommandGranted'), command: missionCommandSchema }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const m = slice.mission;
+        if (slice.status !== 'mission' || !m || m.outcome !== null) return { reject: 'command is granted only for a mission under way' };
+        const c = e['command'] as MissionCommand;
+        const what = `command for the mission: ${c.forces}${c.title ? ` (${c.title})` : ''}`;
+        return { slice: { ...slice, mission: { ...m, command: c }, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
       },
     },
     /** Engine only: a fight or battle begun for the current stage (B3). */
@@ -457,5 +474,5 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     return { slice: next, rng, emit, notices, interrupt: `A mission assignment: ${short(m)}` };
   },
   selectors: { line: selectDutyLine, fitness: selectFitnessLine },
-  promptSection: (s) => [selectDutyPromptLine(s), selectMissionPromptLine(s), selectPostingPromptLine(s), selectRankRuleLine(s), selectHomeDayLine(s)].filter(Boolean).join('\n') || null,
+  promptSection: (s) => [selectDutyPromptLine(s), selectMissionPromptLine(s), selectPostingPromptLine(s), selectJediCommandLine(s), selectRankRuleLine(s), selectHomeDayLine(s)].filter(Boolean).join('\n') || null,
 };

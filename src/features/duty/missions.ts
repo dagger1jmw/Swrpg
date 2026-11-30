@@ -13,6 +13,7 @@ import type { GameState } from '../../state/gameState';
 import { selectLevelExact } from '../progression/selectors';
 import { selectNpc, selectNpcLevel } from '../npcs/selectors';
 import { selectAtPlace, selectDutySide } from './home';
+import { missionCommandGrant } from '../battles/selectors';
 import { emptyRecord, type DutySlice, type Mission, type MissionStage, type Posting } from './duty';
 
 const yearOf = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
@@ -256,7 +257,9 @@ export function buildMission(s: GameState, o: { type: MissionTypeDef; world: str
     chainLength: o.chainLength ?? 0,
     leftHome: atTarget,
   };
-  return { mission, rng: r };
+  // A battle stage's command grant for a Jedi outside the Clone Wars (m9-jedi-command, D-618), seeded by the mission alone.
+  const command = missionCommandGrant(s, mission);
+  return { mission: command ? { ...mission, command } : mission, rng: r };
 }
 
 // ---- Deciding a stage (B3) ----

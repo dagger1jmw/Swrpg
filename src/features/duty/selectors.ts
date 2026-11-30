@@ -64,6 +64,8 @@ export interface MissionCard {
   party: string[];
   daysAway: number;
   deadline: string | null;
+  /** The mission's command grant (m9-jedi-command, D-618): the forces under the character for this mission only. */
+  command: string | null;
 }
 export function selectMissionCard(s: GameState): MissionCard | null {
   const m = s.duty.mission;
@@ -78,6 +80,7 @@ export function selectMissionCard(s: GameState): MissionCard | null {
     party: partyNames(s, m),
     daysAway: Math.max(0, today - m.assignedDay),
     deadline: m.deadlineDay !== null ? (m.deadlineDay >= today ? `${days(m.deadlineDay - today)} left` : 'passed') : null,
+    command: m.command ? `${m.command.forces}${m.command.title ? ` (as ${m.command.title})` : ''}, for this mission only` : null,
   };
 }
 
@@ -173,4 +176,4 @@ export { mapWorldName, sameNamed, selectAtHome, selectCurrentWorld, selectDutySi
 /** The mission rules the turn reads (m9-missions B; features read each other, and the turn reads them, through selectors). */
 export { allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, missionBase, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';
-export type { Mission } from './duty';
+export type { Mission, MissionCommand } from './duty';

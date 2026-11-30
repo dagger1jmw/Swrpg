@@ -1,6 +1,9 @@
 // The game's situations for the narrative schema's parts (m8-ground Part A, D-520): each a real state built through events, with
 // the player's words where the situation is spoken. Used by tests/ai/schemaParts.test.ts (sizes, no event lost).
 import { absDayFromDate } from '../../src/engine/calendar';
+import { seedRng } from '../../src/engine/rng';
+import { MISSION_TYPES } from '../../src/data/missions.config';
+import { buildMission } from '../../src/features/duty/missions';
 import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
@@ -121,4 +124,15 @@ export function lateCampaign(s0: GameState): GameState {
   for (let i = 0; i < 200; i++) facts.push({ type: 'factLearned', aboutRef: 'pc', fact: `The character learned fact number ${i}, a lasting detail about the road and the people on it.`, importance: i % 10 === 0 ? 'major' : 'minor' });
   for (let i = 0; i < facts.length; i += 5) s = applyEvents(REGISTRY, s, facts.slice(i, i + 5), { source: 'ai' }).state;
   return { ...s, memory: { ...s.memory, arc: { text: 'The story so far. '.repeat(220).slice(0, 4000), atChapter: 'chapter:1' } } };
+}
+
+/**
+ * A mission under way with a recorded command grant (m9-jedi-command, D-618): outside the Clone Wars a Jedi commands military forces
+ * only by such a grant. On site at the current world; the grant through the engine's own event.
+ */
+export function withGrant(s0: GameState, scope: ('ground' | 'fleet')[] = ['ground'], title: string | null = null): GameState {
+  const world = s0.locations.currentId ? (s0.locations.byId[s0.locations.currentId]?.name ?? 'Coruscant') : 'Coruscant';
+  const { mission } = buildMission(s0, { type: MISSION_TYPES['frontline']!, world, base: { name: 'the Jedi Temple', planet: 'Coruscant' }, id: 'mgrant', here: world }, seedRng('grant'));
+  const s = ev(s0, [{ type: 'missionAssigned', mission: { ...mission, command: null } }], 'engine');
+  return ev(s, [{ type: 'missionCommandGranted', command: { forces: 'the 3rd Coruscant battalion', title, scope, source: 'worldEvent', why: 'test' } }], 'engine');
 }

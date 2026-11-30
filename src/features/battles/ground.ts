@@ -329,6 +329,7 @@ export function buildMap(o: { site: string; year: number; terrain: string | null
 
 const NUMBER_WORDS: Readonly<Record<string, number>> = { a: 1, an: 1, one: 1, two: 2, pair: 2, three: 3, few: 3, several: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, dozen: 12 };
 const UNIT_WORDS: readonly (readonly [RegExp, string | 'troops'])[] = [
+  [/(?<!dark )\bjedi\b/i, 'jedi'],
   [/\banti[- ]?air\b|\bflak\b|\baa\b/i, 'antiAir'],
   [/\banti[- ]?armou?r\b|\brocket teams?\b|\bmissile teams?\b/i, 'antiArmour'],
   [/\bartillery\b|\bguns\b|\bmortars?\b|\bcannons?\b|\bbatter(?:y|ies)\b/i, 'artillery'],

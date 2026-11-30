@@ -24,7 +24,7 @@ import { REGISTRY } from '../../src/state/registry';
 import { resolveTurn } from '../../src/turn/resolve';
 import { traitErrors } from '../../src/turn/campaign';
 import { noticeShown } from '../../src/ui/notices';
-import { base, meet } from '../support/schemaSituations';
+import { base, meet, withGrant } from '../support/schemaSituations';
 
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' | 'player' | 'dev' = 'ai') => applyEvents(REGISTRY, s, events, { source });
 /** Looks like an identifier: camelCase, snake_case, or a decision number (the m8-fixes C1 test's rule, with D-numbers). */
@@ -83,7 +83,8 @@ describe('A3: the quiz\'s first battle on the form', () => {
 
 /** A Jedi Knight commanding a ground battle (the briefing's planning scene, begun). */
 function commanding(): GameState {
-  const s0 = meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }]);
+  // A Knight in 3,661 commands only by a mission's recorded grant (m9-jedi-command, D-618).
+  const s0 = withGrant(meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }]));
   const p = ev(s0, [{ type: 'groundBattlePlanned', site: 'the Aldera plains', enemy: 'five Sith infantry, armour, artillery', ours: 'four clone infantry, armour, artillery', terrain: 'a ridge, a river with a bridge, ruins' }]).state;
   return resolveTurn(REGISTRY, p, null, { battle: { ground: { act: 'begin' } } } as never).state;
 }

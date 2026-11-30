@@ -3,6 +3,7 @@
 // present and the situation, and builds the sides. A standing force (an occupation's armada) and a blockade's pickets come from
 // data, whatever the words say. Pure; reads the state through selectors.
 import { selectWoundPenalty } from '../health/selectors';
+import { HANDOVER_REFUSED, jediCommandBasis, storyHandoverAllowed } from './jediCommand';
 import { BATTLE_LIMITS, BLOCKADE_PICKETS, CLASS_SIDES, CLASS_WORDS, DEFAULT_PICKETS, FIRST_OFFICER_GAP, GENERIC_CREW, NPC_FORMATION, STANDING_FORCES, type BattleRole, type BattleTrigger, type StandingForce } from '../../data/shipBattles.config';
 import { BLOCKADES, type BlockadeDef } from '../../data/blockades';
 import { minionKindInEra, MINION_ERA_FALLBACK } from '../../data/npcGen.config';
@@ -161,10 +162,14 @@ export function commanderOf(s: GameState, npcId: string | null, fallback: string
   return { name: fallback, npcId: null, tactics: genericCrew(kind), traits: [], jedi: false };
 }
 
-/** Command by rank (Jared): a naval captain or better, or the fleetCommand flag; else only when the story hands it over. */
+/**
+ * Command by rank (Jared): a naval captain or better, or the fleetCommand flag; a Jedi by a mission's recorded fleet grant (no Jedi
+ * holds a fleet by Order rank, in any era: m9-jedi-command, D-618); else only when the story hands it over.
+ */
 export function playerMayCommand(s: GameState): boolean {
   const svc = s.ranks.service;
   if (selectHasFlag(s, 'fleetCommand')) return true;
+  if (jediCommandBasis(s, 'fleet') === 'grant') return true;
   if (!svc) return false;
   const ladder = SERVICE_LADDER_BY_ID.get(svc.ladderId);
   return ladder?.branch === 'navy' ? svc.rung >= 2 : ladder?.branch === 'army' ? svc.rung >= 4 : false;
@@ -330,7 +335,10 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const enemyCapitals = parsed.ships.filter((x) => !isSmall(x.classId));
   if (!enemyCapitals.length) return { reject: 'a fleet battle needs enemy capital ships; fighters alone make it a dogfight' };
   const wantsCommand = p.role === 'commander' || p.commandHanded !== undefined;
-  const commands = wantsCommand && (playerMayCommand(s) || (p.commandHanded ?? '').trim().length > 0);
+  // The story's hand-over stands, except for a Jedi outside the Clone Wars (m9-jedi-command, D-618: the narrator never grants it).
+  const handed = (p.commandHanded ?? '').trim().length > 0;
+  if (handed && !playerMayCommand(s) && !storyHandoverAllowed(s)) return { reject: HANDOVER_REFUSED };
+  const commands = wantsCommand && (playerMayCommand(s) || handed);
   if (p.role === 'commander' && !commands) return { reject: 'command goes by rank: the player holds no rank that commands a fleet, and the story did not hand it over (commandHanded)' };
   const role: BattleRole = commands ? 'commander' : ownIsFighter || p.role === 'pilot' ? 'pilot' : 'crew';
   const allyCrew = genericCrew('navy');

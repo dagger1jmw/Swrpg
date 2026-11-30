@@ -93,6 +93,7 @@ const FORCE_ROLES = new Set(['jediMaster', 'jediKnight', 'padawan', 'sithLord', 
 
 export { playerMayPlanGround } from './selectors';
 import { playerMayPlanGround } from './selectors';
+import { HANDOVER_REFUSED, npcMayCommand, storyHandoverAllowed } from './jediCommand';
 
 /** Jedi and Sith fight at the front; so does anyone without a rank. */
 const forceUser = (s: GameState): boolean => s.character.path === 'jedi' || s.character.path === 'sith';
@@ -132,18 +133,24 @@ export function enemyGroundKnowledge(kind: string): string[] {
 const KIND_OF_FACTION: Readonly<Record<string, string>> = { underworld: 'pirate', civilian: 'militia', independent: 'navy', mandalorians: 'elite' };
 
 /** A planning scene checked and built, or why not. */
-export function planningFromProposal(s: GameState, p: GroundProposal, id: string): { planning: GroundPlanning } | { reject: string } {
+export function planningFromProposal(s: GameState, p: GroundProposal, id: string): { planning: GroundPlanning; note?: string } | { reject: string } {
   const year = yearOf(s);
   const mine = playerFaction(s);
   const enemyFaction = p.enemyFaction ?? opposite(mine);
   const enemyKind = KIND_OF_FACTION[enemyFaction] ?? 'navy';
-  const may = playerMayPlanGround(s) || !!p.commandHanded;
+  // A force of Jedi only (m9-jedi-command, D-618): Jedi lead it in any era.
+  const oursGiven = p.ours ? unitsFromWords(p.ours, troopsFor(mine, year), 'u') : null;
+  const jediOnly = !!oursGiven && oursGiven.units.length > 0 && oursGiven.units.every((u) => u.unit === 'jedi');
+  // The story's hand-over stands, except for a Jedi outside the Clone Wars (the narrator never grants a Jedi command).
+  const handedOk = !!p.commandHanded && storyHandoverAllowed(s);
+  const refused = !!p.commandHanded && !handedOk ? `command not handed over: ${HANDOVER_REFUSED}` : undefined;
+  const may = playerMayPlanGround(s, { jediOnly }) || handedOk;
   // An enlisted trooper (m9-tune2 item 3) fights in the line; an officer leads.
   const role: GroundRole = may ? 'commander' : forceUser(s) || (s.ranks.service && !s.ranks.service.enlisted) ? 'leader' : 'soldier';
   const enemyRead = unitsFromWords(p.enemy, troopsFor(enemyFaction, year), 'e');
   if (enemyRead.errors.length && !enemyRead.units.length) return { reject: enemyRead.errors.join('; ') };
   if (!enemyRead.units.length) return { reject: `no enemy unit could be read from "${p.enemy}"` };
-  const oursRead = p.ours ? unitsFromWords(p.ours, troopsFor(mine, year), 'u') : unitsFromWords(`${role === 'commander' ? 4 : 3} troops`, troopsFor(mine, year), 'u');
+  const oursRead = oursGiven ?? unitsFromWords(`${role === 'commander' ? 4 : 3} troops`, troopsFor(mine, year), 'u');
   if (!oursRead.units.length) return { reject: oursRead.errors.join('; ') || 'no unit of ours could be read' };
   const rng0 = seedRng(`${s.meta.campaignId}:${id}:${s.meta.turn}`);
   const defending = p.defending === true;
@@ -154,13 +161,15 @@ export function planningFromProposal(s: GameState, p: GroundProposal, id: string
   const [deploy] = deployEnemy(enemyRead.units, map, ePlan, !defending, r2);
   const present = selectPresentNpcIds(s);
   const leaders = present.map((x) => leaderOf(s, x)).filter((x): x is GLeader => x !== null);
-  const cmdNpc = p.commanderRef ? selectNpc(s, p.commanderRef) : null;
+  // A Jedi named to command our forces needs a basis of their own (a Clone Wars rank, a canon command of the year, the Order's own
+  // army or a force of Jedi); otherwise the commanding officer plans and the Jedi fights at the front.
+  const cmdNpc = p.commanderRef && npcMayCommand(s, p.commanderRef, 'ground', { jediOnly }) ? selectNpc(s, p.commanderRef) : null;
   const medNpc = p.meditatorRef ? leaderOf(s, p.meditatorRef) : null;
   const medLevel = (npcId: string): number => selectNpcLevel(s, npcId, 'meditation');
   const canMeditate = selectLevelExact(s, 'battleMeditation') > 0;
   const irregular = (units: readonly { unit: string }[]): boolean => units.every((u) => ['militia', 'warBeasts'].includes(u.unit));
   const ours: GSide = {
-    name: mine === 'jediOrder' ? 'the Republic and the Order' : mine === 'republic' ? 'the Republic' : mine === 'sithEmpire' || mine === 'sith' ? 'the Empire' : 'our side',
+    name: jediOnly ? 'the Jedi' : mine === 'jediOrder' ? 'the Republic and the Order' : mine === 'republic' ? 'the Republic' : mine === 'sithEmpire' || mine === 'sith' ? 'the Empire' : 'our side',
     faction: mine,
     units: oursRead.units,
     commander: may ? { name: selectCharacter(s).name, npcId: null, tactics: selectPerformance(s, 'tactics') } : { name: cmdNpc?.name ?? 'the commanding officer', npcId: cmdNpc?.id ?? null, tactics: cmdNpc ? Math.max(GENERIC_CREW['navy']!, selectNpcLevel(s, cmdNpc.id, 'tactics')) : GENERIC_CREW['navy']! },
@@ -199,6 +208,7 @@ export function planningFromProposal(s: GameState, p: GroundProposal, id: string
   // A leader or a soldier fights under the NPC commander's plan; a commander starts from a suggestion and changes it.
   const plan = defaultPlan(base, role !== 'soldier' && !atPost);
   return {
+    ...(refused ? { note: refused } : {}),
     planning: {
       id,
       site: p.site.slice(0, 60),
@@ -209,7 +219,7 @@ export function planningFromProposal(s: GameState, p: GroundProposal, id: string
       defending,
       role,
       atPost,
-      handed: p.commandHanded?.slice(0, 120) ?? null,
+      handed: handedOk ? p.commandHanded!.slice(0, 120) : null,
       jammed: p.jammed === true,
       map,
       ours,
