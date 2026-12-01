@@ -638,21 +638,24 @@ function stayOption(b: Battle, cond: CommanderCondition): MenuOption[] {
   return [{ group: 'battle', label: w.label, orders: { stayAtPost: true }, available: true, why: w.why }];
 }
 
+/** A ship's class as the panel shows it: a generic ship has none on record (m9-ships-gap2, D-700). */
+const classLabel = (classId: string): string => (shipClass(classId).generic ? `a ${shipClass(classId).name}, no class on record` : shipClass(classId).name);
+
 export function battleMenu(b: Battle, cond: CommanderCondition = FIT): BattleMenu {
   const known: string[] = [];
   if (b.dog) {
     const e = b.dog.b.ship;
-    known.push(`${e.name}: ${shipClass(e.classId).name}; ${shieldsText(e)}`);
+    known.push(`${e.name}: ${classLabel(e.classId)}; ${shieldsText(e)}`);
     if (b.queue.length) known.push(`${b.queue.length} more waiting`);
     const mine = b.dog.a.ship;
     return { title: 'Dogfight', now: `${{ onTail: 'On their tail', tailed: 'They are on your tail', ahead: 'You have the edge', behind: 'They have the edge', headOn: 'Head-on', brokenOff: 'Apart' }[positionOf(b.dog)]} · range ${b.dog.range} · your ship: ${shieldsText(mine)}`, known, options: markSeen(b, [...dogfightOptions(b, b.dog), ...earlyEvacOption(b)]), watching: false };
   }
   if (b.run) {
-    known.push(`${b.run.target.name}: ${shipClass(b.run.target.classId).name}; ${shieldsText(b.run.target)}`);
+    known.push(`${b.run.target.name}: ${classLabel(b.run.target.classId)}; ${shieldsText(b.run.target)}`);
     return { title: 'Attack run', now: `${['Long range', 'Medium range', 'Close', 'Under the guns'][b.run.step]} · your ship: ${shieldsText(b.run.flyer.ship)}`, known, options: markSeen(b, runOptions(b.run).filter((o) => o.group !== 'approach' || knows(b, o.orders.approach ?? 'pass'))), watching: false };
   }
   const f = b.fleet!;
-  for (const s of f.b.ships.filter(inFight)) known.push(`${s.name} (${shipClass(s.classId).name}): ${damageState(s)}`);
+  for (const s of f.b.ships.filter(inFight)) known.push(`${s.name} (${classLabel(s.classId)}): ${damageState(s)}`);
   const theirNow = f.b.reform ? 'brawl' : formationNow(f.b);
   if (f.a.intel) known.push(`their formation: ${FORMATION_LABEL[theirNow]}${f.b.reform ? ' (reforming)' : ''}`);
   else if (b.tactics?.recognised.includes(theirNow)) known.push(`their formation: ${FORMATION_LABEL[theirNow]} (recognised: +${FLEET.intel})`);

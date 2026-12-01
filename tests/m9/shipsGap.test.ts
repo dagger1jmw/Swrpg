@@ -57,16 +57,12 @@ describe('a pirate space fight opens in 500 BBY and in 44 BBY', () => {
     const dog = ev(s, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships: 'enemy: three pirate fighters; mine: a fighter; ambush' }]);
     expect(dog.state.battles.active?.kind, dog.rejected.map((x) => x.reason).join(' | ')).toBe('dogfight');
   });
-  it('500 BBY: no pirate class is attested, so the fleet action takes the year\'s class of the kind (the unarmed Consular: reported)', () => {
+  it('500 BBY: no pirate class is attested; the fights take generic ships (m9-ships-gap2, D-700: tests/m9/shipsGap2.test.ts)', () => {
     const s = knightAt(-500, 'Ord Mantell');
     expect(classesFor('underworld', -500, ['frigate', 'corvette', 'heavyCruiser', 'fighter', 'freighter'])).toEqual([]);
     const fleet = ev(s, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships: 'enemy: pirate raiders in two corvettes; allies: a corvette of the sector patrol; attack' }]);
     expect(fleet.state.battles.active?.kind, fleet.rejected.map((x) => x.reason).join(' | ')).toBe('fleet');
-    expect(new Set(fleetClasses(fleet.state))).toEqual(new Set(['consular']));
-    // No fighter of any side is on record in 500 BBY: a dogfight is refused, with the reason.
-    const dog = ev(s, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships: 'enemy: three pirate fighters; mine: a fighter; ambush' }]);
-    expect(dog.state.battles.active).toBeNull();
-    expect(dog.rejected.map((x) => x.reason).join(' | ')).toMatch(/no fighter class is on record/);
+    expect(new Set(fleetClasses(fleet.state))).toEqual(new Set(['genericCorvette']));
   });
 });
 

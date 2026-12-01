@@ -1,6 +1,6 @@
 // Ships as combatants (D-505; docs-v2/spec/combat-scales.md section B): the class built from data, the ship in a fight, its
 // shields, power and damage. Pure; seeded RNG. Nothing here rolls to hit: dogfight.ts and fleetBattle.ts decide what lands.
-import { FACINGS, PARTICLE_BY_KIND, SHIP_SPECS, type Arc, type Facing, type HangarSlot, type Mount, type ShipKind, type ShipRole, type ShipSpec } from '../data/ships';
+import { FACINGS, GENERIC_SHIP_SPECS, PARTICLE_BY_KIND, SHIP_SPECS, type Arc, type Facing, type HangarSlot, type Mount, type ShipKind, type ShipRole, type ShipSpec } from '../data/ships';
 import {
   BREAK_UP,
   BURNOUT_SHARE,
@@ -76,6 +76,8 @@ export interface ShipClass {
   /** Fields no source gives. */
   invented: readonly string[];
   note: string;
+  /** A generic, unnamed ship (m9-ships-gap2, D-700): no class on record; the narrator describes it plainly. */
+  generic: boolean;
 }
 
 export const isSmallKind = (k: ShipKind): boolean => k === 'fighter' || k === 'freighter';
@@ -129,11 +131,17 @@ export function buildClass(s: ShipSpec): ShipClass {
       ]),
     ],
     note: s.note ?? '',
+    generic: s.generic ?? false,
   };
 }
 
+/** The attested classes: the catalog every reading, purchase and plain word uses. */
 export const SHIP_CLASSES: readonly ShipClass[] = SHIP_SPECS.map(buildClass);
-const BY_ID: ReadonlyMap<string, ShipClass> = new Map(SHIP_CLASSES.map((c) => [c.id, c]));
+/** Generic, unnamed ships (m9-ships-gap2, D-700): only a battle's fallback builds one; shipClass still reads them. */
+export const GENERIC_CLASSES: readonly ShipClass[] = GENERIC_SHIP_SPECS.map(buildClass);
+const BY_ID: ReadonlyMap<string, ShipClass> = new Map([...SHIP_CLASSES, ...GENERIC_CLASSES].map((c) => [c.id, c]));
+/** A class with guns: only these fight (m9-ships-gap2, D-700; the Consular has none). */
+export const armed = (c: ShipClass): boolean => c.weapons.length > 0;
 export function shipClass(id: string): ShipClass {
   const c = BY_ID.get(id);
   if (!c) throw new Error(`unknown ship class ${id}`);

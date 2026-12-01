@@ -181,7 +181,8 @@ export const CLASS_SIDES: Readonly<Record<string, readonly string[]>> = {
   tiein: ['sithEmpire'],
   tiesa: ['sithEmpire'],
   tied: ['sithEmpire'],
-  dynamic: ['underworld', 'independent', 'civilian'],
+  // The Republic and the Jedi from its page's affiliation (Dynamic-class freighter/Legends rev 15765648; m9-ships-gap2, D-700).
+  dynamic: ['underworld', 'independent', 'civilian', 'republic', 'jediOrder'],
   xsFreighter: ['underworld', 'independent', 'civilian'],
   lethisk: ['underworld', 'independent'],
   ebonHawk: ['underworld'],

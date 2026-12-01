@@ -11,7 +11,7 @@ import { minionKindInEra, MINION_ERA_FALLBACK } from '../../data/npcGen.config';
 import { SERVICE_LADDER_BY_ID } from '../../data/serviceRanks';
 import { blockadeStateAt } from '../../engine/blockade';
 import { dateFromAbsDay } from '../../engine/calendar';
-import { crewOf, newShip, SHIP_CLASSES, shipInService, type Crew, type ShipClass, type ShipState } from '../../engine/ships';
+import { armed, crewOf, GENERIC_CLASSES, newShip, SHIP_CLASSES, shipClass, shipInService, type Crew, type ShipClass, type ShipState } from '../../engine/ships';
 import { seedRng } from '../../engine/rng';
 import { wingsOf } from '../../engine/fleetBattle';
 import type { GameState } from '../../state/gameState';
@@ -114,9 +114,28 @@ export function fittedClass(classId: string, year: number): string | null {
   return to && shipInService(to, year) ? to.id : null;
 }
 
-/** The classes in service for a side of a kind (for a plain word: "a Sith frigate"). */
+/** The armed classes in service for a side of a kind (for a plain word: "a Sith frigate"). An unarmed one never fights (D-700). */
 export const classesFor = (faction: string, year: number, kinds: readonly string[]): ShipClass[] =>
-  SHIP_CLASSES.filter((c) => shipInService(c, year) && kinds.includes(c.role === 'bomber' ? 'bomber' : c.kind) && (CLASS_SIDES[c.id] ?? []).includes(faction));
+  SHIP_CLASSES.filter((c) => armed(c) && shipInService(c, year) && kinds.includes(c.role === 'bomber' ? 'bomber' : c.kind) && fliesFor(c.id, faction));
+
+/** Who flies a class (CLASS_SIDES); the Jedi Order also flies the Republic's (D-700: a Jedi's allies are the Republic's ships). */
+const fliesFor = (classId: string, faction: string): boolean => {
+  const sides = CLASS_SIDES[classId] ?? [];
+  return sides.includes(faction) || (faction === 'jediOrder' && sides.includes('republic'));
+};
+
+/** The generic ship for an asked kind (m9-ships-gap2, D-700): a Star Destroyer's word reads as the heavy warship. */
+const GENERIC_FOR: Readonly<Record<string, string>> = { fighter: 'genericFighter', bomber: 'genericBomber', freighter: 'genericFreighter', corvette: 'genericCorvette', frigate: 'genericFrigate', heavyCruiser: 'genericHeavy', starDestroyer: 'genericHeavy', battlecruiser: 'genericHeavy' };
+export const genericClassFor = (kind: string): ShipClass => GENERIC_CLASSES.find((c) => c.id === (GENERIC_FOR[kind] ?? 'genericFrigate'))!;
+
+/**
+ * The class a side flies for a plain word in a year (m9-ships-gap2, D-700): its own armed class of the asked kinds (the first kind
+ * first), else a generic, unnamed ship of the asked kind. Never another side's class, never an unarmed one.
+ */
+export function pickClass(faction: string, year: number, kinds: readonly string[]): ShipClass {
+  const rank = (x: ShipClass): number => kinds.indexOf(x.role === 'bomber' ? 'bomber' : x.kind);
+  return [...classesFor(faction, year, kinds)].sort((a, b) => rank(a) - rank(b))[0] ?? genericClassFor(kinds[0]!);
+}
 
 /** The narrator's plain words, read against the dated classes of the year. Unknown or out-of-date classes are refused. */
 export function parseShips(text: string, faction: string, year: number): ParsedShips {
@@ -144,6 +163,10 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
         errors.push(`${named[0]!.c.name} is not in service in ${year < 0 ? `${-year} BBY` : `${year} ABY`}`);
         continue;
       }
+      if (!armed(inYear.c)) {
+        errors.push(`${inYear.c.name} carries no guns: an unarmed ship does not fight (name armed ships)`);
+        continue;
+      }
       ships.push({ classId: inYear.c.id, count: Math.max(1, count) });
       continue;
     }
@@ -157,14 +180,9 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
       continue;
     }
     const kinds = kind === 'frigate' ? ['frigate', 'corvette'] : kind === 'starDestroyer' ? ['starDestroyer', 'battlecruiser', 'heavyCruiser'] : [kind];
-    // The asked kind first ("a star destroyer" is a Star Destroyer when one is in service, else the nearest kind).
-    const rank = (x: ShipClass): number => kinds.indexOf(x.role === 'bomber' ? 'bomber' : x.kind);
-    const c = [...classesFor(faction, year, kinds)].sort((a, b) => rank(a) - rank(b))[0] ?? SHIP_CLASSES.find((x) => shipInService(x, year) && kinds.includes(x.role === 'bomber' ? 'bomber' : x.kind));
-    if (!c) {
-      errors.push(`no ${kind} class is on record for ${faction} in ${year < 0 ? `${-year} BBY` : `${year} ABY`}`);
-      continue;
-    }
-    ships.push({ classId: c.id, count: Math.max(1, count) });
+    // The asked kind first ("a star destroyer" is a Star Destroyer when one is in service, else the nearest kind); with none of the
+    // side's on record, a generic ship of the asked kind (D-700).
+    ships.push({ classId: pickClass(faction, year, kinds).id, count: Math.max(1, count) });
   }
   return { ships, errors, ...(fitted ? { fitted } : {}) };
 }
@@ -182,7 +200,7 @@ export const genericCrew = (kind: string): number => GENERIC_CREW[kind] ?? GENER
 export function buildShips(prefix: string, list: readonly { classId: string; count: number }[], crew: number | Crew, label: (c: ShipClass, i: number) => string): ShipState[] {
   const out: ShipState[] = [];
   for (const { classId, count } of list) {
-    const c = SHIP_CLASSES.find((x) => x.id === classId)!;
+    const c = shipClass(classId);
     for (let i = 0; i < count; i++) out.push(newShip(`${prefix}${out.length}`, classId, crew, label(c, i)));
   }
   return out;
@@ -303,7 +321,7 @@ export function parseProposal(what: string, mine: string, year: number): Proposa
   const command = part(['command', 'command handed']);
   const side = FACTION_WORDS.find(([w]) => enemy.toLowerCase().includes(w))?.[1] ?? opposite(mine);
   const trigger: BattleTrigger = /\bambush/.test(text) ? 'ambush' : /\bblockade/.test(text) ? 'blockade' : /\b(pursu|chase)/.test(text) ? 'pursuit' : /\bdefen/.test(text) ? 'defence' : /\battack/.test(text) ? 'attack' : 'sighted';
-  const capital = (words: string | undefined, f: string): boolean => !!words && parseShips(words, f, year).ships.some((x) => !['fighter', 'freighter'].includes(SHIP_CLASSES.find((c) => c.id === x.classId)!.kind));
+  const capital = (words: string | undefined, f: string): boolean => !!words && parseShips(words, f, year).ships.some((x) => !['fighter', 'freighter'].includes(shipClass(x.classId).kind));
   const scale = /\bdogfight/.test(text) ? 'dogfight' : /\bfleet\b/.test(text) || capital(enemy, side) || capital(allies, mine) ? 'fleet' : 'dogfight';
   return {
     scale,
@@ -331,7 +349,7 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const parsed = againstForce ? { ships: force!.ships.map((x) => ({ ...x })), errors: [] } : parseShips(p.enemy, enemyFaction, year);
   if (parsed.errors.length) return { reject: parsed.errors.join('; ') };
   if (!parsed.ships.length) return { reject: `no ship of the enemy could be read from "${p.enemy}"` };
-  const cls = (id: string): ShipClass => SHIP_CLASSES.find((c) => c.id === id)!;
+  const cls = (id: string): ShipClass => shipClass(id);
   const isSmall = (id: string): boolean => cls(id).kind === 'fighter' || cls(id).kind === 'freighter';
   const enemyCrew = genericCrew(enemyKind);
   const cap = (n: number): number => Math.min(BATTLE_LIMITS.capitalPerSide, n);
@@ -340,7 +358,9 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   if (ownWords?.errors.length) return { reject: ownWords.errors.join('; ') };
   const owned = ownedForBattle(s, ownWords?.ships[0]?.classId ?? null);
   const lastCond = owned ? s.battles.ships[owned.id] : s.battles.lastShipId ? s.battles.ships[s.battles.lastShipId] : undefined;
-  const ownClassId = owned?.classId ?? ownWords?.ships[0]?.classId ?? (lastCond && shipInService(cls(lastCond.classId), year) ? lastCond.classId : null);
+  const ownAny = owned?.classId ?? ownWords?.ships[0]?.classId ?? (lastCond && shipInService(cls(lastCond.classId), year) ? lastCond.classId : null);
+  // An unarmed own ship (a diplomatic Consular) never enters a battle (D-700): the player rides with the allies' ships instead.
+  const ownClassId = ownAny && armed(cls(ownAny)) ? ownAny : null;
   const commanderNpc = p.commanderRef && selectNpc(s, p.commanderRef) ? p.commanderRef : null;
   const enemyCmd = commanderOf(s, againstForce ? (Object.values(s.npcs.byId).find((n) => n.canonId === force!.commanderCanonId)?.id ?? null) : commanderNpc, againstForce ? force!.commander : 'the enemy commander', enemyKind);
   const enemy = sideOf(againstForce ? force!.name : `the ${enemyFaction === 'sithEmpire' ? 'Imperial' : enemyFaction} ships`, enemyFaction, enemyKind, enemyCmd);
@@ -469,7 +489,7 @@ export function setupFromBlockade(s: GameState, b: BlockadeDef, to: string, dire
   const ownedB = ownedForBattle(s, null);
   const ownedSmall = ownedB && ['fighter', 'freighter'].includes(SHIP_CLASSES.find((c) => c.id === ownedB.classId)?.kind ?? '') ? ownedB : null;
   const lastCond = ownedSmall ? s.battles.ships[ownedSmall.id] : s.battles.lastShipId ? s.battles.ships[s.battles.lastShipId] : undefined;
-  const cls = (cid: string): ShipClass => SHIP_CLASSES.find((c) => c.id === cid)!;
+  const cls = (cid: string): ShipClass => shipClass(cid);
   if (!fleet) {
     // An ace alone: the pickets' fighters, one after another; breaking off is getting through.
     const ownId = ownedSmall ? ownedSmall.classId : lastCond && shipInService(cls(lastCond.classId), year) && ['fighter', 'freighter'].includes(cls(lastCond.classId).kind) ? lastCond.classId : (classesFor(mine, year, ['freighter'])[0]?.id ?? SHIP_CLASSES.find((c) => shipInService(c, year) && c.kind === 'freighter')?.id ?? classesFor(mine, year, ['fighter'])[0]?.id);

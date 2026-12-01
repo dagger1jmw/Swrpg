@@ -9,6 +9,7 @@ import { groundMenu, objectivesHeld, type GroundPlanning, type GroundState } fro
 import { selectDeath, selectIsDying, selectIsIncapacitated } from '../health/selectors';
 import type { CommanderCondition } from './command';
 import { jediCommandBasis } from './jediCommand';
+import { shipClass } from '../../engine/ships';
 
 /** What the wounded-commander rule reads of the player's health (m8-audit A4). */
 export const commanderCondition = (s: GameState): CommanderCondition => ({ dying: selectIsDying(s), incapacitated: selectIsIncapacitated(s), dead: selectDeath(s) !== null });
@@ -41,6 +42,22 @@ export function selectRecentBattle(s: GameState): BattleRecord | null {
   return last && s.clock.now.day - last.day <= 1 ? last : null;
 }
 
+/** The generic, unnamed ships in a battle (m9-ships-gap2, D-700): their kind words, each once. */
+export function genericShipsIn(b: Battle): string[] {
+  const ids = new Set<string>();
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) for (const y of x) walk(y);
+    else if (x && typeof x === 'object') {
+      for (const [k, v] of Object.entries(x)) {
+        if (k === 'classId' && typeof v === 'string') ids.add(v);
+        else walk(v);
+      }
+    }
+  };
+  walk([b.fleet, b.dog, b.run, b.queue]);
+  return [...new Set([...ids].map((id) => shipClass(id)).filter((c) => c.generic).map((c) => c.name))];
+}
+
 /** The narrator's STATE lines: the battle as the engine has it, and crews that remember. */
 export function selectBattleLines(s: GameState): string[] {
   const b = selectActiveBattle(s);
@@ -49,6 +66,8 @@ export function selectBattleLines(s: GameState): string[] {
     const where = b.kind === 'fleet' ? (commanding(b) ? 'the player commands the fleet' : fliesInFleet(b) && !b.out ? 'the player flies in it' : b.out ? 'the player is out of it; it goes on' : `the player serves aboard under ${b.player.commander.name}`) : b.role === 'gunner' ? 'the player is at a turret' : 'the player flies';
     const own = ownShip(b);
     out.push(`SHIP BATTLE (engine-owned: positions, hits, damage and the end come only from the engine's BATTLE lines; never narrate an outcome they do not state): a ${b.kind} at ${b.placeName}, ${b.player.name} against ${b.enemy.name}; ${where}${own ? ` (${own.name})` : ''}.`);
+    const generic = genericShipsIn(b);
+    if (generic.length) out.push(`Generic ships: ${generic.join(', ')}. No class is on record for them in this year: describe each plainly as what it is (a pirate gunship, an armed freighter, a light fighter), never with a class or make name.`);
     if (b.boarding) out.push(`Boarding: ${b.boarding.ofSide === 'player' ? 'boarders are on the player\'s ship' : 'a boarding party is on the enemy ship'}${b.boarding.stage === 'personal' ? '; the fight is personal combat now' : '; fighting through the corridors'}.`);
   }
   for (const r of (slice(s)?.reputation ?? []).slice(-3)) out.push(`The crew of ${r.crew} remember that the player character left them to fight on alone; so does anyone who has heard of it.`);

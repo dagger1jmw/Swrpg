@@ -80,6 +80,8 @@ export interface ShipSpec {
   note?: string;
   /** How the years were set when the source gives none (m9-playtest5 ruling e): "dated by first appearance" and the work. Absent: the source's. */
   dated?: string;
+  /** A generic, unnamed ship of its kind (m9-ships-gap2, D-700): no class on record, plain stats, never named to the narrator or the player. */
+  generic?: boolean;
 }
 
 type Split = Partial<Record<Arc, number>>;
@@ -191,6 +193,22 @@ const CAPITALS: readonly ShipSpec[] = [
 ];
 
 export const SHIP_SPECS: readonly ShipSpec[] = [...FIGHTERS, ...FREIGHTERS, ...CAPITALS];
+
+/**
+ * Generic ships (m9-ships-gap2, D-700): an unnamed ship of a kind, for a side and year with no armed class of that kind on record
+ * (the empty centuries after Ruusan). Plain stats for the kind, every one invented; no dates (any year), no side, no class name.
+ * Battles only: they are not in SHIP_SPECS, so no catalog, purchase, issue or plain-word reading ever finds one. An attested class
+ * of the asked kind always comes first (features/battles/setup.ts, pickClass).
+ */
+const GENERIC_INVENTED = ['everything: a generic ship of its kind'];
+export const GENERIC_SHIP_SPECS: readonly ShipSpec[] = [
+  { id: 'genericFighter', name: 'light fighter', kind: 'fighter', role: 'fighter', like: 10, sbd: 30, ru: 15, handling: 2, letter: 'f', weapons: [m('laser', 2, ahead(1))], invented: GENERIC_INVENTED, generic: true },
+  { id: 'genericBomber', name: 'light bomber', kind: 'fighter', role: 'bomber', like: 13, sbd: 50, ru: 30, handling: -1, letter: 'b', weapons: [m('laser', 2, ahead(1)), m('torpedo', 1, ahead(1), { ammo: 4 })], invented: GENERIC_INVENTED, generic: true },
+  { id: 'genericFreighter', name: 'armed freighter', kind: 'freighter', role: 'freighter', like: 30, handling: 0, letter: 'y', weapons: [m('laser', 2, allArcs(1), { turret: true })], invented: GENERIC_INVENTED, generic: true },
+  { id: 'genericCorvette', name: 'gunship', kind: 'corvette', role: 'escort', like: 120, handling: 0, speed: 7, letter: 'g', weapons: [m('turbolaser', 2, allArcs(2)), m('laser', 1, even(4))], invented: GENERIC_INVENTED, generic: true },
+  { id: 'genericFrigate', name: 'patrol cruiser', kind: 'frigate', role: 'warship', like: 300, handling: -2, letter: 'p', weapons: [m('turbolaser', 1, forward(8)), m('pdLaser', 1, even(4))], invented: GENERIC_INVENTED, generic: true },
+  { id: 'genericHeavy', name: 'heavy warship', kind: 'heavyCruiser', role: 'warship', like: 700, handling: -3, letter: 'h', weapons: [m('turbolaser', BATTERY, forward(8)), m('pdLaser', 1, even(12))], invented: GENERIC_INVENTED, generic: true },
+];
 
 /** Particle shielding by kind (invented). */
 export const PARTICLE_BY_KIND: Readonly<Record<ShipKind, number>> = { fighter: 10, freighter: 20, corvette: 30, frigate: 45, heavyCruiser: 60, starDestroyer: 75, battleship: 70, battlecruiser: 78, dreadnought: 85 };
