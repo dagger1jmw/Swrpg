@@ -31,6 +31,7 @@ export function rankGuardReason(s: GameState, draft: TurnDraft, narrative: strin
 export const RANK_GUARD_SYSTEM = [
   'You check one passage of a Star Wars role-playing story against the game state. Answer one question.',
   'Does this narration promote the character, assign them a master, deploy or post them, or send them off their home base (or tell them it has happened, or that it is about to happen now)?',
+  'Also answer breaks: true when it says the Council chose, assigned or paired a Padawan with a master, or has the master step from among the Council: a Knight or Master chooses a Padawan alone, on the record.',
   'Answer breaks: true only for that. Praise, lessons, assessments, duties inside the home base, talk about the future in general, and other people being promoted or sent away are not it.',
   'When breaks is true, copy each sentence that does it exactly into sentences.',
 ].join('\n');

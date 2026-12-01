@@ -6,6 +6,7 @@
 // Every hook value is INVENTED (the catalog gives the direction and the band: +-1-2 on rolls, +-10-20% learning, reaction
 // shifts); spec/traits.md section 9 lists them. Traits never touch the duel tiers or the 4.0x pace cap: the hooks are roll
 // modifiers, a learning factor inside the M product (capped at 2.8 like every factor) and reaction shifts.
+import { TIE_NAMES_BY_SEX } from './npcSex';
 
 export const TRAIT_KINDS = ['origin', 'temperament', 'scar', 'tie'] as const;
 export type TraitKind = (typeof TRAIT_KINDS)[number];
@@ -474,9 +475,5 @@ export const JEDI_ATTACHMENT_RULE_YEARS: readonly { from: number; to: number }[]
  */
 export const IMPERIAL_BORN_YEARS = { from: -4980, to: -3600 } as const;
 
-/** Names for generated ties and childhood friends (invented, generic). */
-export const TIE_NAMES: readonly string[] = [
-  'Arlen Voss', 'Tamsin Rook', 'Doran Vey', 'Kessa Marr', 'Jori Tal', 'Brann Okel', 'Sela Dray', 'Veric Hode', 'Mira Coll', 'Talen Drey',
-  'Nessa Varn', 'Corin Bast', 'Leda Pryce', 'Oren Kade', 'Ysil Merr', 'Dak Holt', 'Rhea Sorn', 'Pell Arda', 'Kaia Venn', 'Toma Reth',
-  'Edra Nol', 'Haldo Crane', 'Sena Vale', 'Garen Oss', 'Lysa Thorne', 'Benn Calder', 'Yara Fen', 'Ozen Malk', 'Tavi Rhee', 'Juno Sarn',
-];
+/** Names for generated ties and childhood friends (invented, generic); split by sex since m9-playtest4 item 9 (data/npcSex.ts). */
+export const TIE_NAMES: readonly string[] = [...TIE_NAMES_BY_SEX.male, ...TIE_NAMES_BY_SEX.female];

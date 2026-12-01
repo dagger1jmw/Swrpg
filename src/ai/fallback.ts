@@ -156,7 +156,16 @@ export function createModelRouter(d: RouterDeps): ModelRouter {
   const listOf = (callType: CallType): readonly string[] => d.getLists()[callType] ?? DEFAULT_MODEL_LISTS[callType];
   return {
     choose: (callType, premium = false) => chooseModel(routedList(listOf(callType), callType, premium, d.getRouting?.()), d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
-    next: (callType, after, premium = false) => nextModelAfter(routedList(listOf(callType), callType, premium, d.getRouting?.()), after, d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
+    // The next in the call type's order, else another available model from the other call types' lists (m9-playtest4 item 6: an
+    // intent or guard list with only Flash-Lite falls back to the narrative list's other model on a 503).
+    next: (callType, after, premium = false) => {
+      const own = routedList(listOf(callType), callType, premium, d.getRouting?.());
+      const inOwn = nextModelAfter(own, after, d.getQuota(), d.getUsage(), d.getLimits(), d.now());
+      if (inOwn) return inOwn;
+      const lists = d.getLists();
+      const others = [...new Set((Object.keys(DEFAULT_MODEL_LISTS) as CallType[]).flatMap((t) => [...(lists[t] ?? DEFAULT_MODEL_LISTS[t])]))].filter((m) => m !== after && !own.includes(m));
+      return nextModelAfter([after, ...others], after, d.getQuota(), d.getUsage(), d.getLimits(), d.now());
+    },
     markExhausted: (model) => d.setQuota(markExhausted(d.getQuota(), model, d.now())),
     clearExhausted: (model) => {
       const q = d.getQuota();

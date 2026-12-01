@@ -44,35 +44,34 @@ const ok = (model?: string): FixtureStep => ({ callType: 'narrative', ...(model 
 const PRIMARY = 'gemini-3.8-flash';
 const NEXT = 'gemini-3.5-flash-lite';
 
-describe('Gemini overload: a busy reply switches to the next model at once (m8-fixes E2), which keeps the retries (D-240)', () => {
-  it('one 503 on the first model: straight to the next model, no wait; one call on the meter', async () => {
-    const { deps, provider, slept, status, metered } = setup([busy(PRIMARY), ok(NEXT)]);
+describe('Gemini overload: a busy reply is retried twice, then the next model (m9-playtest4 item 6, D-661; amends m8-fixes E2), which keeps the retries (D-240)', () => {
+  it('one 503 on the first model: retried on the same model after about 2 s; one call on the meter', async () => {
+    const { deps, provider, slept, metered } = setup([busy(PRIMARY), ok(PRIMARY)]);
     const t = await playTurn(deps, await session(deps), { kind: 'opening', premise: '' });
-    expect(provider.calls.map((c) => c.opts.model)).toEqual([PRIMARY, NEXT]);
-    expect(slept).toEqual([]);
-    expect(status).toEqual([`Gemini is busy, trying ${NEXT}…`, null]);
-    expect(metered).toEqual([NEXT]);
-    expect(t.record.draft.report.join('\n')).toMatch(/narrative: gemini-3\.8-flash busy \(503\); switching to gemini-3\.5-flash-lite at once/);
+    expect(provider.calls.map((c) => c.opts.model)).toEqual([PRIMARY, PRIMARY]);
+    expect(slept).toEqual([2000]);
+    expect(metered).toEqual([PRIMARY]);
+    expect(t.record.draft.report.join('\n')).toMatch(/gemini-3\.8-flash: busy \(503\); retry 1 of 2 in 2\.0 s/);
     expect(t.record.calls.map((c) => c.outcome)).toEqual(['http', 'ok']);
   });
-  it('the next model busy too: it retries with backoff (2 s, then 4 s) and answers', async () => {
-    const { deps, provider, slept, metered } = setup([busy(PRIMARY), busy(NEXT), busy(NEXT), ok(NEXT)]);
+  it('still busy after two retries (2 s, then 4 s): the next model answers', async () => {
+    const { deps, provider, slept, status, metered } = setup([busy(PRIMARY), busy(PRIMARY), busy(PRIMARY), ok(NEXT)]);
     const t = await playTurn(deps, await session(deps), { kind: 'opening', premise: '' });
-    expect(provider.calls.map((c) => c.opts.model)).toEqual([PRIMARY, NEXT, NEXT, NEXT]);
+    expect(provider.calls.map((c) => c.opts.model)).toEqual([PRIMARY, PRIMARY, PRIMARY, NEXT]);
     expect(slept).toEqual([2000, 4000]);
+    expect(status).toContain(`Gemini is busy, trying ${NEXT}…`);
     expect(metered).toEqual([NEXT]);
-    expect(t.record.draft.report.join('\n')).toMatch(/gemini-3\.5-flash-lite: busy \(503\); retry 1 of 3 in 2\.0 s/);
+    expect(t.record.draft.report.join('\n')).toMatch(/narrative: gemini-3\.8-flash busy \(503\); switching to gemini-3\.5-flash-lite at once/);
   });
   it('the next model still busy after its retries: the turn fails with the last error (the UI shows Retry); nothing on the meter', async () => {
-    const { deps, provider, metered } = setup([busy(PRIMARY), busy(NEXT), busy(NEXT), busy(NEXT), busy(NEXT)]);
+    const { deps, provider, metered } = setup([busy(PRIMARY), busy(PRIMARY), busy(PRIMARY), busy(NEXT), busy(NEXT), busy(NEXT), busy(NEXT)]);
     await expect(playTurn(deps, await session(deps), { kind: 'opening', premise: '' })).rejects.toBeInstanceOf(TurnError);
-    expect(provider.calls).toHaveLength(5);
+    expect(provider.calls).toHaveLength(7);
     expect(metered).toEqual([]);
   });
-  it('the wait before the fallback answers, before and after (reported): 14 s of backoff and four failed calls, now none and one', () => {
-    const before = [1, 2, 3].reduce((t, n) => t + overloadDelayMs(n, 0.5), 0);
-    expect(before).toBe(14_000);
-    expect(OVERLOAD_RETRY.busyRetries).toBe(0);
+  it('the busy retries on the first model: two, about 6 s in all (was none, m8-fixes E2)', () => {
+    expect(OVERLOAD_RETRY.busyRetries).toBe(2);
+    expect([1, 2].reduce((t, n) => t + overloadDelayMs(n, 0.5), 0)).toBe(6_000);
   });
   it('a timeout is an overload and keeps its retries on the same model; a 400 and a 429 are not retried here', async () => {
     const timeout = setup([{ callType: 'narrative', error: { kind: 'timeout', message: 'No reply' } }, ok(PRIMARY)]);

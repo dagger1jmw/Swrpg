@@ -4,6 +4,7 @@
 // who or what is involved; the AI narrates it (worldEventsTold marks them told after the narration).
 // Since M8 Phase A (D-466) it also runs the world-event tag network: every time step brings it up to date
 // (network.ts), and the AI only ever narrates what it decided.
+import type { HazardType } from '../../data/health.config';
 import { significantContent } from './eventContent';
 import { touchesCharacter } from '../duty/selectors';
 import { z } from 'zod';
@@ -37,7 +38,7 @@ function eligible(k: WorldEventKind, s: GameState, npcs: number, threads: number
 }
 
 /** One day's roll (pure): the event, if any, and the RNG after it. */
-export function rollWorldEvent(s: GameState, rng: RngState, day: number): { event: Omit<WorldEvent, 'id' | 'narratedTurn'> | null; rng: RngState; reason?: string } {
+export function rollWorldEvent(s: GameState, rng: RngState, day: number): { event: Omit<WorldEvent, 'id' | 'narratedTurn'> | null; rng: RngState; reason?: string; hazard?: { type: HazardType; severity: 1 | 2 | 3; cause: string } } {
   let r = rng;
   let u: number;
   [u, r] = nextFloat(r);
@@ -77,7 +78,7 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
   // (m9-playtest2 item 1d, D-634: the live stop line and the card agree).
   if (significant) {
     const c = significantContent(s, pick.id, day, { summary, refs });
-    return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: c.summary };
+    return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: c.summary, ...(c.hazard ? { hazard: c.hazard } : {}) };
   }
   return { event: { day, kind: pick.id, significant, refs, summary }, rng: r };
 }
@@ -340,6 +341,8 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     const r = rollWorldEvent(ctx.state, rng, day);
     if (r.event) {
       emit.push({ type: 'worldEventRolled', ...r.event });
+      // Trouble that catches the character (m9-playtest4 item 7): the stop line says so, and the code resolves the hazard.
+      if (r.hazard) emit.push({ type: 'hazardResolved', hazard: r.hazard.type, severity: r.hazard.severity, cause: r.hazard.cause });
       notices.push(`World: ${r.event.summary}.`);
       if (r.event.significant) interrupt ??= r.reason ?? r.event.summary;
     }

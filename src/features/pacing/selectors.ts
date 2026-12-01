@@ -3,10 +3,15 @@ import type { GameState } from '../../state/gameState';
 import { selectCurrentLocationId, selectLocation, selectLocations, selectMajorLocationId } from '../locations/selectors';
 import { selectNpcs } from '../npcs/selectors';
 import { selectThreads } from '../threads/selectors';
+import { selectWithIds } from '../duty/selectors';
 
 export const selectPacingLevel = (s: GameState): PacingLevel => s.pacing.level;
 export const selectMoodTags = (s: GameState): readonly string[] => s.pacing.scene.moodTags;
-export const selectPresentNpcIds = (s: GameState): readonly string[] => s.pacing.scene.presentNpcIds;
+/**
+ * Who is with the character (m9-playtest4 item 1b): the code's companions (the master while together, a mission's party) and the
+ * scene's people the code does not know to be elsewhere. A teaching master last seen at the Temple is not carried to Balmorra.
+ */
+export const selectPresentNpcIds = (s: GameState): readonly string[] => selectWithIds(s);
 
 export interface SettlingIn {
   active: boolean;

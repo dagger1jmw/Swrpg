@@ -24,9 +24,9 @@ import { SUMMARY_RETRIES_PER_CLOSE } from '../data/memory.config';
 import { PACING_OUTPUT_CAPS } from '../data/pacing.config';
 import { normalizeAlias } from '../engine/aliases';
 import { dateFromAbsDay } from '../engine/calendar';
-import { checkNarration, combatSummary, hintsAtMission, namesIn, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
+import { checkNarration, combatSummary, hintsAtMission, masterSentence, namesIn, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
 import { cutSentences, RANK_GUARD_SYSTEM, rankGuardCorrection, rankGuardMessages, rankGuardReason, rankGuardSchema, type RankGuardReply } from './rankGuard';
-import { selectMasterMeeting } from '../features/padawanPath/selectors';
+import { selectMasterMeeting, selectRiteFacts } from '../features/padawanPath/selectors';
 import { rankClaimContradiction } from '../features/ranks/selectors';
 import { selectNoMissionsRank } from '../features/duty/selectors';
 import { longPassageProseTokens } from './combatFacts';
@@ -393,7 +393,9 @@ export async function prepareTurn(deps: TurnDeps, session: Session, input: TurnI
   const sceneOpt = input.kind === 'scene' ? { scene: { events: input.events, minutes: input.minutes } } : {};
   const resolved0 = resolveTurn(deps.registry, session.state, intent, { ...missionApproach, ...sceneOpt, ...(input.kind === 'beat' ? { beat: input.action } : input.kind === 'battle' ? { battle: { ...(input.orders ? { orders: input.orders } : {}), ...(input.auto !== undefined ? { auto: input.auto } : {}), ...(input.repairs ? { repairs: true } : {}), ...(input.ground ? { ground: input.ground } : {}) } } : text !== undefined ? { text } : {}), ...homeDays });
   // A skip to an event (m9-playtest3 item 5: "Skip until the Trials open"): the report carries its words, never the cap's length.
-  const until = input.kind === 'action' && /^skip until /i.test(input.label) ? input.label.replace(/^skip /i, '') : null;
+  // A resumed leg of it keeps the words (m9-playtest4 item 8): "Resume the skip: Skip until the Trials open (14 days left)".
+  const resumedName = input.kind === 'choice' ? /^resume the skip:\s*skip (until [^(]+?)\s*\(\d+ days? left\)$/i.exec(input.choice.label)?.[1] ?? null : null;
+  const until = input.kind === 'action' && /^skip until /i.test(input.label) ? input.label.replace(/^skip /i, '') : resumedName;
   const jump = resolved0.draft.jump;
   const resolution = until && jump ? { ...resolved0, draft: { ...resolved0.draft, jump: { ...jump, report: { ...jump.report, until } } } } : resolved0;
   return { input, intent, resolution, calls, intentNotes, ...(intentReport ? { intentReport } : {}) };
@@ -541,7 +543,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const meeting = selectMasterMeeting(resolved);
     const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
     const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting?.name ?? null, summonsScene };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved) };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, known, previous);
@@ -561,19 +563,27 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
       deps.onRequest?.({ callType: 'narrative', ...retryReq });
       const retryOpts: BaseOptions = { ...callOptions('narrative', retryReq.system, budget), wireSchema: schemas.wire };
       let second: typeof reply | null = null;
+      let retryFailed = false;
       try {
         second = await callModel(deps, calls, modelNotes, retryOpts, (opts: CallOptions) => deps.provider.generateStructured(schemas.parse, retryReq.messages, opts));
       } catch (e) {
+        retryFailed = true;
         modelNotes.push(`narration check: the retry failed (${e instanceof Error ? e.message : 'error'})`);
       }
       if (second) {
         reply = second;
         issues = recheck(reply.narrative);
       }
-      if (issues.length) {
+      if (retryFailed && issues.length) {
+        // The retry never answered (m9-playtest4 item 6: a 503 on the checker's retry cut correct sentences): the original narration
+        // stands, nothing cut; only a meeting still untold gets the code's one sentence (item 2).
+        const untold = meeting && issues.some((i) => i.kind === 'masterNotTold');
+        modelNotes.push(`narration check: the retry got no reply; the first narration stands uncut (${kindsOf(issues)})${untold ? '; the meeting sentence appended' : ''}`);
+        if (untold) reply = { ...reply, narrative: `${reply.narrative.trimEnd()}\n\n${masterSentence({ name: meeting.name, possessive: meeting.possessive })}` };
+      } else if (issues.length) {
         // Settled in code (D-236): terms swapped when that is enough (checked again), else the summary; no sentence
         // of a fight's narration is ever cut out.
-        const settled = settleNarration(reply.narrative, draft, issues, recheck);
+        const settled = settleNarration(reply.narrative, draft, issues, recheck, meeting ? { name: meeting.name, possessive: meeting.possessive } : null);
         const how = settled.how === 'reworded' ? 'engine terms reworded in code' : settled.how === 'summary' ? 'code-written summary used instead' : 'the offending sentences removed';
         // The sentence that still contradicts, as the first firing quotes one (pass 5 issue 7: "sever" with no quote).
         const still = issues.find((i) => i.sentence)?.sentence ?? issues[0]!.text;
@@ -600,16 +610,18 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
       if (first?.breaks) {
         const fixReq = buildNarrativeRequest(resolved, draft, pending.input, session.history, { ...buildOpts(deps, 'narrative', schemas.wire, false), correction: [rankGuardCorrection(first)], ...(turnInfo.parts ? { parts: turnInfo.parts } : {}) });
         deps.onRequest?.({ callType: 'narrative', ...fixReq });
+        let rewriteFailed = false;
         try {
           reply = await callModel(deps, calls, modelNotes, { ...callOptions('narrative', fixReq.system, budget), wireSchema: schemas.wire }, (opts: CallOptions) => deps.provider.generateStructured(schemas.parse, fixReq.messages, opts));
         } catch (e) {
-          modelNotes.push(`rank guard: the rewrite failed (${e instanceof Error ? e.message.slice(0, 120) : 'error'})`);
+          rewriteFailed = true;
+          modelNotes.push(`rank guard: the rewrite failed (${e instanceof Error ? e.message.slice(0, 120) : 'error'}); the narration stands uncut (m9-playtest4 item 6)`);
         }
-        const again = await ask(reply.narrative);
+        const again = rewriteFailed ? null : await ask(reply.narrative);
         if (again?.breaks) {
           reply = { ...reply, narrative: cutSentences(reply.narrative, again.sentences.length ? again.sentences : first.sentences) };
           modelNotes.push(`rank guard: still yes after the rewrite; ${again.sentences.length || first.sentences.length} sentence(s) cut`);
-        } else modelNotes.push('rank guard: the rewrite is clean');
+        } else if (!rewriteFailed) modelNotes.push('rank guard: the rewrite is clean');
       }
     }
   }
@@ -639,6 +651,12 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const toWorld = narratorMoveWorld(resolved, e);
     if (toWorld !== null) {
       notLegal.push({ event: e, reason: `${e.type} refused: moving between worlds (to ${toWorld}) is the code's travel; offer a travel choice instead (m9-release A12)` });
+      return false;
+    }
+    // A skip's stop passes the character by (m9-playtest4 item 7: "Trouble breaks out nearby: a speeder crash" left a narrator's hazard
+    // that wounded them on resuming): only the code's own draw puts them in it, and its stop line says so.
+    if (e.type === 'hazardOccurred' && draft.jump?.report.interrupted) {
+      notLegal.push({ event: e, reason: "hazardOccurred refused: a skip's stop passes without involvement; only the code puts the character in an event (its stop line says so) (m9-playtest4 item 7)" });
       return false;
     }
     if (e.type === 'hazardOccurred' && !resolved.combat.active && (draft.combat !== null || engineHazard)) {
@@ -859,6 +877,19 @@ const OWN_BLADE = /\b(?:(?:new|your|own|the\s+new)\s+(?:blade|lightsaber|saber)|
 export function usesUnbuiltBlade(s: GameState, label: string): boolean {
   const g = s.padawanPath?.gathering.status;
   return (g === 'crystal' || g === 'rebuild' || g === 'trialBuild' || g === 'trialFailed') && OWN_BLADE.test(label);
+}
+
+/**
+ * The engine posted the character or assigned a mission during this turn (a skip included; m9-playtest4 item 4): its own orders are
+ * told, never flagged as offers.
+ */
+export function engineOrdered(before: GameState, after: GameState): boolean {
+  const pa = after.duty?.posting ?? null;
+  const pb = before.duty?.posting ?? null;
+  if (pa && (!pb || pa.front !== pb.front || pa.base.name !== pb.base.name)) return true;
+  const ma = after.duty?.mission ?? null;
+  const mb = before.duty?.mission ?? null;
+  return ma !== null && (mb === null || ma.assignedDay !== mb.assignedDay);
 }
 
 export function missionScopeOf(s: GameState): MissionScope {

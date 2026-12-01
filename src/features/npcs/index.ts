@@ -27,9 +27,10 @@ const OFF_BOARD_WORDS: Readonly<Record<OffBoard, string>> = { unborn: 'not yet b
 import { inferSpecies, speciesFromWords } from '../../data/speciesWords';
 import { factionFromWords, roleFromWords } from '../../data/entityWords';
 import { roleForYear } from '../../data/npcGen.config';
-import { migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type Npc, type NpcHealth, type NpcsSlice } from './npcs';
+import { migrateNpcsSex, migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type Npc, type NpcHealth, type NpcsSlice } from './npcs';
 import { resolveNpcRef, selectNpcAgeOrDefault, selectNpcGen, selectNpcLevels, selectNpcs } from './selectors';
 import { selectTraitorMark } from './allegiance';
+import { npcSexOf, sexAtIntroduction } from './sex';
 
 export const npcIntroducedSchema = z.object({
   type: z.literal('npcIntroduced'),
@@ -44,6 +45,9 @@ export const npcIntroducedSchema = z.object({
   role: z.string().max(40).optional(),
   ageApprox: z.number().int().min(0).max(MAX_AGE_APPROX).optional(),
   description: z.string().max(LIMITS.description),
+  // The person's sex in plain words (m9-playtest4 item 9): male, female, man, woman, he, she. The code keeps it unless the name's pool
+  // marks the other (the name and the sex never clash), the NPC is a droid (it) or a canon figure (the lore's).
+  sex: z.string().max(20).optional(),
 });
 
 const npcRefKinds = { npcRef: ['npc'] } as const;
@@ -100,6 +104,7 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
     introducedTurn: selectTurnInPlay(state),
     gen: null,
     health: null,
+    sex: sexAtIntroduction(id, name, inferred.species, String(e['description'] ?? ''), typeof e['sex'] === 'string' ? e['sex'] : undefined),
   };
   return { slice: { ...slice, byId: { ...slice.byId, [id]: npc } }, id, existing: false, note: inferred.note, unread };
 }
@@ -118,8 +123,8 @@ function changeTraining(slice: NpcsSlice, canonId: string, change: TrainingChang
 
 export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
   id: 'npcs',
-  version: 2,
-  migrations: { 2: migrateNpcsV1 },
+  version: 3,
+  migrations: { 2: migrateNpcsV1, 3: migrateNpcsSex },
   initialState: () => ({ byId: {} }),
   emptyState: () => ({ byId: {} }),
   stateSchema: npcsSliceSchema,
@@ -279,13 +284,13 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
           const prison = prisonOf(canon.canonId, bby);
           const here = selectLocationChain(ctx.state, selectCurrentLocationId(ctx.state)).flatMap((l) => [l.name, ...l.aliases, l.region ?? '']);
           const atPrison = prison ? here.some((n) => ` ${n.toLowerCase()} `.includes(` ${prison.place.toLowerCase()} `)) : false;
-          if (atPrison) return { slice: update(slice, id, { canonId: canon.canonId, status: 'imprisoned' }), notes: [`${id} is canon ${canon.canonId}, a prisoner at ${prison!.place}`] };
+          if (atPrison) return { slice: update(slice, id, { canonId: canon.canonId, status: 'imprisoned', sex: npcSexOf({ ...slice.byId[id]!, canonId: canon.canonId }) }), notes: [`${id} is canon ${canon.canonId}, a prisoner at ${prison!.place}`] };
         }
         const why = canon ? canonStatusAt(canon, bby) : null;
         if (canon && off) return { reject: `${canon.name} is ${OFF_BOARD_WORDS[off]} in ${formatYear(-bby)}${why ? ` (lore: ${why.note})` : ''}: not linked to canon` };
         // A training change recorded before the figure came into play goes with it (D-506).
         const waiting = slice.canonTraining?.[String(e['canonId'])];
-        return { slice: update(slice, id, { canonId: String(e['canonId']), ...(waiting && !slice.byId[id]!.canonTraining ? { canonTraining: waiting } : {}) }), notes: [`${id} is canon ${String(e['canonId'])}`] };
+        return { slice: update(slice, id, { canonId: String(e['canonId']), sex: npcSexOf({ ...slice.byId[id]!, canonId: String(e['canonId']) }), ...(waiting && !slice.byId[id]!.canonTraining ? { canonTraining: waiting } : {}) }), notes: [`${id} is canon ${String(e['canonId'])}`] };
       },
     },
     // Engine: emitted by the scene update for everyone present.

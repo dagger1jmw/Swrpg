@@ -148,18 +148,18 @@ describe('/simulate 503 n (D-250)', () => {
     const meteredBefore = busy.metered.length;
     busy.provider.arm(2);
     const tb = await playTurn(busy.deps, b, beat('fightOn'));
-    // m8-fixes E2: the first busy reply switches to the next model at once; the next model retries once and answers.
-    expect(busy.status.filter((x) => x !== null)).toEqual([expect.stringMatching(/^Gemini is busy, trying /), 'Gemini is busy, retrying… (1 of 3)']);
+    // m9-playtest4 item 6 (D-661): a busy reply is retried twice on the same model; the third try answers.
+    expect(busy.status.filter((x) => x !== null)).toEqual(['Gemini is busy, retrying… (1 of 2)', 'Gemini is busy, retrying… (2 of 2)']);
     expect(busy.metered.length - meteredBefore).toBe(1);
     expect(tb.record.calls.map((c) => c.outcome)).toEqual(['http', 'http', 'ok']);
-    expect(tb.record.draft.report.join('\n')).toMatch(/busy \(503\); switching to .* at once/);
+    expect(tb.record.draft.report.join('\n')).not.toMatch(/switching to/);
     // The draft is resolved once before any call (D-240): identical dice, exchanges and state.
     expect(dice(tb.record as never)).toBe(dice(ta.record as never));
     expect(dice(tb.record as never).length).toBeGreaterThan(0);
     expect((tb.session.state.combat.active?.duel as DuelState | undefined)?.exchange).toBe((ta.session.state.combat.active?.duel as DuelState | undefined)?.exchange);
     expect(tb.session.state.meta.rngState).toEqual(ta.session.state.meta.rngState);
   });
-  it('four simulated 503s: one on the first model, then the next model at once, which answers after its retries (m8-fixes E2)', async () => {
+  it('four simulated 503s: three on the first model (two retries), then the next model, which answers after one retry (D-661)', async () => {
     const { deps, provider, inner } = setup([said(), said()]);
     const s = await knightVsB1(deps, 'next');
     const first = inner.calls[inner.calls.length - 1]!.opts.model;
@@ -167,9 +167,9 @@ describe('/simulate 503 n (D-250)', () => {
     const t = await playTurn(deps, s, beat('narrate'));
     expect(t.record.calls.map((c) => c.outcome)).toEqual(['http', 'http', 'http', 'http', 'ok']);
     const models = t.record.calls.map((c) => c.model);
-    expect(models[0]).toBe(first);
-    expect(new Set(models.slice(1))).toEqual(new Set([models[1]]));
-    expect(models[1]).not.toBe(first);
+    expect(models.slice(0, 3)).toEqual([first, first, first]);
+    expect(new Set(models.slice(3))).toEqual(new Set([models[3]]));
+    expect(models[3]).not.toBe(first);
     expect(t.record.draft.report.join('\n')).toMatch(/switching to .* at once/);
     expect(provider.pending).toBe(0);
   });

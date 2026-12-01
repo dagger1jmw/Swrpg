@@ -266,7 +266,7 @@ describe('item 6: the master bond is told', () => {
       expect(run.interrupted?.reason).toMatch(/^A master has chosen you: \S/);
       const meeting = selectMasterMeeting(run.state)!;
       // m9-playtest3 item 1c (D-652): the code's scene, told first.
-      expect(meeting.line).toMatch(/has taken you as their Padawan\. Tell this meeting first, before anything else/);
+      expect(meeting.line).toMatch(/has taken you as (?:his|her) Padawan\. Tell this meeting first, before anything else/);
       const session: Session = { state: run.state, history: [], campaign: { campaignId: 'p2-6', branchId: 'b1' } as never };
       const { deps: d, provider } = deps([narrative('You wait in your quarters.'), narrative(`${meeting.name} finds you in the training halls and bows.`)]);
       const t = await playTurn(d, session, { kind: 'choice', choice: { label: 'Wait', intent: { actionType: 'other' } } });

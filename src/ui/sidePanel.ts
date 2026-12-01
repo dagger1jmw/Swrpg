@@ -28,7 +28,8 @@ import { selectAgeWords, selectBirthDay, selectCharacterName } from '../features
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 import { selectArc, selectChapters, selectCurrentChapter, selectFacts, selectOpenReview, selectPlayerPins } from '../features/memory/selectors';
-import { selectNpcAge, selectNpcs } from '../features/npcs/selectors';
+import { selectNpcAge, selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
+import { selectCompanionIds } from '../features/duty/selectors';
 import { selectPacingLevel, selectPresentNpcIds } from '../features/pacing/selectors';
 import { selectRelationship, selectRelationshipLabel } from '../features/relationships/selectors';
 import { selectOpenThreads, selectThreads } from '../features/threads/selectors';
@@ -286,7 +287,9 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
   const trialRow = (t: TrialId): HTMLElement => {
     const rec = s.ranks.trials[t];
     const block = selectTrialBlock(s, t);
-    const status = rec?.passed ? 'passed' : rec?.fails ? `failed ${rec.fails}x` : 'not attempted';
+    // Between the two tests before the Ruusan Reformation (m9-playtest4 item 5): the first test passed, the build next.
+    const between = t === 'initiate' && !rec?.passed && s.padawanPath?.gathering?.status === 'trialBuild';
+    const status = rec?.passed ? 'passed' : between ? 'the first test passed; next: build your lightsaber' : rec?.fails ? `failed ${rec.fails}x` : 'not attempted';
     // Knight Trial buttons only once the rank can attempt them (m9-playtest2 item 14).
     const hideButton = t !== 'initiate' && block !== null;
     // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
@@ -316,7 +319,8 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       ...(trials.some((t) => t !== 'initiate') && trials.every((t) => t === 'initiate' || (selectTrialBlock(s, t) !== null && !s.ranks.trials[t]))
         ? [el('div', { class: 'hint', text: 'The Knight Trials: not open to you yet.' })]
         : trials.map(trialRow)),
-      ...(s.ranks.rank === 'initiate' ? trialsLines(p.trials) : []),
+      // The projection only while the Trials wait (m9-playtest4 item 5: hidden once passed).
+      ...(s.ranks.rank === 'initiate' && !s.ranks.trials.initiate?.passed ? trialsLines(p.trials) : []),
       // The Padawan path (m9-padawan-path, D-604 to D-607): the Gathering, the build, the tournament, the master's reason.
       ...padawanPathRows(s, send, p.busy, playTrial),
       s.ranks.pendingChoice
@@ -413,6 +417,9 @@ function character(p: SidePanelProps): HTMLElement[] {
 function people(p: SidePanelProps): HTMLElement[] {
   const s = p.state;
   const present = new Set(selectPresentNpcIds(s));
+  // The code's companions (m9-playtest4 item 1a): the master travels with the character; People shows where, not a stale last sighting.
+  const companions = new Set(selectCompanionIds(s));
+  const here = selectLocationChain(s, s.locations.currentId).map((l) => l.name).join(', ');
   const npcs = [...selectNpcs(s)].sort((a, b) => Number(present.has(b.id)) - Number(present.has(a.id)) || b.lastSeenDay - a.lastSeenDay || a.name.localeCompare(b.name));
   if (!npcs.length) return empty('Nobody yet. People the GM introduces appear here.');
   const facts = selectFacts(s);
@@ -425,12 +432,12 @@ function people(p: SidePanelProps): HTMLElement[] {
         el('strong', { text: n.name }),
         el('span', { class: `rel rel-${selectRelationshipLabel(s, n.id)}`, text: `${selectRelationshipLabel(s, n.id)}${rel ? ` (${rel.value})` : ''}` }),
       ]),
-      el('div', { class: 'hint', text: [n.id, n.speciesId, n.factionId, n.role, age !== null ? `about ${age}` : null, n.status, present.has(n.id) ? 'here now' : null].filter(Boolean).join(' · ') }),
+      el('div', { class: 'hint', text: [n.id, n.speciesId, selectNpcPronouns(s, n.id).label, n.factionId, n.role, age !== null ? `about ${age}` : null, n.status, present.has(n.id) ? 'here now' : null].filter(Boolean).join(' · ') }),
       n.description ? el('p', { text: n.description }) : null,
       kv('Also known as', n.aliases.join(', ')),
       kv('Last change', rel?.lastReason),
       // Where the code has put them (m9-playtest3 item 1b): a master on their mission's world is shown there, not where last seen.
-      n.whereabouts ? kv('Where now', `${n.whereabouts.why}${n.whereabouts.untilDay !== null ? ` (until about ${formatDate(n.whereabouts.untilDay)})` : ''}`) : null,
+      n.whereabouts ? kv('Where now', `${n.whereabouts.why}${n.whereabouts.untilDay !== null ? ` (until about ${formatDate(n.whereabouts.untilDay)})` : ''}`) : companions.has(n.id) ? kv('Where now', `with you${here ? `, at ${here}` : ''}`) : null,
       kv('Last seen', `${formatDate(n.lastSeenDay)}${n.lastLocationId ? `, ${nameOf(s, n.lastLocationId)}` : ''}`),
       kv('Canon', n.canonId),
       about.length ? el('ul', { class: 'facts' }, about.map((f) => el('li', { text: f.text }))) : null,
@@ -714,7 +721,7 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
     );
   }
   // Before the Ruusan Reformation (D-611): the teaching master's crystal; the build is the second Initiate Trial.
-  if (g?.status === 'trialFailed') rows.push(el('div', { class: 'hint', text: `The lightsaber build failed, and with it this attempt at the Trials. ${g.givenBy ?? 'Your master'}'s ${g.crystalName} crystal is kept for the retake.` }));
+  if (g?.status === 'trialFailed') rows.push(el('div', { class: 'hint', text: `The lightsaber build failed, and with it this attempt at the Trials. ${g.givenBy ?? 'Your master'}'s ${(g.crystalName ?? '').replace(/\s+crystals?$/i, '')} crystal is kept for the retake.` }));
   if (g && (g.status === 'crystal' || g.status === 'rebuild' || g.status === 'trialBuild')) {
     const pick = (label: string, options: readonly string[]): HTMLSelectElement => el('select', { attrs: { 'aria-label': label } }, options.map((o) => el('option', { text: o, attrs: { value: o } }))) as HTMLSelectElement;
     const style = pick('Hilt style', HILT_DESIGN.style);

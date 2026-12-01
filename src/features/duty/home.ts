@@ -139,21 +139,77 @@ export function selectWorldOf(s: GameState, locId: string | null): string | null
   return null;
 }
 
+type NpcView = Pick<GameState['npcs']['byId'][string], 'whereabouts' | 'lastLocationId'> & { id?: string };
+
 /**
- * Whether an NPC is with the character as far as the code knows (m9-playtest3 item 1b). An NPC the code has put elsewhere
- * (`whereabouts`: a master on their mission's world, or back at the home base) is here only when the character stands at that place
- * or world. Otherwise the old rule (m9-playtest-fixes A8, D-596): at the home base, on a mission, or where they were last seen; with
- * no place recorded nobody is counted away.
+ * The character's master travels with them (m9-playtest4 item 1a): a living master of a Padawan or apprentice is with the character
+ * wherever the code moves them (the Temple, a posting, travel, missions) unless the code records them apart (`whereabouts`).
  */
-export function selectNpcHere(s: GameState, n: Pick<GameState['npcs']['byId'][string], 'whereabouts' | 'lastLocationId'>): boolean {
+function isMasterOf(s: GameState, id: string | undefined): boolean {
+  return id !== undefined && id === s.ranks.masterId && (s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice') && s.npcs.byId[id]?.status !== 'deceased';
+}
+
+/** Where the code has put an NPC apart from the character (whereabouts) holds unless the character stands at that place or world. */
+function atWhereabouts(s: GameState, w: NonNullable<NpcView['whereabouts']>): boolean {
+  return w.place ? selectAtPlace(s, { name: w.place, planet: w.world }) : (selectCurrentWorld(s) ?? '').toLowerCase() === w.world.toLowerCase();
+}
+
+/**
+ * Whether an NPC is with the character as far as the code knows (m9-playtest3 item 1b; m9-playtest4 item 1). An NPC the code has put
+ * elsewhere (`whereabouts`) is here only at that place or world. The character's master is otherwise always here (they move
+ * together). Anyone else: at the home base, on a mission, or where they were last seen, but never when last seen on another world
+ * (travel carries nobody the code does not move: m9-playtest4 item 1b); with no place recorded nobody is counted away.
+ */
+export function selectNpcHere(s: GameState, n: NpcView): boolean {
   const w = n.whereabouts;
-  if (w) return w.place ? selectAtPlace(s, { name: w.place, planet: w.world }) : (selectCurrentWorld(s) ?? '').toLowerCase() === w.world.toLowerCase();
+  if (w) return atWhereabouts(s, w);
+  if (isMasterOf(s, n.id)) return true;
+  if (selectNpcOtherWorld(s, n)) return false;
   return s.locations.currentId === null || selectAtHome(s) || s.duty?.status === 'mission' || (n.lastLocationId !== null && n.lastLocationId === s.locations.currentId);
+}
+
+/** Last seen on another map world than the character stands on (both known). */
+function selectNpcOtherWorld(s: GameState, n: NpcView): boolean {
+  if (!n.lastLocationId) return false;
+  const theirs = selectWorldOf(s, n.lastLocationId);
+  const mine = selectCurrentWorld(s);
+  return theirs !== null && mine !== null && theirs.toLowerCase() !== mine.toLowerCase();
 }
 
 /** The character's master is with them (a Padawan or apprentice; the unnamed stub master always is): the presence rule above. */
 export function selectMasterPresent(s: GameState): boolean {
   const id = s.ranks.masterId;
   const n = id ? s.npcs.byId[id] : undefined;
-  return !n || selectNpcHere(s, n);
+  return !n || selectNpcHere(s, { ...n, id: n.id });
+}
+
+/**
+ * The people the code keeps with the character (m9-playtest4 item 1b): the master while together, and on a mission its party. "With:",
+ * People's "here now" and the narrator's Present line start from these, never from whoever was last in a scene.
+ */
+export function selectCompanionIds(s: GameState): string[] {
+  const out: string[] = [];
+  const id = s.ranks.masterId;
+  const master = id ? s.npcs.byId[id] : undefined;
+  if (master && isMasterOf(s, master.id) && selectNpcHere(s, master)) out.push(master.id);
+  const m = s.duty?.mission;
+  if (s.duty?.status === 'mission' && m) for (const x of [m.party.masterId, m.party.padawanId, ...m.party.allyIds]) if (x && s.npcs.byId[x] && s.npcs.byId[x]!.status !== 'deceased' && !s.npcs.byId[x]!.whereabouts) out.push(x);
+  return [...new Set(out)];
+}
+
+/**
+ * An NPC the code knows is elsewhere (m9-playtest4 item 1c): put away (`whereabouts` not here), or last seen on another world and not
+ * moved with the character. A narrator's scene may not list them present.
+ */
+export function selectNpcAway(s: GameState, id: string): boolean {
+  const n = s.npcs.byId[id];
+  if (!n) return false;
+  if (selectCompanionIds(s).includes(id)) return false;
+  if (n.whereabouts) return !atWhereabouts(s, n.whereabouts);
+  return selectNpcOtherWorld(s, n);
+}
+
+/** Who is with the character now (m9-playtest4 item 1b): the code's companions, then the scene's people who are not elsewhere. */
+export function selectWithIds(s: GameState): string[] {
+  return [...new Set([...selectCompanionIds(s), ...s.pacing.scene.presentNpcIds.filter((x) => !selectNpcAway(s, x))])];
 }

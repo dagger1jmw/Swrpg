@@ -94,7 +94,12 @@ export const PREMIUM_WAIT = { timeoutMs: 25_000 } as const;
  * once (`busyRetries` 0) instead of after three retries; the next model, the last one tried, keeps the retries. A timeout (no
  * reply at all) keeps the old path on every model: `retries` with backoff, then the next model.
  */
-export const OVERLOAD_RETRY = { retries: 3, busyRetries: 0, baseMs: 2000, factor: 2, maxMs: 10_000, jitter: 0.25, nextModel: true } as const;
+/**
+ * m9-playtest4 item 6 (Jared, 30 Nov 2026; amends m8-fixes E2): a busy reply (503 "high demand") is retried twice on the same model
+ * with a short backoff (about 2 s, then 4 s), then tried on the other available model (the next in the call type's order, else another
+ * call type's model), then the turn's Retry. The playtest's Flash-Lite-only lists had no next model, so a 503 went straight to Retry.
+ */
+export const OVERLOAD_RETRY = { retries: 3, busyRetries: 2, baseMs: 2000, factor: 2, maxMs: 10_000, jitter: 0.25, nextModel: true } as const;
 
 /** The wait before overload retry n (1-based), with jitter from u in [0, 1). */
 export function overloadDelayMs(n: number, u: number, cfg: { baseMs: number; factor: number; maxMs: number; jitter: number } = OVERLOAD_RETRY): number {

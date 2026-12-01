@@ -3,6 +3,8 @@ import { FACTIONS, LIMITS, NPC_ROLES, NPC_STATES, SPECIES } from '../../data/ent
 import { TALENT_LEVELS } from '../../data/progression.config';
 import { TALENT_DOMAINS } from '../../data/skills';
 import { lastingSchema, woundSchema } from '../health/selectors';
+import { NPC_SEXES } from '../../data/npcSex';
+import { npcSexOf } from './sex';
 
 /** Generation inputs (npc-generation §4): stored, never the levels; levels are recomputed from the date. */
 export const npcGenSchema = z.object({
@@ -51,6 +53,12 @@ export const npcSchema = z.object({
    * npcJoinedCharacter); while set, the NPC is not with the character and People shows it. Absent = with the story as last seen.
    */
   whereabouts: z.object({ world: z.string().max(80), place: z.string().max(80).nullable(), why: z.string().max(160), untilDay: z.number().int().nullable() }).optional(),
+  /**
+   * The NPC's sex (m9-playtest4 item 9, D-664): code-owned, set at introduction (the generator's draw, the name's pool, the narrator's
+   * word, else 50/50 seeded by the id) and by the canon link (the lore's). Pronouns follow (data/npcSex.ts). Filled for older saves by
+   * the v3 migration from the same rule.
+   */
+  sex: z.enum(NPC_SEXES).optional(),
   /** Turn of introduction (for recency in retrieval). */
   introducedTurn: z.number().int().min(0),
   /** Generation inputs (M5), stored when the NPC first enters a scene or a fight; null until then. */
@@ -103,4 +111,13 @@ export type NpcsSlice = z.infer<typeof npcsSliceSchema>;
 export function migrateNpcsV1(old: unknown): NpcsSlice {
   const o = old as { byId: Record<string, Omit<Npc, 'gen' | 'health'>> };
   return { byId: Object.fromEntries(Object.entries(o.byId).map(([id, n]) => [id, { ...n, gen: null, health: null }])) };
+}
+
+/**
+ * v2 -> v3 (m9-playtest4 item 9, D-664): every NPC gets its sex by the code's rule (the lore for a canon figure; a generated NPC's
+ * follows its name where the pools mark it, else its description, else 50/50 seeded by its id). The same answer on every load.
+ */
+export function migrateNpcsSex(old: unknown): NpcsSlice {
+  const o = old as NpcsSlice;
+  return { ...o, byId: Object.fromEntries(Object.entries(o.byId).map(([id, n]) => [id, n.sex ? n : { ...n, sex: npcSexOf(n) }])) };
 }

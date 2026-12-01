@@ -2,6 +2,8 @@
 
 **Amended by m9-playtest-fixes (29 Nov 2026; D-589):** hidden allegiances (traitor marks): a generated NPC of the Order, the Republic or the Sith may secretly serve the era's enemy (rare, by faction, doubled at war, from age 16; derived from its seed, not stored); canon marks come from a dated table (data/allegiances.ts); a betrayal in play is recorded by the code. The narrator never sets or reads a mark; a fight against a marked NPC opens serious and records the reveal.
 
+**Amended by m9-playtest4 (30 Nov 2026; D-664), section 8:** every NPC has a code-owned sex and pronouns.
+
 Reference NPCs (variance off). Amended by D-43 and D-44, then by D-105 (M3): recomputed with
 the phase-pace closed form below (docs-v2/calc/npc-closed-form.mjs, K = 15.18). Older values
 are kept for history.
@@ -235,3 +237,13 @@ main skill and summed to far more training than a day holds (Jedi Guardian 3.9x,
     character has a level the player could not earn in play.
  8. The age-factor integral is exact: A(technique, 4, 20) = 17.98 and the closed form uses
     the category's age row (D-43).
+
+## 8. Sex and pronouns (m9-playtest4, D-664; Jared, 30 Nov 2026)
+
+- **Stored:** `sex` on every NPC (male, female, none = "it", plural = "they"); pronouns follow (data/npcSex.ts).
+- **Canon figures:** the lore's (CANON_SEX: the character files' ID lines and table rows); the class-story protagonists, Fixer Seven and Jebevel Madon are unsettled (CANON_SEX_UNSETTLED) and seeded from the canon id. The canon link sets it.
+- **Generated:** the sex first (50/50 seeded by the generator's seed, or by the NPC's id), then the name from that sex's pool (ties, tournament entrants, masters: split by sex). A narrator-introduced NPC: the name's pool if it marks one, else the narrator's `sex` word, else the description's words, else seeded by the id.
+- **Droids** are "it" unless the lore gives one a gender; group entries are "they". Hutts (hermaphroditic in the lore) take he or she like the canon Hutts.
+- **Old saves** (npcs v3 migration): the same rule, so a generated NPC's sex follows its name where the pools mark it; the same on every load.
+- **Used** wherever text names an NPC: THE MASTER and absent-master lines, the Rank card, People, the narrator's NPC and Present lines, the memory cards.
+

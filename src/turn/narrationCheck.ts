@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -521,7 +521,12 @@ export interface KnownWounds {
   /** The stored place's name, for the travel check's text. */
   placeName?: string;
   /** A new master's meeting the narration must tell (m9-playtest2 item 6, D-639): the master's name. */
-  masterMeeting?: string | null;
+  masterMeeting?: MasterMeetingCheck | string | null;
+  /**
+   * The Order's rites as the code ran them (m9-playtest4 item 3): who chooses Padawans (a Knight or Master, never the Council), and
+   * before the Ruusan Reformation the crystal's giver (the teaching master, in the Temple; no trek to the crystal world).
+   */
+  rites?: { selection: boolean; crystalGiver: string | null; crystalSite: string | null } | null;
   /** The engine's summons being answered this turn (m9-playtest2 item 1a, D-634): its fixed scene and who calls. */
   summonsScene?: { who: string; line: string } | null;
 }
@@ -782,6 +787,11 @@ export interface MissionScope {
   engineSummons?: boolean;
   /** The player chose to travel this turn (m9-playtest2 item 11): departure words tell their own attempt. */
   playerTravel?: boolean;
+  /**
+   * The engine itself posted the character, assigned a mission or sent a summons this turn (m9-playtest4 item 4: "you are posted to
+   * the Balmorra front" was the engine's own posting): telling it is never an offer.
+   */
+  engineOrder?: boolean;
 }
 
 /**
@@ -813,7 +823,7 @@ const MISSION_TEXT = 'only the code assigns missions: do not assign, offer or hi
 const NO_MISSIONS_TEXT = 'this rank gets no missions: the character lives at the home base; never deploy, post, promote, assign a master or send them away (the code alone does)';
 
 function missionIssues(narrative: string, draft: TurnDraft, scope0: MissionScope = {}): NarrationIssue[] {
-  if (draft.applied.some((a) => a.event.type === 'missionAssigned')) return [];
+  if (scope0.engineOrder || draft.applied.some((a) => a.event.type === 'missionAssigned' || a.event.type === 'postingAssigned')) return [];
   // A played trial scene (D-638) is the code's own summons to it (m9-playtest3 item 3).
   const scope = draft.scene ? { ...scope0, engineSummons: true } : scope0;
   return sentencesOf(narrative).filter((s) => hintsAtMission(s, scope)).map((sentence) => ({ kind: 'missionOffered' as const, text: scope.noMissions ? NO_MISSIONS_TEXT : MISSION_TEXT, sentence }));
@@ -859,14 +869,20 @@ export function numberFromWords(text: string): number {
 
 /** A jump's narrated day count that differs from the days it completed (m9-playtest-fixes A10, D-598): "thirteen days" for one. */
 function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
-  const done = draft.jump?.report?.daysCompleted;
+  const report = draft.jump?.report;
+  const done = report?.daysCompleted;
   if (done === undefined) return [];
-  const text = `the skip completed ${done} day${done === 1 ? '' : 's'}: never narrate a different number of days`;
+  // A count is right when it is the span, its training days, its rest days or their sum (m9-playtest4 item 4: "six full days of
+  // training ... pausing for a day" for a 7-day week; "seventy-nine training days and fourteen days of recovery" for 93).
+  const training = report?.trainingDays ?? done;
+  const rest = report?.restDays ?? 0;
+  const right = new Set([done, training, rest, training + rest]);
+  const text = `the skip completed ${done} day${done === 1 ? '' : 's'} (${training} of training, ${rest} of rest): never narrate a different number of days`;
   const out: NarrationIssue[] = [];
   for (const s of sentencesOf(narrative)) {
     for (const m of s.matchAll(DAY_COUNT)) {
       const n = numberFromWords(m[1]!);
-      if (Number.isFinite(n) && n > 0 && n !== done) {
+      if (Number.isFinite(n) && n > 0 && !right.has(n)) {
         out.push({ kind: 'dayCountWrong', text, sentence: s });
         break;
       }
@@ -880,6 +896,11 @@ function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
  * couple of" two or three; an exact word is its own number.
  */
 const SPAN_NUMBERS: Readonly<Record<string, readonly [number, number]>> = { a: [1, 1], an: [1, 1], one: [1, 1], two: [2, 2], three: [3, 3], four: [4, 4], five: [5, 5], six: [6, 6], seven: [7, 7], eight: [8, 8], nine: [9, 9], ten: [10, 10], eleven: [11, 11], twelve: [12, 12], several: [3, 7], few: [2, 5], 'a few': [2, 5], 'a couple of': [2, 3], 'couple of': [2, 3] };
+/**
+ * A unit in the plural with no number (m9-playtest4 item 4; invented): "weeks" two weeks to half a year, "months" two months to two
+ * years, "seasons" two to eight, "years" two or more. Vague spans are ranges, not errors, unless all of the range is wrong.
+ */
+const VAGUE_PLURAL: Readonly<Record<string, readonly [number, number]>> = { week: [2, 26], fortnight: [2, 13], month: [2, 24], season: [2, 8], year: [2, 1000] };
 /** A unit's days as a range: a month is 28 to 31 days (the calendar's months are 30 and 31), a season about three months. */
 const SPAN_DAYS: Readonly<Record<string, readonly [number, number]>> = { day: [1, 1], week: [7, 7], fortnight: [14, 14], month: [28, 31], season: [84, 96], year: [365, 368] };
 /**
@@ -905,7 +926,8 @@ function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
       if (!unit || unit === 'day') continue;
       const w = (m[1] ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
       // A plural with no number reads as two or more (two to five); the range is wrong only when all of it is.
-      const n: readonly [number, number] = w === '' ? (plural ? [2, 5] : [1, 1]) : /^\d+$/.test(w) ? [Number(w), Number(w)] : (SPAN_NUMBERS[w] ?? [1, 1]);
+      // A plural with no number is vague (m9-playtest4 item 4: "over months of focused effort" for 438 days): a wide range.
+      const n: readonly [number, number] = w === '' ? (plural ? (VAGUE_PLURAL[unit] ?? [2, 5]) : [1, 1]) : /^\d+$/.test(w) ? [Number(w), Number(w)] : (SPAN_NUMBERS[w] ?? [1, 1]);
       const per = SPAN_DAYS[unit]!;
       const lo = n[0] * per[0];
       const hi = n[1] * per[1];
@@ -926,11 +948,54 @@ export function namesIn(text: string, name: string): boolean {
   return words.length > 0 && words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
 }
 
-/** A new master whose meeting the narration leaves out (m9-playtest2 item 6, D-639): THE MASTER line must be played. */
-function masterIssues(narrative: string, master: string | null | undefined): NarrationIssue[] {
-  if (!master || namesIn(narrative, master)) return [];
-  return [{ kind: 'masterNotTold', text: `${master} has chosen the character as their Padawan: tell this scene now, the meeting with ${master} (THE MASTER line)`, sentence: '' }];
+/**
+ * The taking told (m9-playtest4 item 2; invented list): the narration states that the master has taken the character as Padawan, or
+ * the master says so ("you are my Padawan now", "I will train you").
+ */
+const TAKEN = /\b(?:(?:tak(?:e|es|en|ing)|took|chos(?:e|en)|choos(?:e|es|ing)|accept(?:s|ed|ing)?|claim(?:s|ed)?|name[sd]?)\b[^.!?]{0,40}\bas\s+(?:my|his|her|their|a)\s+(?:padawan|apprentice|student)|(?:you\s+are|you're|you\s+will\s+be|you\s+shall\s+be|you\s+become|you\s+became|you\s+have\s+become)\s+(?:now\s+)?(?:my|his|her|their)\s+(?:padawan|apprentice|student)|\bmy\s+(?:padawan|apprentice)\b|\bI\s+(?:will|shall)\s+(?:train|teach)\s+you\b|\bI\s+(?:have\s+)?(?:chosen|take|choose)\s+you\b)/i;
+
+/** Whether a narration tells the new master's taking (named, and the taking stated or said). */
+export const masterTold = (narrative: string, master: string): boolean => namesIn(narrative, master) && TAKEN.test(narrative);
+
+/** The meeting's checked facts (m9-playtest4 item 2): the master's name and possessive ("his"). */
+export interface MasterMeetingCheck {
+  name: string;
+  possessive: string;
 }
+
+/**
+ * A new master whose meeting the narration leaves out (m9-playtest2 item 6, D-639): THE MASTER line must be played. Since m9-playtest4
+ * item 2 naming the master is not enough ("No time for wasted breath..."): the narration must say he has taken the character as his
+ * Padawan, or he says so. Retried once; then the code appends one sentence (settleNarration).
+ */
+function masterIssues(narrative: string, master: MasterMeetingCheck | string | null | undefined): NarrationIssue[] {
+  if (!master) return [];
+  const m = typeof master === 'string' ? { name: master, possessive: 'their' } : master;
+  if (masterTold(narrative, m.name)) return [];
+  return [{ kind: 'masterNotTold', text: `${m.name} has taken the character as ${m.possessive} Padawan: tell this meeting now, with ${m.name} saying so in person or the narration stating it (THE MASTER line)`, sentence: '' }];
+}
+
+/** The Council choosing, assigning or pairing a Padawan (m9-playtest4 item 3; invented list): masters choose on the record. */
+const COUNCIL_CHOSE = /\bcouncil\b[^.!?]{0,120}\b(?:chose|choose|chooses|chosen|choosing|select(?:s|ed|ing)?|assign(?:s|ed|ing)?|appoint(?:s|ed|ing)?|pair(?:s|ed|ing)?|decree[sd]?|decid(?:e|es|ed|ing))\b|\b(?:step(?:s|ped|ping)?|emerg(?:e|es|ed|ing)|came|comes)\s+(?:forward\s+)?(?:from|out\s+of)\s+(?:among\s+)?(?:the\s+)?(?:gathered\s+|assembled\s+|seated\s+)?(?:high\s+|jedi\s+)?council\b/i;
+const PADAWAN_WORDS = /\b(?:padawan|apprentice|master|student|you)\b/i;
+
+/**
+ * The rites told wrong (m9-playtest4 item 3): the Council choosing a Padawan ("Oran stepping from the gathered Council members"), or
+ * before the Ruusan Reformation a crystal trek the code never ran ("following your return from Ilum").
+ */
+function riteIssues(narrative: string, rites: KnownWounds['rites']): NarrationIssue[] {
+  if (!rites) return [];
+  const out: NarrationIssue[] = [];
+  const trip = rites.crystalGiver && rites.crystalSite ? new RegExp(`\\b(?:(?:return(?:ed|ing)?|back|home|came)\\s+from\\s+(?:the\\s+)?(?:${rites.crystalSite}|crystal\\s+caves?)|(?:trip|journey|pilgrimage|trek|expedition|voyage|travel(?:led|ed)?|went|go|gone)\\s+to\\s+(?:the\\s+)?(?:${rites.crystalSite}|crystal\\s+caves?))\\b`, 'i') : null;
+  for (const x of sentencesOf(narrative)) {
+    if (rites.selection && COUNCIL_CHOSE.test(x) && PADAWAN_WORDS.test(x)) out.push({ kind: 'riteWrong', text: 'a Knight or Master chooses a Padawan, on the record: never the Council choosing, assigning or pairing one, and the master does not step from among the Council', sentence: x });
+    else if (trip?.test(x)) out.push({ kind: 'riteWrong', text: `the crystal came from ${rites.crystalGiver}, here in the Temple: the character never travelled to ${rites.crystalSite} (no crystal trek before the Ruusan Reformation)`, sentence: x });
+  }
+  return out;
+}
+
+/** The code's one sentence for a meeting the retry still leaves out (m9-playtest4 item 2). */
+export const masterSentence = (m: MasterMeetingCheck): string => `${m.name.replace(/^(?:(?:Jedi|Grand|High)\s+)*(?:Master|Knight)\s+/i, 'Master ')} has taken you as ${m.possessive} Padawan.`;
 
 /** An answered summons the narration leaves (m9-playtest2 item 1a, D-634): the scene is the SCENE line's, with who calls. */
 function summonsIssues(narrative: string, scene: { who: string; line: string } | null | undefined): NarrationIssue[] {
@@ -958,6 +1023,7 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...dayCountIssues(narrative, draft));
   issues.push(...spanIssues(narrative, draft));
   issues.push(...masterIssues(narrative, known.masterMeeting));
+  issues.push(...riteIssues(narrative, known.rites));
   issues.push(...summonsIssues(narrative, known.summonsScene));
   return issues;
 }
@@ -985,14 +1051,16 @@ export function rewordable(narrative: string, issues: readonly NarrationIssue[],
  * (never the engine's sentences). Outside a fight the offending sentences (an invented treatment, a repeated line) are
  * removed, as before.
  */
-export function settleNarration(narrative: string, draft: TurnDraft, issues: readonly NarrationIssue[], recheck: Recheck): NarrationSettled {
+export function settleNarration(narrative: string, draft: TurnDraft, issues: readonly NarrationIssue[], recheck: Recheck, master: MasterMeetingCheck | null = null): NarrationSettled {
   const reworded = rewordable(narrative, issues, recheck);
   if (reworded !== null) return { narrative: reworded, how: 'reworded' };
-  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && i.kind !== 'spanWrong' && i.kind !== 'masterNotTold' && i.kind !== 'summonsLeft' && i.kind !== 'rankContradicted' && !(i.kind === 'woundMisplaced' && !draft.combat));
+  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && i.kind !== 'spanWrong' && i.kind !== 'masterNotTold' && i.kind !== 'summonsLeft' && i.kind !== 'rankContradicted' && i.kind !== 'riteWrong' && !(i.kind === 'woundMisplaced' && !draft.combat));
   if (draft.combat && combatWrong) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
-  const bad = new Set(issues.map((i) => i.sentence));
+  const bad = new Set(issues.map((i) => i.sentence).filter(Boolean));
   // Paragraphs kept, as in the repair.
   const kept = paragraphsOf(narrative).map((p) => sentencesOf(p).filter((s) => !bad.has(s)).join(' ')).filter(Boolean);
+  // A meeting still left out (m9-playtest4 item 2): one short code sentence appended.
+  if (master && issues.some((i) => i.kind === 'masterNotTold')) kept.push(masterSentence(master));
   return { narrative: kept.length ? kept.join('\n\n') : 'Time passes as the engine recorded.', how: 'trimmed' };
 }
 

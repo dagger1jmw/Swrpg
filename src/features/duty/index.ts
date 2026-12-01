@@ -302,7 +302,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       sources: ['engine'],
       handle: (slice, e, ctx): R => {
         const p = e['posting'] as DutySlice['posting'] & object;
-        return { slice: { ...slice, posting: p, leave: null, leaveClock: { warId: p.warId, nextLeaveDay: p.nextLeaveDay }, log: logged(slice, ctx.state.clock.now.day, `posted to ${p.front}`) }, notes: [`posted to ${p.front} (${p.base.name})`] };
+        // A new home base (m9-playtest4 item 8): the duty card's "Off duty N days" counts from the arrival there, not from the selection.
+        return { slice: { ...slice, posting: p, leave: null, away: true, leaveClock: { warId: p.warId, nextLeaveDay: p.nextLeaveDay }, log: logged(slice, ctx.state.clock.now.day, `posted to ${p.front}`) }, notes: [`posted to ${p.front} (${p.base.name})`] };
       },
     },
     /** Engine only (B5b): the posting ends: its front's war events ended, a recall, or an evacuation. */
@@ -312,7 +313,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       handle: (slice, e, ctx): R => {
         if (!slice.posting) return { reject: 'not posted' };
         const what = `the posting to ${slice.posting.front} ends (${String(e['why'])})`;
-        return { slice: { ...slice, posting: null, leave: null, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
+        return { slice: { ...slice, posting: null, leave: null, away: true, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
       },
     },
     /** Engine only (B5c): leave home from a posting begins (the Temple is home until it ends). */

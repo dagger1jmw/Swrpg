@@ -64,7 +64,7 @@ describe('item 1: early selection by an absent master (D-652)', () => {
     expect(selectMasterPresent(s)).toBe(false);
     expect(selectMasterMeeting(s)).toBeNull();
     expect(selectSettlingIn(s)).toMatch(/is away/);
-    expect(selectMasterStatusLine(s)).toMatch(/sent, escorted, to join them there/);
+    expect(selectMasterStatusLine(s)).toMatch(/sent, escorted, to join (?:him|her) there/);
     expect(prompt(s)).toMatch(/THE ABSENT MASTER .*not with you; you have not met yet/);
     // The code sends the journey (no posting): the master is not on it; the choice is the journey's.
     s = liveTo(s, s.clock.now.day + 2);
@@ -83,7 +83,7 @@ describe('item 1: early selection by an absent master (D-652)', () => {
     expect(m.stages[0]!.status).toBe('done');
     expect(master(s).whereabouts).toBeUndefined();
     expect(selectMasterPresent(s)).toBe(true);
-    expect(selectMasterMeeting(s)?.line).toMatch(/has taken you as their Padawan\. Tell this meeting first, before anything else/);
+    expect(selectMasterMeeting(s)?.line).toMatch(/has taken you as (?:his|her) Padawan\. Tell this meeting first, before anything else/);
     expect(prompt(s)).toMatch(/THE MASTER \(the code's scene; tell it first/);
     expect(s.duty.posting).toBeNull();
     // The meeting told; the remaining stages done at the master's side; no chain on top; home to base.
@@ -151,8 +151,10 @@ describe('item 2: the Trials\' scenes (D-653)', () => {
     expect(line).not.toMatch(/shiiCho|flag set/i);
     const g = r!.state.padawanPath.gathering;
     const origin = CRYSTALS.find((c) => c.id === g.crystalId)!.origin;
-    expect(line).toContain(origin);
-    expect(prompt(r!.state)).toContain(`THE CRYSTAL (the code's; name it exactly so): the ${g.crystalName} crystal (${origin})`);
+    // One "crystal" and one pair of brackets (m9-playtest4 item 5, D-660).
+    const shown = origin.replace(/\s*\(([^)]*)\)/g, ', $1');
+    expect(line).toContain(shown);
+    expect(prompt(r!.state)).toContain(`THE CRYSTAL (the code's; name it exactly so): the ${g.crystalName!.replace(/\s+crystals?$/i, '')} crystal (${shown})`);
     expect(prompt(r!.state)).toMatch(/Not built yet: no lightsaber exists until the build passes/);
     // The narrator's choice to use the unbuilt blade is dropped; once built it is not.
     expect(usesUnbuiltBlade(r!.state, 'Test the new blade in the sparring ring')).toBe(true);

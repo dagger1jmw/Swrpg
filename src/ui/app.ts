@@ -202,7 +202,8 @@ export class App {
 
   /** The Trials projection for a routine, or 'pending' while it runs; null when none applies. `slot`: the editor's draft or the active routine. */
   private trialsFor(slot: 'draft' | 'active', state: GameState, routine: Routine): TrialsProjection | null | 'pending' {
-    if (state.ranks.rank !== 'initiate' || state.ranks.corps !== null) return null;
+    // Not after the Trials are passed (m9-playtest4 item 5): nothing to work out, no "Working out..." line.
+    if (state.ranks.rank !== 'initiate' || state.ranks.corps !== null || state.ranks.trials.initiate?.passed) return null;
     const key = `${state.meta.campaignId}|${state.meta.branchId}|${state.meta.turn}|${JSON.stringify(routine)}`;
     this.trialsLatest.set(slot, key);
     const hit = this.trialsCache.get(key);
@@ -781,11 +782,12 @@ export class App {
     }
     // One source of truth (D-181): the combat slice. While a fight is active the duel panel holds the choices.
     const view = session ? fightView(session.state, last ?? null, this.closedFight) : null;
-    if (view && last && !openingPending(session!) && !this.busy && !this.failed) {
+    // A failed turn keeps the previous choices visible beside Retry (m9-playtest4 item 6: after a failed skip resume the panel was empty).
+    if (view && last && !openingPending(session!) && !this.busy) {
       choiceItems = view.storyChoices.map((c) => el('button', { class: 'choice', text: c.label, on: { click: () => void this.runTurn({ kind: 'choice', choice: c }) } }));
     }
     // A youngling's formative quiz, due after the first long skip (M8 item 16): offered until taken or declined.
-    if (session && !this.busy && !this.failed && !session.state.combat.active && selectQuizPlan(session.state)?.events.length) {
+    if (session && !this.busy && !session.state.combat.active && selectQuizPlan(session.state)?.events.length) {
       choiceItems = [el('button', { class: 'choice', text: 'Formative years: play the skipped years as scenes', on: { click: () => this.openQuiz() } }), ...choiceItems];
     }
     // Death ends the campaign (D-154): an ending card instead of choices; loading an older save starts a new branch.

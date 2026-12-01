@@ -196,6 +196,6 @@ describe('lasting state: a leg or an arm that is gone', () => {
     expect(synced.rejected).toEqual([]);
     state = { ...synced.state, pacing: { ...synced.state.pacing, scene: { ...synced.state.pacing.scene, presentNpcIds: [id] } } };
     expect(lastingStates(state)).toEqual([{ name: 'Duelist 2', pc: false, cannotStand: true, missing: ['rightArm', 'rightHand', 'leftLeg'] }]);
-    expect(stateBlock(state, makeEstimator(4)).text).toMatch(/= Duelist 2 \(sithLord; no right arm \(severed\); cannot stand: severed left leg\)/);
+    expect(stateBlock(state, makeEstimator(4)).text).toMatch(/= Duelist 2 \((?:he\/him|she\/her), sithLord; no right arm \(severed\); cannot stand: severed left leg\)/);
   });
 });

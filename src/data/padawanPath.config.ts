@@ -9,6 +9,7 @@
 // for 3,681-3,653 BBY. m9-padawan-tune (Jared, 30 Nov 2026; D-611): before the Ruusan Reformation neither is held: the second
 // Initiate test is the build with the master's crystals (the lore's pre-Ruusan form) and the masters choose on the record; both
 // stay on the research queue.
+import { ENTRANT_NAMES_BY_SEX, MASTER_NAMES_BY_SEX } from './npcSex';
 
 /** The Gathering: the training-age window, and before the Initiate Trials (they open at 10 with the competence). */
 export const GATHERING = {
@@ -208,13 +209,11 @@ export const CORPS_CRISES: Readonly<Record<string, readonly string[]>> = {
 };
 export const CORPS_MISSIONS: readonly string[] = ['tracking smugglers through the sector', "carrying the Council's word to the sector governor", 'hunting a rogue Force user reported nearby', 'escorting relief supplies along the hyperlane'];
 
-/** Names for the generated tournament entrants and watching masters (invented, Old Republic style). */
-export const ENTRANT_NAMES: readonly string[] = ['Tavi Orrun', 'Mira Sel', 'Joss Varrik', 'Lenna Quill', 'Daro Venn', 'Kesh Ambrel', 'Sila Toor', 'Vond Arix', 'Nima Kell', 'Pell Rhoss', 'Aren Tolis', 'Yuna Desh'];
-export const MASTER_NAMES: readonly string[] = [
-  'Master Ralon Teague', 'Master Ilsa Varn', 'Knight Dorrin Hale', 'Master Celis Oran', 'Knight Tarek Mund', 'Master Veya Solin', 'Knight Orris Kal', 'Master Hessa Lune', 'Knight Bram Ostel', 'Master Quen Darrow', 'Knight Lira Fenn', 'Master Taddeus Rhyne',
-  // m9-padawan-tune (D-609): enough names to draw each year's watchers without repeats (a repeat dropped a master from the pool).
-  'Master Orla Venn', 'Knight Caddo Rill', 'Master Seris Kao', 'Knight Mirel Dask', 'Master Torvin Hale', 'Knight Juno Arrant', 'Master Belis Oret', 'Knight Varo Senn', 'Master Ytha Corin', 'Knight Ressa Brin', 'Master Kellan Voss', 'Knight Ilen Marr',
-  'Master Doran Kesh', 'Knight Sabe Toral', 'Master Fenna Rhol', 'Knight Corwin Ast', 'Master Lisset Vaar', 'Knight Tamsin Ord',
-];
+/**
+ * Names for the generated tournament entrants and watching masters (invented, Old Republic style), split by sex since m9-playtest4
+ * item 9 (data/npcSex.ts): a generated NPC's sex is drawn first and the name from that pool. These are the pools together.
+ */
+export const ENTRANT_NAMES: readonly string[] = [...ENTRANT_NAMES_BY_SEX.male, ...ENTRANT_NAMES_BY_SEX.female];
+export const MASTER_NAMES: readonly string[] = [...MASTER_NAMES_BY_SEX.male, ...MASTER_NAMES_BY_SEX.female];
 /** Temperaments a generated master is drawn from. */
 export const MASTER_TEMPERAMENTS: readonly string[] = ['patient', 'disciplined', 'reserved', 'compassionate', 'cautious', 'idealistic', 'witty', 'loyal', 'proud', 'stubborn'];

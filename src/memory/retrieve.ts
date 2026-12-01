@@ -7,7 +7,8 @@ import { isScannableAlias, normalizeAlias, normalizeText, textMentions } from '.
 import { PC_REF } from '../features/character/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 import { selectChapters, selectEnginePinnedFactIds, selectFacts, selectPlayerPins } from '../features/memory/selectors';
-import { selectNpcAge, selectNpcs } from '../features/npcs/selectors';
+import { selectNpcAge, selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
+import { selectCompanionIds } from '../features/duty/selectors';
 import { selectPresentNpcIds } from '../features/pacing/selectors';
 import { selectRelationship, selectRelationshipLabel } from '../features/relationships/selectors';
 import { selectOpenThreads, selectThreads } from '../features/threads/selectors';
@@ -93,11 +94,13 @@ export function memoryItems(state: GameState, rawFromTurn: number | null): Memor
   for (const f of selectFacts(state)) {
     items.push({ kind: 'fact', id: f.id, tags: [f.aboutRef], turn: f.turn, importance: f.importance, text: `Fact about ${name(f.aboutRef)} (${f.aboutRef}): ${f.text}` });
   }
+  const companions = new Set(selectCompanionIds(state));
   for (const n of selectNpcs(state)) {
     const rel = selectRelationship(state, n.id);
     const age = selectNpcAge(state, n.id);
     const parts = [
-      `${n.id}: ${n.name}${n.aliases.length ? ` (also: ${n.aliases.join(', ')})` : ''}`,
+      // Pronouns with the name (m9-playtest4 item 9).
+      `${n.id}: ${n.name} (${selectNpcPronouns(state, n.id).label})${n.aliases.length ? ` (also: ${n.aliases.join(', ')})` : ''}`,
       `${n.speciesId}, ${n.factionId}, ${n.role}${age !== null ? `, about ${age}` : ''}, ${n.status}`,
       `relationship ${selectRelationshipLabel(state, n.id)}${rel ? ` (${rel.lastReason})` : ''}`,
       n.description,
@@ -106,7 +109,7 @@ export function memoryItems(state: GameState, rawFromTurn: number | null): Memor
       n.homeworld ? `homeworld ${n.homeworld}` : '',
       n.playerNote ? `the player says: "${n.playerNote}"` : '',
       // Where the code has put them (m9-playtest3 item 1b): away from the character, not at the place last seen.
-      n.whereabouts ? `now ${n.whereabouts.why}, not with you` : `last seen ${formatDate(n.lastSeenDay)}${n.lastLocationId ? ` at ${name(n.lastLocationId)}` : ''}`,
+      n.whereabouts ? `now ${n.whereabouts.why}, not with you` : companions.has(n.id) ? `with you (the code keeps ${selectNpcPronouns(state, n.id).object} at your side)` : `last seen ${formatDate(n.lastSeenDay)}${n.lastLocationId ? ` at ${name(n.lastLocationId)}` : ''}`,
     ];
     items.push({ kind: 'npc', id: n.id, tags: [n.id, ...(n.lastLocationId ? [n.lastLocationId] : [])], turn: n.introducedTurn, text: parts.filter(Boolean).join('; ') });
   }

@@ -7,6 +7,7 @@ import type { CorpsEncounter, Gathering, TournamentRecord } from './padawanPath'
 import { tournamentDay } from './rules';
 import { selectBond, selectSettlingIn } from './settling';
 import { selectMasterPresent } from '../duty/selectors';
+import { selectNpcPronouns } from '../npcs/selectors';
 
 export const selectGathering = (s: GameState): Gathering | null => s.padawanPath?.gathering ?? null;
 export const selectTournaments = (s: GameState): readonly TournamentRecord[] => s.padawanPath?.tournaments ?? [];
@@ -43,7 +44,7 @@ export function selectMasterReason(s: GameState): string | null {
  * together, never while the master is away, and for a month from then; without one (older saves, other paths) for a month from the
  * rank. Their id, name and the line; null otherwise.
  */
-export function selectMasterMeeting(s: GameState): { id: string; name: string; line: string } | null {
+export function selectMasterMeeting(s: GameState): { id: string; name: string; possessive: string; line: string } | null {
   const id = s.ranks.masterId;
   if (!id || (s.ranks.rank !== 'padawan' && s.ranks.rank !== 'apprentice') || s.padawanPath?.masterMet === id) return null;
   const npc = s.npcs.byId[id];
@@ -58,24 +59,33 @@ export function selectMasterMeeting(s: GameState): { id: string; name: string; l
   }
   const title = s.ranks.rank === 'apprentice' ? 'apprentice' : 'Padawan';
   const reason = selectMasterReason(s);
-  return { id, name: npc.name, line: `${npc.name} has taken you as their ${title}. Tell this meeting first, before anything else in the turn, with ${npc.name} there in person${reason ? ` (${reason})` : ''}.` };
+  // The master's own pronouns (m9-playtest4 item 9): "has taken you as his Padawan".
+  const p = selectNpcPronouns(s, id);
+  return { id, name: npc.name, possessive: p.possessive, line: `${npc.name} (${p.label}) has taken you as ${p.possessive} ${title}. Tell this meeting first, before anything else in the turn, with ${npc.name} there in person, saying so in ${p.possessive} own words${reason ? ` (${reason})` : ''}. ${npc.name} chose you ${p.object === 'them' ? 'themselves' : `${p.object}self`}: a Knight or Master chooses a Padawan${recordChoice(s) ? ' on the record' : ''}; the Council never chooses or assigns one, and ${npc.name} does not step from among the Council.` };
 }
+
+/** The last selection was on the record (before the Ruusan Reformation, no tournament). */
+const recordChoice = (s: GameState): boolean => selectTournaments(s).at(-1)?.kind === 'record';
 
 /**
  * The Rank card's line on the new master (m9-playtest3 item 1a, 1d): where they are and how the Padawan reaches them (the journey or
  * the wait, from `joining`), or the settling-in and when missions begin. Null with no bond or once settled.
  */
+/** A name without its Jedi title (m9-playtest4 item 8: "Your master, Celis Oran", not "Your master Master Celis Oran"). */
+export const bareName = (name: string): string => name.replace(/^(?:(?:Jedi|Grand|High)\s+)*(?:Master|Knight)\s+/i, '');
+
 export function selectMasterStatusLine(s: GameState): string | null {
   const x = selectBond(s);
   if (!x) return null;
   const { master } = x;
   const j = s.padawanPath?.joining;
   const w = master.whereabouts;
-  if (w && j && j.mode === 'escort') return `${master.name} is on a mission on ${j.world}: you are sent, escorted, to join them there${s.duty?.mission?.joins ? ' (the journey is under way)' : ''}; you meet on arrival.`;
-  if (w && j && j.mode === 'collect') return `${master.name} is on a mission on ${j.world}: you wait at the home base until they return and collect you (about ${formatDate(j.untilDay)}).`;
+  const p = selectNpcPronouns(s, master.id);
+  if (w && j && j.mode === 'escort') return `${master.name} is on a mission on ${j.world}: you are sent, escorted, to join ${p.object} there${s.duty?.mission?.joins ? ' (the journey is under way)' : ''}; you meet on arrival.`;
+  if (w && j && j.mode === 'collect') return `${master.name} is on a mission on ${j.world}: you wait at the home base until ${p.subject} returns and collects you (about ${formatDate(j.untilDay)}).`;
   if (w) return `${master.name} is ${w.why}; you meet when you are there.`;
   const settling = selectSettlingIn(s);
-  return settling ? `Your master ${master.name}: ${settling}. No mission comes before then.` : null;
+  return settling ? `Your master, ${bareName(master.name)}: ${settling}. No mission comes before then.` : null;
 }
 
 /** After the Initiate Trials, not chosen yet (m9-playtest3 item 2): what comes next. */
@@ -97,3 +107,16 @@ export function selectLastTemperNote(s: GameState): string | null {
 }
 export { CAVE_APPROACHES } from './padawanPath';
 export { selectBond, selectSettlingIn, settledDay } from './settling';
+
+/**
+ * The rites as the code ran them, for the narration check (m9-playtest4 item 3): a Jedi Initiate or a new Padawan's meeting is a turn
+ * where the choosing can be told (never by the Council); a crystal the teaching master gave (before the Ruusan Reformation) came with
+ * no trek to its world.
+ */
+export function selectRiteFacts(s: GameState): { selection: boolean; crystalGiver: string | null; crystalSite: string | null } | null {
+  if (s.character.path !== 'jedi') return null;
+  const selection = s.ranks.rank === 'initiate' || selectMasterMeeting(s) !== null;
+  const g = selectGathering(s);
+  const given = g?.givenBy && g.site ? { crystalGiver: g.givenBy, crystalSite: g.site.replace(/'s crystal caves$/i, '').replace(/[^A-Za-z' -]/g, '') } : { crystalGiver: null, crystalSite: null };
+  return selection || given.crystalGiver ? { selection, ...given } : null;
+}

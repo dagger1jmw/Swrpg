@@ -9,6 +9,8 @@ import { selectAtHome, selectHomeBase } from '../duty/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectNpc, selectNpcs } from '../npcs/selectors';
 import { selectTrialBlock } from '../ranks/selectors';
+import { WORLD_NETWORK } from '../../data/worldNetwork';
+import type { HazardType } from '../../data/health.config';
 
 export interface EventContent {
   /** The whole line for the report and the narrator (max 200 characters). */
@@ -17,6 +19,24 @@ export interface EventContent {
   answer: string | null;
   /** NPCs involved. */
   refs: string[];
+  /** Trouble that hits the character directly (m9-playtest4 item 7): the hazard the code resolves; absent = it passes them by. */
+  hazard?: { type: HazardType; severity: 1 | 2 | 3; cause: string };
+}
+
+/**
+ * The share of trouble that catches the character directly (m9-playtest4 item 7; D-662). 0 = off, for Jared to set: the code never
+ * wounded from trouble before, and 0.25 (invented) failed Luke's lifetime body gate (Strength peaked at 53), a progression change.
+ */
+export const TROUBLE_HIT_SHARE = 0;
+/** Trouble that can hit the character, as a hazard (the rest, a quarrel or a thief, never wounds them). */
+const TROUBLE_HAZARD: Readonly<Record<string, HazardType>> = { 'a training accident in the halls': 'impact', 'a malfunctioning training droid in the salle': 'impact', 'a fire in a workshop': 'fire', 'a speeder crash nearby': 'crash', 'a fire in a nearby building': 'fire' };
+
+/** The latest timeline event on record by a day, in words ("the Treaty of Coruscant is signed"), or null. */
+function latestNews(s: GameState, day: number): string | null {
+  const rows = Object.entries(s.world.network?.events ?? {}).filter(([, r]) => r.day <= day && r.status !== 'waiting' && r.status !== 'cancelled');
+  const last = rows.sort((a, b) => b[1].day - a[1].day)[0];
+  const def = last ? WORLD_NETWORK.events.find((e) => e.id === last[0]) : undefined;
+  return def ? def.title.replace(/\.$/, '') : null;
 }
 
 const pick = <T>(list: readonly T[], u: number): T => list[Math.min(list.length - 1, Math.floor(u * list.length))]!;
@@ -63,7 +83,7 @@ function placeFor(why: string): string {
   return 'their quarters';
 }
 
-export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }): EventContent {
+export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }, hitShare = TROUBLE_HIT_SHARE): EventContent {
   const [u] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:${kind}:content`));
   const rank = s.ranks.rank;
   const home = selectHomeBase(s);
@@ -81,13 +101,23 @@ export function significantContent(s: GameState, kind: string, day: number, base
     return { summary: sum.slice(0, 200), answer: `Answer the summons (${who.name})`.slice(0, 80), refs: who.id ? [who.id] : [] };
   }
   if (kind === 'visitor') {
-    const news = pick(NEWS[rank] ?? NEWS['other']!, u);
+    // The news named (m9-playtest4 item 8: "news of the galaxy, heard in the Temple halls" said nothing): the latest timeline event on
+    // record by today, else the list's own concrete lines.
+    const latest = latestNews(s, day);
+    const vague = (x: string): boolean => /news of the (?:galaxy|war)/.test(x);
+    const drawn = pick(NEWS[rank] ?? NEWS['other']!, u);
+    const news = vague(drawn) ? (latest ? `news of the galaxy: ${latest}` : pick((NEWS[rank] ?? NEWS['other']!).filter((x) => !vague(x)), u)) : drawn;
     return { summary: `${base.summary.replace(/ with urgent news$/, '')} with ${news}`.slice(0, 200), answer: null, refs: base.refs };
   }
   if (kind === 'trouble') {
     const atHome = home !== null && selectLocationChain(s, s.locations.currentId).some((l) => l.name === home.name);
     const what = pick(TROUBLE[atHome ? 'home' : 'away']!, u);
-    return { summary: `Trouble breaks out nearby: ${what} (${here})`.slice(0, 200), answer: null, refs: [] };
+    // m9-playtest4 item 7: trouble nearby passes the character by unless they step in; only the code's own draw puts them in it, and
+    // then the stop line says so ("you're caught in a speeder crash") and the code resolves the hazard (invented share).
+    const [v] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:trouble:hit`));
+    const hazard = TROUBLE_HAZARD[what];
+    if (hazard && v < hitShare) return { summary: `You're caught in ${what.replace(/\s+nearby$/, '')} (${here})`.slice(0, 200), answer: null, refs: [], hazard: { type: hazard, severity: 1, cause: what } };
+    return { summary: `Trouble breaks out nearby: ${what} (${here}); it touches you only if you step in`.slice(0, 200), answer: null, refs: [] };
   }
   return { summary: base.summary, answer: null, refs: base.refs };
 }

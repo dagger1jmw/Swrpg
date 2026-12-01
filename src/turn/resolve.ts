@@ -630,6 +630,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
         report.push(...plan.report);
         if (plan.events.length) apply(plan.events);
       }
+      // A resumed skip keeps the name of the skip it resumes (m9-playtest4 item 8: its later legs read "14 of 2201 days").
+      const priorName = state.duty.resume?.label ?? null;
       const j = resolveJump(registry, state, level, target, reason, resting, opts.homeDays === true);
       if (resting) report.push('rest and recovery: no training on these days');
       state = j.run.state;
@@ -638,7 +640,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       // Where the skip was going (opt-2 D5): kept when it stopped early, for "Resume the skip"; cleared when it ran to its end.
       const stoppedEarly = j.run.interrupted !== undefined && state.clock.now.day < target;
       // The skip's own name, kept for "Resume the skip" (A10, D-598): a named skip ("Skip ahead: the Trials"), never a resume label.
-      const skipName = opts.text && !/^(resume the skip|skip ahead$)/i.test(opts.text.trim()) ? opts.text.trim().slice(0, 80) : null;
+      const resumed = !!opts.text && /^resume the skip/i.test(opts.text.trim());
+      const skipName = resumed ? priorName : opts.text && !/^skip ahead$/i.test(opts.text.trim()) ? opts.text.trim().slice(0, 80) : null;
       if (stoppedEarly || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly ? target : null, ...(stoppedEarly && skipName ? { label: skipName } : {}) }]);
       jump = { level, report: j.report };
       narrationLevel = level;

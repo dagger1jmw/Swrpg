@@ -151,6 +151,14 @@ export function applyEvents<S extends BaseState>(
     const key = p.event['key'];
     if (def.phase === 'create' && typeof key === 'string') {
       if (!TEMP_KEY_PATTERN.test(key)) {
+        // An existing entity's own id given as the key (m9-playtest4 item 8: the narrator re-introduced the master the engine had just
+        // introduced, keyed "npc:celis-oran"): the key is dropped and the event goes on as a re-introduction, which matches the
+        // existing entity by name (refs to that id resolve as the real id). Any other malformed key is still refused.
+        if (resolvers.some((f) => f.resolveRef!(initial, key) === key)) {
+          const { key: _key, ...rest } = p.event;
+          ordered.push({ ...p, event: rest as GameEvent });
+          continue;
+        }
         rejected.push({ event: p.event, reason: `invalid temp key ${key}` });
         continue;
       }

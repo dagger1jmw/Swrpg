@@ -2,11 +2,13 @@
 // a change with `traitMoment` (a fear faced, a betrayal, a massacre, a temperament tested); the code counts and decides. The
 // formative quiz's answers come as one event (`formativeQuizTaken`, engine at creation, player after a youngling's first long
 // skip); the code re-draws the scenes from the seed, checks the answers and applies every effect.
+import { TIE_NAMES_BY_SEX } from '../../data/npcSex';
+import { seededSex } from '../npcs/selectors';
 import { speciesDef, trainingAge } from '../../data/species';
 import { z } from 'zod';
 import { selectFamilyLine } from './family';
 import { FORMATIVE_EVENT_BY_ID, QUIZ_LIMITS, QUIZ_SKIP_DAYS, QUIZ_SKIP_GAP_DAYS } from '../../data/formativeEvents';
-import { FEAR_FACED_TO_OVERCOME, RIVAL_SPUR, TEMPERAMENT_SHIFT_MOMENTS, TIE_NAMES, TRAIT_BY_ID } from '../../data/traits';
+import { FEAR_FACED_TO_OVERCOME, RIVAL_SPUR, TEMPERAMENT_SHIFT_MOMENTS, TRAIT_BY_ID } from '../../data/traits';
 import { DAYS_PER_YEAR, fromAbsSecond } from '../../engine/calendar';
 import { seedRng, nextFloat } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
@@ -37,13 +39,18 @@ const MOMENT_SCAR: Partial<Record<Moment, string>> = {
 
 /** A name for a generated person, from the seed, not one already used in the campaign. */
 export function tieName(seed: string, used: readonly string[]): string {
+  // The sex first (50/50, seeded), then a name from that pool (m9-playtest4 item 9); the other pool if this one is used up.
+  const sex = seededSex(`tie:${seed}`);
   const [u] = nextFloat(seedRng(`tie:${seed}`));
-  const start = Math.floor(u * TIE_NAMES.length);
-  for (let i = 0; i < TIE_NAMES.length; i++) {
-    const n = TIE_NAMES[(start + i) % TIE_NAMES.length]!;
-    if (!used.some((x) => x.toLowerCase() === n.toLowerCase())) return n;
+  for (const pool of [TIE_NAMES_BY_SEX[sex], TIE_NAMES_BY_SEX[sex === 'male' ? 'female' : 'male']]) {
+    const start = Math.floor(u * pool.length);
+    for (let i = 0; i < pool.length; i++) {
+      const n = pool[(start + i) % pool.length]!;
+      if (!used.some((x) => x.toLowerCase() === n.toLowerCase())) return n;
+    }
   }
-  return `${TIE_NAMES[start]} the Younger`;
+  const pool = TIE_NAMES_BY_SEX[sex];
+  return `${pool[Math.floor(u * pool.length)]} the Younger`;
 }
 
 /** The starting slice from creation (character-creation §1 traits; spec/traits.md section 2). */

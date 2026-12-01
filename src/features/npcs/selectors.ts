@@ -22,8 +22,27 @@ import { ROLE_RANK } from '../../data/npcGen.config';
 import type { CanonNpc, RankSpan } from '../../data/canon/types';
 import { computeCreation, ranksFor } from '../character/selectors';
 import type { Npc, NpcGen } from './npcs';
+import { PRONOUNS, type Pronouns } from '../../data/npcSex';
+import { npcSexOf } from './sex';
 
 export const selectNpcs = (s: GameState): Npc[] => Object.values(s.npcs.byId);
+
+/**
+ * An NPC's pronouns (m9-playtest4 item 9, D-664), by id or exact name: the recorded sex, or the code's rule for one not recorded yet
+ * (a master about to be introduced: the name's pool, the lore for a canon figure). "they" for nobody known.
+ */
+export function selectNpcPronouns(s: GameState, ref: string, hint: { canonId?: string | null; speciesId?: string } = {}): Pronouns {
+  const n = s.npcs.byId[ref] ?? Object.values(s.npcs.byId).find((x) => x.name.toLowerCase() === ref.toLowerCase());
+  if (n) return PRONOUNS[npcSexOf(n)];
+  return pronounsForName(ref, hint.canonId ?? null, hint.speciesId ?? 'human');
+}
+/** The pronouns the code gives a name not yet in play (the same rule as at introduction, seeded by the name). */
+export const pronounsForName = (name: string, canonId: string | null = null, speciesId = 'human'): Pronouns => PRONOUNS[npcSexOf({ id: `npc:${name.toLowerCase()}`, name, speciesId, canonId })];
+/** "Master Celis Oran (he/him)" for the narrator's lines. */
+export const withPronouns = (s: GameState, id: string): string => {
+  const n = s.npcs.byId[id];
+  return n ? `${n.name} (${PRONOUNS[npcSexOf(n)].label})` : id;
+};
 export const selectNpc = (s: GameState, id: string): Npc | null => s.npcs.byId[id] ?? null;
 export const selectNpcAge = (s: GameState, id: string): number | null => {
   const n = s.npcs.byId[id];
@@ -252,3 +271,6 @@ export function selectNpcOutOfFight(s: GameState, id: string): boolean {
 }
 
 export { opposedFactions, selectEnemyFaction, selectFriendly, selectRecordedHostility, selectTraitorAgainstPlayer, selectTraitorMark, type TraitorMark } from './allegiance';
+
+/** The sex rules other features use (m9-playtest4 item 9): a generator's seeded draw, an NPC's sex. */
+export { npcSexOf, seededSex } from './sex';

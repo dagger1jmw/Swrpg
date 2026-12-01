@@ -202,21 +202,19 @@ describe('the narration check in the pipeline (D-197)', () => {
     expect(t.record.narrative).toBe('You hold your guard, wary of a grievous blow, as the droids fan out among the trees.');
     expect(t.record.draft.report.join('\n')).toMatch(/narration check: 1 engine term\(s\) in the prose .*reworded in code, no retry/);
   });
-  it('when the retry call fails, an invented slip gets the summary: no sentence is cut out of the narration (D-236)', async () => {
+  it('when the retry call fails, the first narration stands uncut (m9-playtest4 item 6, D-661; was the summary, D-236)', async () => {
     const slip = 'You hold your guard among the trees. Your footing slips on the wet leaves as the droids fan out.';
-    // The check's retry call stays busy through its own overload retries and the next model (D-240): 5 replies of 503.
+    // The check's retry call stays busy through its overload retries (two on the first model) and the next model's three: 7 replies of 503.
     const busy: FixtureStep = { callType: 'narrative', error: { kind: 'http', status: 503, message: 'Gemini error 503: high demand' } };
-    const { deps, provider } = setup([...many(1), said(slip), busy, busy, busy, busy, busy]);
+    const { deps, provider } = setup([...many(1), said(slip), busy, busy, busy, busy, busy, busy, busy]);
     const s = await knightVsB1(deps, 'nc5');
     const before = provider.calls.length;
     const t = await playTurn(deps, s, beat('narrate'));
-    expect(provider.calls.slice(before)).toHaveLength(6);
+    expect(provider.calls.slice(before)).toHaveLength(8);
     const report = t.record.draft.report.join('\n');
     expect(report).toMatch(/narration check: the retry failed/);
-    expect(report).toMatch(/the first reply stands and contradicts RESOLVED \(slipNoHazard\): ".+"; code-written summary used instead/);
-    // The summary, not the first reply with a sentence missing.
-    expect(t.record.narrative).not.toBe('You hold your guard among the trees.');
-    expect(t.record.narrative).toMatch(/The fight goes on: \d+ opponents? still standing\./);
+    expect(report).toMatch(/the retry got no reply; the first narration stands uncut \(slipNoHazard\)/);
+    expect(t.record.narrative).toBe(slip);
   });
   it('a consistent narration makes no second call', async () => {
     const { deps, provider } = setup([...many(1), said(GOOD)]);

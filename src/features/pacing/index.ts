@@ -5,6 +5,7 @@ import { DEFAULT_PACING, PACING_LEVELS, type PacingLevel } from '../../data/paci
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule } from '../../state/types';
 import { moodTagsSchema, pacingSliceSchema, type PacingSlice } from './pacing';
+import { selectCompanionIds, selectNpcAway } from '../duty/selectors';
 import { selectMoodTags, selectPacingLevel, selectPresentNpcIds, selectSettlingIn, selectStaleness } from './selectors';
 
 export const pacingFeature: FeatureModule<PacingSlice, GameState> = {
@@ -43,11 +44,16 @@ export const pacingFeature: FeatureModule<PacingSlice, GameState> = {
       sources: ['ai'],
       refFields: ['presentNpcRefs'],
       refKinds: { presentNpcRefs: ['npc'] },
-      handle: (slice, e) => {
-        const present = [...new Set(e['presentNpcRefs'] as string[])].filter((id) => id.startsWith('npc:'));
+      handle: (slice, e, ctx) => {
+        const listed = [...new Set(e['presentNpcRefs'] as string[])].filter((id) => id.startsWith('npc:'));
+        // Nobody the code knows is elsewhere (m9-playtest4 item 1c: the Temple's teaching master listed present on Balmorra after the
+        // posting, then marked seen there); the code's companions (the master, a mission's party) are always in the scene.
+        const away = listed.filter((id) => selectNpcAway(ctx.state, id));
+        const present = [...new Set([...selectCompanionIds(ctx.state), ...listed.filter((id) => !away.includes(id))])];
         return {
           slice: { ...slice, scene: { moodTags: [...(e['moodTags'] as string[])], presentNpcIds: present } },
           ...(present.length ? { emit: [{ type: 'npcsSeen', npcIds: present }] } : {}),
+          ...(away.length ? { notes: away.map((id) => `${ctx.state.npcs.byId[id]?.name ?? id} is elsewhere by the code's record: not in the scene`) } : {}),
         };
       },
     },

@@ -3,12 +3,14 @@
 // crystal and the build as the second Initiate Trial); the Apprentice Tournament's rounds (the duel engine's sparring sessions,
 // played on the duel panel or resolved in code, D-168) and performance profile; the watching masters, the Initiate's type, field
 // lean and strength, ambition and temper, and the choosing; an absent master's early choice; the Service Corps encounter.
+import { ENTRANT_NAMES_BY_SEX, MASTER_NAMES_BY_SEX } from '../../data/npcSex';
+import { seededSex } from '../npcs/selectors';
 import { APPRENTICESHIPS } from '../../data/canon/apprenticeships';
 import { INITIATE_TRIALS } from '../../data/rankMinimums';
 import { CANON_NPCS } from '../../data/canonNpcs';
 import {
-  CANON_UNORTHODOX, CHOOSE_CHANCE, HUMILITY, CHOOSE_CHANCE_RECORD, CORPS_CRISES, CORPS_ENCOUNTER, CORPS_MISSIONS, CRYSTAL_ROLL, CURVED_HILT_MAKASHI, EARLY_SELECTION, ENTRANT_NAMES, FIELD_BAND, FIELD_BASE, FIELD_TRAIT_LEAN, GATHERING,
-  GATHERING_SITES, MASTER_FLAGS, MASTER_NAMES, MASTER_TEMPERAMENTS, MASTER_TOPUP_SPREAD, RECORD_STRENGTH, SELECTION_WEIGHTS, SITE_COLOURS, TEMPER, TEMPER_TRACK, TEMPERAMENT_COMPLEMENTS,
+  CANON_UNORTHODOX, CHOOSE_CHANCE, HUMILITY, CHOOSE_CHANCE_RECORD, CORPS_CRISES, CORPS_ENCOUNTER, CORPS_MISSIONS, CRYSTAL_ROLL, CURVED_HILT_MAKASHI, EARLY_SELECTION, FIELD_BAND, FIELD_BASE, FIELD_TRAIT_LEAN, GATHERING,
+  GATHERING_SITES, MASTER_FLAGS, MASTER_TEMPERAMENTS, MASTER_TOPUP_SPREAD, RECORD_STRENGTH, SELECTION_WEIGHTS, SITE_COLOURS, TEMPER, TEMPER_TRACK, TEMPERAMENT_COMPLEMENTS,
   TOP_MASTERS, TOURNAMENT, TYPE_OF_ARCHETYPE, preRuusan, type HiltDesign, type JediType,
 } from '../../data/padawanPath.config';
 import { crystalAvailability, crystalNameAt, crystalsFromWorld, type Crystal } from '../../data/crystals';
@@ -135,7 +137,8 @@ export function hiltMakashiBonus(design: HiltDesign | null | undefined, form: st
 export function teachingMaster(s: GameState): { name: string; npcId: string | null } {
   const known = selectNpcs(s).find((n) => n.status === 'active' && n.factionId === 'jediOrder' && n.role === 'jediMaster');
   if (known) return { name: known.name, npcId: known.id };
-  const masters = MASTER_NAMES.filter((n) => n.startsWith('Master '));
+  // The sex first, then a name from that pool (m9-playtest4 item 9).
+  const masters = MASTER_NAMES_BY_SEX[seededSex(`${s.meta.campaignId}:teacher`)].filter((n) => n.startsWith('Master '));
   return { name: masters[Math.floor(uniform(`${s.meta.campaignId}:teacher`) * masters.length)]!, npcId: null };
 }
 
@@ -146,7 +149,8 @@ export const tournamentDay = (year: number): number => absDayFromDate({ year, mo
 
 /** An NPC Initiate of the character's stage, from the selection population's closed form, as a fighter with a training saber. */
 function entrant(s: GameState, i: number, year: number, age: number, day: number): { fighter: Fighter; name: string } {
-  const name = ENTRANT_NAMES[Math.floor(uniform(`${s.meta.campaignId}:${year}:entrant:${i}`) * ENTRANT_NAMES.length)]!;
+  const pool = ENTRANT_NAMES_BY_SEX[seededSex(`${s.meta.campaignId}:${year}:entrant:${i}`)];
+  const name = pool[Math.floor(uniform(`${s.meta.campaignId}:${year}:entrant:${i}`) * pool.length)]!;
   const gen = rollNpcInputs({ campaignSeed: s.meta.campaignId, npcId: `entrant:${year}:${i}`, role: 'initiate', faction: 'jediOrder', age, year, species: 'human' });
   const levels = npcLevelsFor(gen, 'human', age, day);
   return { name, fighter: fighterFromLevels(`entrant:${i}`, name, levels, { ...loadoutFor(gen.archetype, 'initiate'), weapon: 'trainingSaber' }, { minion: false, vitalityLost: 0, wounds: [], lasting: [], shatterpoint: 0, lightSide: true }) };
@@ -279,12 +283,17 @@ export const canonSlotClosed = (canonId: string, bby: number): boolean => APPREN
 
 /** Names drawn without repeats for a year's generated masters (a repeat used to drop a master from the pool, D-609). */
 function namesFor(seed: string, n: number, taken: ReadonlySet<string>): string[] {
-  const pool = MASTER_NAMES.filter((x) => !taken.has(x));
+  // The sex first (50/50), then a name from that pool (m9-playtest4 item 9); the other pool when one runs out.
+  const pools = { male: MASTER_NAMES_BY_SEX.male.filter((x) => !taken.has(x)), female: MASTER_NAMES_BY_SEX.female.filter((x) => !taken.has(x)) };
   const out: string[] = [];
   let rng = seedRng(`${seed}:names`);
-  for (let i = 0; i < n && pool.length; i++) {
+  for (let i = 0; i < n && pools.male.length + pools.female.length > 0; i++) {
     let u: number;
+    let v: number;
+    [v, rng] = nextFloat(rng);
     [u, rng] = nextFloat(rng);
+    const want = v < 0.5 ? 'male' : 'female';
+    const pool = pools[want].length ? pools[want] : pools[want === 'male' ? 'female' : 'male'];
     out.push(pool.splice(Math.floor(u * pool.length), 1)[0]!);
   }
   return out;
@@ -569,15 +578,19 @@ function reasonLine(s: GameState, m: MasterCandidate, p: Profile | null, lean: n
  * The events that make a candidate the character's master: introduced when new (the People note names the character, never "the
  * character": m9-playtest3 item 5; `{who}` in `why` is the character's name), chosen and set.
  */
-export function masterEvents(m: MasterCandidate, who: string, why = 'chose {who} at the Apprentice Tournament'): GameEvent[] {
+export function masterEvents(m: MasterCandidate, who: string, why = 'chose {who} at the Apprentice Tournament', together = true): GameEvent[] {
   const said = why.replace(/\{who\}/g, who || 'you');
-  if (m.npcId) return [{ type: 'padawanChosen', knightRef: m.npcId }, { type: 'masterSet', npcRef: m.npcId }];
+  // A master who chooses where the Padawan is (m9-playtest4 item 1a) is recorded with them there (whereabouts cleared, seen here today);
+  // from then on they move together. An absent master's choice passes together = false (whereabouts set instead).
+  const join: GameEvent[] = together ? [{ type: 'npcJoinedCharacter', npcRef: m.npcId ?? m.name }] : [];
+  if (m.npcId) return [{ type: 'padawanChosen', knightRef: m.npcId }, { type: 'masterSet', npcRef: m.npcId }, ...join];
   const age = Math.round(m.canonId ? m.age : ageFromTraining(speciesDef(m.species), m.age));
   const role = /^Master /.test(m.name) ? 'jediMaster' : 'jediKnight';
   return [
     { type: 'npcIntroduced', name: m.name, species: m.species, faction: 'jediOrder', role, ageApprox: age, description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} (${m.type}, ${FIELD_WORDS(m.field)}) who ${said}` },
     { type: 'padawanChosen', knightRef: m.name },
     { type: 'masterSet', npcRef: m.name },
+    ...join,
   ];
 }
 

@@ -8,6 +8,8 @@ Code: `src/data/padawanPath.config.ts` (every number, `invented` unless sourced)
 
 **Amended by m9-playtest3 (30 Nov 2026; D-652, D-653):** the early master's whereabouts are real state and the Padawan goes where the master is (section 7); every new master's meeting is the code's, played when they are first together, then a settling-in before any mission (section 7a); the Trials' first test is its own scene, the crystal's real name and source, checks by skill name and level, and what comes next after passing (D-653).
 
+**Amended by m9-playtest4 (30 Nov 2026; D-656 to D-658, D-660, D-664):** a master chosen where the Padawan is (tournament, record, Corps) is recorded with them, and from then on master and Padawan move together by code unless the code records them apart (section 7a); "With:", People and the narrator's Present line come from the code's companions, never the last scene. The meeting turn must state the taking or have the master say it (retried once, then one code sentence appended). THE CRYSTAL line before the Reformation: the teaching master gave it in the Temple, no trek; THE MASTER line: a Knight or Master chooses, never the Council (the check's `riteWrong`). The Trials' text: one "crystal", the Rank card's "the first test passed; next: build your lightsaber", no projection after passing. THE MASTER line uses the master's pronouns (npc-generation.md section 8).
+
 Every age is a training age (D-474, D-603). **Eras (D-611):** from the Ruusan Reformation (1,000 BBY) on, sections 1-2 hold as written; before it there is no Gathering and no tournament (section 9).
 
 ## 1. The Gathering (D-604; from 1,000 BBY)

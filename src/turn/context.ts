@@ -54,7 +54,7 @@ import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 
 import { selectArc, type Chapter } from '../features/memory/selectors';
-import { selectNpcs } from '../features/npcs/selectors';
+import { selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
 import { selectMoodTags, selectPacingLevel, selectPresentNpcIds, selectSettlingIn, selectStaleness } from '../features/pacing/selectors';
 import { selectOpenThreads } from '../features/threads/selectors';
 import { LORE_INDEX } from '../lore';
@@ -185,7 +185,8 @@ function idLines(state: GameState, focus: readonly string[]): Map<string, string
   const threads = [...selectOpenThreads(state)].sort((a, b) => b.lastTurn - a.lastTurn || a.id.localeCompare(b.id));
   const all = new Map<string, string>();
   // Lasting state travels with the NPC into later scenes (D-237): a spared or captured fighter keeps a missing limb.
-  for (const n of npcs) all.set(n.id, `${n.id} = ${n.name} (${n.role}${n.status !== 'active' ? `, ${n.status}` : ''}${npcLasting(n).text.length ? `; ${npcLasting(n).text.join('; ')}` : ''})`);
+  // Each NPC's pronouns with the name (m9-playtest4 item 9).
+  for (const n of npcs) all.set(n.id, `${n.id} = ${n.name} (${selectNpcPronouns(state, n.id).label}, ${n.role}${n.status !== 'active' ? `, ${n.status}` : ''}${npcLasting(n).text.length ? `; ${npcLasting(n).text.join('; ')}` : ''})`);
   for (const l of locs) all.set(l.id, `${l.id} = ${l.name} (${l.kind})`);
   for (const t of threads) all.set(t.id, `${t.id} = "${t.title}" (open thread)`);
   for (const id of focus) if (all.has(id)) lines.set(id, all.get(id)!);
@@ -330,7 +331,7 @@ export function stateBlock(
   const chain = selectLocationChain(state, selectCurrentLocationId(state));
   const placeNames = chain.flatMap((l) => [l.name, ...l.aliases, l.region ?? ''].filter(Boolean));
   const bby = -dateFromAbsDay(now.day).year;
-  const present = selectPresentNpcIds(state).map((id) => `${state.npcs.byId[id]?.name ?? id} (${id})`);
+  const present = selectPresentNpcIds(state).map((id) => `${state.npcs.byId[id]?.name ?? id} (${id}; ${selectNpcPronouns(state, id).label})`);
   const mood = selectMoodTags(state);
   const base = [
     'STATE',
@@ -364,7 +365,7 @@ export function stateBlock(
     ...holocronLines(state, placeNames, playerText),
     `Time: ${formatClock(now.second)} (${timeOfDayLabel(now.second)})`,
     `Location: ${chain.length ? chain.map((l) => `${l.name} (${l.id})`).join(', in ') : 'not recorded yet (introduce it with locationIntroduced)'}`,
-    `Present: ${present.length ? present.join(', ') : 'nobody recorded'}`,
+    `Present (the code's; your companions are only these, with pronouns; nobody from another world comes along unless listed): ${present.length ? present.join(', ') : 'nobody recorded'}`,
     `Pacing: ${selectPacingLevel(state)}`,
     ...storyFlowLines(state),
     // Every feature's own narrator lines (m9-playtest2, D-648: no code read FeatureModule.promptSection, so DUTY, RANK, HOME DAY,
