@@ -113,6 +113,8 @@ export const postingSchema = z.object({
   nextLeaveDay: z.number().int(),
   /** The character has reached the base (m9-release A6): false from the posting until arrival; absent on older saves (arrived). */
   arrived: z.boolean().optional(),
+  /** On the way to the base (m9-playtest6 item 3): set when the trip there begins; the days to this one are not days away. */
+  enRouteUntil: z.number().int().optional(),
 });
 export type Posting = z.infer<typeof postingSchema>;
 
@@ -151,7 +153,8 @@ export const dutySliceSchema = z.object({
   /** Leave is counted from the first posting of a war (m9-release A8): the war and the next leave's day, kept across postings. */
   leaveClock: z.object({ warId: z.string().max(40), nextLeaveDay: z.number().int() }).nullable().optional(),
   /** Away from the posting after leave (m9-playtest5 item 5): the first midnight found away, and whether the summons went out. */
-  absent: z.object({ since: z.number().int(), summoned: z.boolean() }).nullable().optional(),
+  /** days (m9-playtest6 item 3): the midnights counted away so far (days on the way to a new posting are not); absent in older saves. */
+  absent: z.object({ since: z.number().int(), summoned: z.boolean(), days: z.number().int().min(0).optional() }).nullable().optional(),
   /** /allhands on|off (m9-missions A6, dev only): all hands on deck for the character's side, whatever the timeline says. */
   devAllHands: z.boolean().optional(),
   /** Duty switched off: a harness that measures the training routine alone (the lifetime runs). Never set in play. */

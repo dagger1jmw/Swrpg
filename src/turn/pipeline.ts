@@ -558,11 +558,14 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const waiting = currentStage(session.state.duty.mission);
     const rolled = draft.applied.some((a) => a.event.type === 'missionStageResolved' || a.event.type === 'missionStageStarted');
     const stageWaiting = waiting && waiting.kind === 'check' && !rolled && !draft.combat ? waiting.label : null;
+    // A stage rolled and failed this turn (m9-playtest6 item 6): told as a success, it is caught.
+    const failedNow = draft.applied.some((a) => a.event.type === 'missionStageResolved' && a.event['success'] === false);
+    const stageFailed = waiting && waiting.kind === 'check' && failedNow && !draft.combat ? waiting.label : null;
     // m9-playtest2 items 6 and 1a (D-639, D-634): a new master's meeting to tell; the answered summons' scene to stay on.
     const meeting = selectMasterMeeting(resolved);
     const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
     const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved) };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, stageFailed, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved) };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     // Gear in the prose needs its event in the same reply (m9-playtest5 item 12): read from the reply being checked.
@@ -749,7 +752,8 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // Opponents outside the Force (D-192; M5 final check): no Force push, choke, lightning or mind trick offered against
   // them, from the turn that starts the fight (pending or active).
   const immune = withoutForceOnImmune(state, fc.choices);
-  const choices = immune.choices;
+  // Held (m9-playtest6 item 5): a choice that cannot work while a prisoner (a trip, "head back", leaving) is not offered.
+  const choices = state.world.captivity ? immune.choices.filter((c) => !capturedCannot(c)) : immune.choices;
   // A blockade in the way: code offers what is open (D-469).
   choices.push(...blockadeChoices(draft.travel), ...escapeChoices(state), ...holdChoices(state));
   // While a ship battle goes on the tactics menu holds the choices (m8-ship-battles, D-517).
@@ -936,6 +940,11 @@ export function missionScopeOf(s: GameState): MissionScope {
   const m = s.duty?.mission ?? null;
   const names = [...(p ? [p.front, p.base.name, p.base.planet] : []), ...(m ? [m.targetWorld, m.title.replace(/^Mission: /, '')] : [])];
   return { noMissions: selectNoMissionsRank(s), engineSummons, ...(names.length || p ? { existing: { names, posted: p !== null } } : {}) };
+}
+
+/** A choice a prisoner cannot take (m9-playtest6 item 5): travel, or going back, home or away in words. */
+export function capturedCannot(c: Choice): boolean {
+  return c.intent.actionType === 'travel' || /\b(head|go|come|fly|travel) (back|home)\b|\breturn (to|home)\b|\b(leave|depart) (for|the)\b|\b(set out|board \w+) (for|to)\b/i.test(c.label);
 }
 
 /** Days from today to the character's dated things (m9-playtest5 item 8): the next leave, leave's end, a deadline, the Trials' retake. */

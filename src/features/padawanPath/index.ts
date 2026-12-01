@@ -19,7 +19,7 @@ import { selectSettlingIn } from './settling';
 import { pronounsForName, selectNpcPronouns } from '../npcs/selectors';
 import { CAVE_APPROACHES, TEMPER_KINDS, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type Bond, type CaveApproach, type TemperKind, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
 import {
-  buildRoll, caveNudge, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
+  buildRoll, caveNudge, creationMasterEvents, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
   temperTrack, tournamentDay, tournamentEntrants, type MasterCandidate,
 } from './rules';
 import { selectGathering, selectMasterMeeting, selectMasterReason, selectSelectionEligible, selectTournamentEligible, selectTournamentOpen, selectTournaments } from './selectors';
@@ -108,6 +108,15 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
   emptyState: () => emptyPadawanPath(),
   stateSchema: padawanPathSliceSchema,
   events: {
+    /** Engine only, at creation (m9-playtest6 item 2, D-701): a character created as a Padawan gets the master who took them. */
+    startMasterPicked: {
+      schema: z.object({ type: z.literal('startMasterPicked') }),
+      sources: ['engine'],
+      handle: (slice, _e, ctx) => {
+        const emit = creationMasterEvents(ctx.state);
+        return emit.length ? { slice, emit } : { slice };
+      },
+    },
     /** The player meets the cave's obstacle: the trait nudge (existing trait rules), and the crystal chooses. */
     gatheringCaveEntered: {
       schema: z.object({ type: z.literal('gatheringCaveEntered'), approach: z.enum(CAVE_APPROACHES) }),

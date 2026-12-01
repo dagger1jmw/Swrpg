@@ -64,11 +64,15 @@ function missionThreadClosed(s: GameState, title: string, outcome: string, note:
 /** A stage's world (a travel stage) or the mission's target: where the stage is decided. */
 const withStage = (m: Mission, i: number, patch: Partial<Mission['stages'][number]>): Mission => ({ ...m, stages: m.stages.map((st, j) => (j === i ? { ...st, ...patch } : st)) });
 
-/** The mission after its current stage is done: the next stage active, or the work done (outcome success, the way home). */
+/**
+ * The mission after its current stage is done: the next stage active, or the work done and the way home. The outcome follows the
+ * stages (m9-playtest6 item 4: a battle lost on Alderaan, then "Mission done", standing +3): success only when no stage failed; a
+ * stage closed as failed (a battle lost or abandoned) with a later stage done is cut short.
+ */
 function advanced(m: Mission): Mission {
   const done = withStage(m, m.current, { status: 'done', fightId: null, battleFrom: null });
   const next = m.current + 1;
-  if (next >= done.stages.length) return { ...done, outcome: 'success', phase: 'return' };
+  if (next >= done.stages.length) return { ...done, outcome: done.stages.some((st) => st.status === 'failed') ? 'cutShort' : 'success', phase: 'return' };
   return withStage({ ...done, current: next }, next, { status: 'active' });
 }
 
@@ -273,7 +277,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const day = ctx.state.clock.now.day;
         const outcome = (e['outcome'] as string | undefined) ?? m.outcome ?? 'failure';
         const what = `${short(m)} ended: ${outcome} (${String(e['how'])})`;
-        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: day + 1, ...recorded(slice, m, outcome, day), log: logged(slice, day, what) }, notes: [what], emit: missionThreadClosed(ctx.state, m.threadTitle, outcome, what) };
+        // A home day only after a mission taken up (m9-playtest6 item 7): never after one given to someone else unstarted.
+        const taken = m.leftHome || m.setOut === true || m.phase !== 'outbound';
+        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: taken ? day + 1 : null, ...recorded(slice, m, outcome, day), log: logged(slice, day, what) }, notes: [what], emit: missionThreadClosed(ctx.state, m.threadTitle, outcome, what) };
       },
     },
     /** Engine only (B6): the Council's best sent straight on: the mission done is recorded and the next one begins where they are. */
@@ -327,6 +333,15 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const p = e['posting'] as DutySlice['posting'] & object;
         // A new home base (m9-playtest4 item 8): the duty card's "Off duty N days" counts from the arrival there, not from the selection.
         return { slice: { ...slice, posting: p, leave: null, away: true, leaveClock: { warId: p.warId, nextLeaveDay: p.nextLeaveDay }, log: logged(slice, ctx.state.clock.now.day, `posted to ${p.front}`) }, notes: [`posted to ${p.front} (${p.base.name})`] };
+      },
+    },
+    /** Engine only (m9-playtest6 item 3): the trip to a new posting's base has begun; it ends on `untilDay`. */
+    postingEnRoute: {
+      schema: z.object({ type: z.literal('postingEnRoute'), untilDay: z.number().int() }),
+      sources: ['engine'],
+      handle: (slice, e): R => {
+        if (!slice.posting || slice.posting.arrived !== false) return { reject: 'no posting still to reach' };
+        return { slice: { ...slice, posting: { ...slice.posting, enRouteUntil: Number(e['untilDay']) } } };
       },
     },
     /** Engine only (B5b): the posting ends: its front's war events ended, a recall, or an evacuation. */
@@ -505,10 +520,14 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         next = { ...next, posting: p, ...(next.leaveClock ? { leaveClock: { ...next.leaveClock, nextLeaveDay } } : {}) };
       }
       // Away from the posting after leave (m9-playtest5 item 5): the master's summons, then the fetch; standing lost by the days away;
-      // leave accrues only at the posting.
-      if (!next.leave && p.arrived !== false && !atBase) {
-        const absent = next.absent ?? { since: day, summoned: false };
-        const daysAway = day - absent.since + 1;
+      // leave accrues only at the posting. The same for a posting never reported to (m9-playtest6 item 3), counted from the posting
+      // date; the days on the way there are not days away.
+      const neverReported = p.arrived === false;
+      const enRoute = neverReported && p.enRouteUntil !== undefined && day <= p.enRouteUntil;
+      if (!next.leave && !atBase && !enRoute) {
+        const absent0 = next.absent ?? { since: neverReported ? p.sinceDay : day, summoned: false };
+        const daysAway = (absent0.days ?? day - absent0.since) + 1;
+        const absent = { ...absent0, days: daysAway };
         const nextLeaveDay = p.nextLeaveDay + 1;
         p = { ...p, nextLeaveDay };
         next = { ...next, posting: p, absent, ...(next.leaveClock ? { leaveClock: { ...next.leaveClock, nextLeaveDay } } : {}) };
@@ -524,12 +543,12 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
           return { slice: { ...next, absent: null }, emit, notices, interrupt: `${who} comes to fetch you back to ${p.base.name}` };
         }
         if (daysAway >= AWOL.summonDay && !absent.summoned) {
-          notices.push(`Duty: ${who} summons you back to your posting at ${p.base.name} (${p.front}): ${daysAway} days since your leave ended.`);
-          return { slice: { ...next, absent: { ...absent, summoned: true } }, notices, interrupt: `${who} summons you back to ${p.base.name}` };
+          notices.push(neverReported ? `Duty: ${who} summons you to report to your posting at ${p.base.name} (${p.front}): ${daysAway} days since you were posted, and you have not reported.` : `Duty: ${who} summons you back to your posting at ${p.base.name} (${p.front}): ${daysAway} days since your leave ended.`);
+          return { slice: { ...next, absent: { ...absent, summoned: true } }, notices, interrupt: neverReported ? `${who} summons you to report to ${p.base.name}` : `${who} summons you back to ${p.base.name}` };
         }
       } else if (atBase && next.absent) {
         // Back of their own accord: the days away cost standing past the grace days.
-        const daysAway = day - next.absent.since;
+        const daysAway = next.absent.days ?? day - next.absent.since;
         next = { ...next, absent: null };
         if (daysAway > AWOL.graceDays) {
           const points = Math.round(AWOL.standingPerDay * daysAway * 10) / 10;

@@ -214,6 +214,8 @@ export function summarize(ys: readonly Year[]): Record<string, unknown> {
     lengthFromHome: home.length ? `${pct(home, 0.1)} / ${pct(home, 0.5)} / ${pct(home, 0.9)} (n ${home.length})` : '-',
     lengthPosted: posted.length ? `${pct(posted, 0.1)} / ${pct(posted, 0.5)} / ${pct(posted, 0.9)} (n ${posted.length})` : '-',
     daysOffFront: gapsFront.length ? `${pct(gapsFront, 0.1)} / ${pct(gapsFront, 0.5)} / ${pct(gapsFront, 0.9)} (n ${gapsFront.length})` : '-',
+    // m9-playtest6 item 7: every gap between assignments, at the front and at home together.
+    daysOffAll: gapsFront.length + gapsHome.length ? `${pct([...gapsFront, ...gapsHome], 0.1)} / ${pct([...gapsFront, ...gapsHome], 0.5)} / ${pct([...gapsFront, ...gapsHome], 0.9)} (n ${gapsFront.length + gapsHome.length})` : '-',
     daysOffHome: gapsHome.length ? `${pct(gapsHome, 0.1)} / ${pct(gapsHome, 0.5)} / ${pct(gapsHome, 0.9)} (n ${gapsHome.length})` : '-',
     types,
     turns: med((y) => y.turns),

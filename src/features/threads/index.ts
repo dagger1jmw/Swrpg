@@ -104,6 +104,10 @@ export const threadsFeature: FeatureModule<ThreadsSlice, GameState> = {
       narrative: (s) => selectOpenThreads(s).length > 0,
       handle: (slice, e, ctx) => {
         const id = String(e['threadRef']);
+        // A mission's thread closes with the mission, by the code (m9-playtest5 item 13; m9-playtest6 item 4: the narrator marked it
+        // failed while the Mission card said done).
+        const m = ctx.state.duty?.mission;
+        if (ctx.source === 'ai' && m && slice.byId[id]?.title === m.threadTitle) return { reject: "the mission's thread closes with the mission, by the code" };
         const r = openThread(slice, id, String(e['note']), selectTurnInPlay(ctx.state));
         if ('reject' in r) return r;
         const t = r.byId[id]!;

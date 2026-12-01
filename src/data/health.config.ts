@@ -164,8 +164,12 @@ export const WOUND_PENALTY_CAP = 0.5;
 export const DYING_TIMER = { baseMinutes: 10, perEndurance: 10 } as const;
 
 // ---- Healing (health §7; multipliers amended by D-143, Jared) ----
-/** Base days at rest by severity; minor heals overnight on 7h+ sleep. A stabilized mortal is a critical that heals in 90. */
-export const HEAL_DAYS: Record<Exclude<Severity, 'minor'>, number> & { stabilizedMortal: number } = {
+/**
+ * Base days at rest by severity. A stabilized mortal is a critical that heals in 90. A minor wound heals over days, not overnight
+ * (m9-playtest6 item 8, D-701: 3 days at rest, invented; under medical care 1.5, in a bacta tank about 14 hours).
+ */
+export const HEAL_DAYS: Record<Severity, number> & { stabilizedMortal: number } = {
+  minor: 3,
   moderate: 7,
   severe: 21,
   critical: 45,
@@ -180,7 +184,6 @@ export const HEAL_DAYS: Record<Exclude<Severity, 'minor'>, number> & { stabilize
 // D-511 (medicine.config CARE_MULT, which the rules read): the immersion tank splits by fluid, kolto x4 (health §7's tank) and
 // bacta x5 (Jared's design default: bacta is the more effective).
 export const HEAL_MULT = { medical: 2, kolto: 4, bacta: 5, forceHealerPerLevel: 1 / 50, trainingInjured: 0.5, cap: 6 } as const;
-/** Bacta: minor in 6 hours, moderate in 1 day (health §7) follow from x4 on the base times. */
 export const LASTING_CHANCE: Partial<Record<Severity, number>> & { stabilizedMortal: number } = { severe: 0.1, critical: 0.35, mortal: 0.7, stabilizedMortal: 0.7 };
 /** Training the injured part risks making it worse (health §7): chance per day of training it (D-143 design default). */
 export const TRAIN_INJURED_WORSEN_CHANCE = 0.02;

@@ -594,6 +594,21 @@ export function masterEvents(m: MasterCandidate, who: string, why = 'chose {who}
   ];
 }
 
+/**
+ * A character created as a Padawan (m9-playtest6 item 2, D-701): the master who took them, picked by the normal selection rules
+ * (the masters of the character's type near their field lean, ranked by fit and temperament, each rolling in turn; the best fit
+ * when none rolls), introduced and set at once, at the Padawan's side. Empty for anyone else or when a master is already set.
+ * The masterSet is applied without padawanChosen: the rank is already Padawan and its start day stays.
+ */
+export function creationMasterEvents(s: GameState): GameEvent[] {
+  if (s.character.path !== 'jedi' || s.ranks.rank !== 'padawan' || s.ranks.masterId !== null) return [];
+  const rng = seedRng(`${s.meta.campaignId}:creationMaster`);
+  const drawn = chooseMaster(s, null, rng, new Set(), { recordOnly: true, k: 0 });
+  const m = drawn.master ?? rollingMasters(s, null, new Set(), { recordOnly: true, k: 0 }).ranked[0]?.m ?? null;
+  if (!m) return [];
+  return masterEvents(m, s.character.name, 'took {who} as a Padawan', true).filter((e) => e.type !== 'padawanChosen');
+}
+
 // ---------------------------------------------------------------- early selection by an absent master (D-610 a)
 
 /**

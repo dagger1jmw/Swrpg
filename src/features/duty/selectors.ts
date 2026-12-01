@@ -45,6 +45,8 @@ export const offDutyFrom = (d: { since: number; homeArrived?: number | undefined
 /** The duty status in words (the side panel). */
 export function selectDutyLine(s: GameState): string {
   const d = s.duty;
+  // Held (m9-playtest6 item 5): the Health and Order cards say so first.
+  if (s.world.captivity) return `A prisoner of ${s.world.captivity.group}${d.status === 'mission' && d.mission ? ` (on a mission: ${d.mission.title.replace(/^Mission: /, '')})` : ''}`;
   const n = d.status === 'mission' ? Math.max(0, s.clock.now.day - d.since) : selectOffDutyDays(s);
   if (d.status === 'mission' && d.mission) return `On a mission: ${d.mission.title.replace(/^Mission: /, '')} (${stageWords(d.mission)}; ${days(n)})`;
   if (d.posting && d.leave) return `On leave from ${d.posting.front} until ${days(Math.max(0, d.leave.untilDay - s.clock.now.day))} from now`;
@@ -92,7 +94,9 @@ function roleCard(s: GameState): string | null {
   if (r.kind === 'rank') return `by rank: ${r.why}`;
   if (r.kind === 'granted') return `in command (${r.why})`;
   if (r.kind === 'attached') return `attached to ${r.officer ?? 'a commander'}${r.unit ? ` (${r.unit})` : ''}${r.charge ? `; your charge: ${r.charge.what}` : r.takenBack ? `; charge taken back (${r.takenBack.why})` : ''}`;
-  return `alongside ${r.unit ?? 'no military unit'}${r.officer ? ` (${r.officer} commands)` : ''}`;
+  // m9-playtest6 item 10: "alongside your master", never "alongside no military unit (your master commands)".
+  if (!r.unit) return r.officer === 'your master' ? 'alongside your master' : 'with no military unit: you lead only yourself and any Jedi with you';
+  return `alongside ${r.unit}${r.officer ? ` (${r.officer} commands)` : ''}`;
 }
 /** The Mission card's time line (m9-playtest5b item 6): days until the mission, never days elapsed. */
 export function missionWhen(m: Pick<Mission, 'phase' | 'setOut' | 'assignedDay' | 'outcome'>, today: number): string {
@@ -113,7 +117,8 @@ export function selectMissionCard(s: GameState): MissionCard | null {
     objective: m.objective,
     stage: stageWords(m),
     stages: m.stages.map((st) => ({ label: st.kind === 'travel' && st.world ? `${st.label} (${st.world})` : st.label, status: st.status })),
-    complications: [...m.complications],
+    // Each complication once (m9-playtest6 item 12).
+    complications: [...new Set(m.complications)],
     party: partyNames(s, m),
     when: missionWhen(m, today),
     deadline: m.deadlineDay !== null ? (m.deadlineDay >= today ? `${days(m.deadlineDay - today)} left` : 'passed') : null,

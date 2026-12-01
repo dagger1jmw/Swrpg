@@ -287,6 +287,12 @@ export async function createCampaign(
       state = r.state;
     }
   }
+  // A Padawan at creation has a master (m9-playtest6 item 2, D-701): picked by the normal selection rules, never left unset.
+  if (cr?.path === 'jedi' && cr.rank === 'padawan') {
+    const r = applyEvents(registry, state, [{ type: 'startMasterPicked' }], { source: 'engine' });
+    if (r.rejected.length) throw new Error(`The master could not be set: ${r.rejected.map((x) => x.reason).join('; ')}`);
+    state = r.state;
+  }
   const premise = input.premise?.trim() ?? '';
   const scenario = input.test?.scenario?.trim() ?? '';
   const campaign: CampaignRecord = { campaignId: ids.campaignId, name: `${input.test ? '[TEST] ' : ''}${input.name.trim()}`, createdAt: wallIso, lastPlayedAt: wallIso, ...(premise ? { premise } : {}), ...(scenario ? { scenario } : {}) };

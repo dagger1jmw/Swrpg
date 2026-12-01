@@ -25,7 +25,8 @@ import { selectNpcs } from '../npcs/selectors';
 import { selectPerformance } from '../progression/selectors';
 import { selectSide } from '../ranks/selectors';
 
-export const CAPTIVITY_ENDS = ['escaped', 'rescued', 'foughtFree', 'released', 'ransomed'] as const;
+/** 'released' is kept for older saves' logs only: the limit never lets a prisoner go now (m9-playtest6 item 5). */
+export const CAPTIVITY_ENDS = ['escaped', 'rescued', 'foughtFree', 'released', 'ransomed', 'exchanged'] as const;
 export type CaptivityEnd = (typeof CAPTIVITY_ENDS)[number];
 
 export const captivitySchema = z.object({
@@ -103,7 +104,16 @@ export function rescueChance(s: GameState, c: Captivity): number {
   return Math.min(RESCUE.dailyCap, p * factor);
 }
 
-export type DayResult = { captivity: Captivity; rng: RngState } | { ended: CaptivityEnd; rng: RngState } | { transferred: Captivity; rng: RngState };
+export type DayResult = { captivity: Captivity; rng: RngState } | { ended: CaptivityEnd; by?: string; rng: RngState } | { transferred: Captivity; rng: RngState };
+
+/** Who comes for the prisoner: the master (alive), else the character's Order or side; null with no one. */
+export function rescuerOf(s: GameState): string | null {
+  const master = s.ranks.masterId ? s.npcs.byId[s.ranks.masterId] : undefined;
+  if (master && master.status === 'active') return master.name;
+  const side = selectSide(s) ?? '';
+  if (!RESCUING_FACTIONS.includes(side)) return null;
+  return side === 'jediOrder' || s.character.path === 'jedi' ? 'the Jedi Order' : side === 'sithEmpire' ? 'the Sith Empire' : side === 'republic' ? 'the Republic' : 'the Mandalorians';
+}
 
 /** One day held: allies may come; at the limit the captors decide. */
 export function captivityDay(s: GameState, c: Captivity, day: number, rng: RngState): DayResult {
@@ -112,25 +122,34 @@ export function captivityDay(s: GameState, c: Captivity, day: number, rng: RngSt
   const chance = rescueChance(s, c);
   if (chance > 0) {
     [u, r] = nextFloat(r);
-    if (u < chance) return { ended: 'rescued', rng: r };
+    const by = rescuerOf(s);
+    if (u < chance) return { ended: 'rescued', ...(by ? { by } : {}), rng: r };
   }
   if (day - c.termDay < CAPTIVITY_LIMIT_DAYS) return { captivity: { ...c, rescueDay: day }, rng: r };
+  // At the limit the captors decide, never to let the prisoner go (m9-playtest6 item 5): a rescue, an exchange (a ransom for one
+  // with no side) or a transfer.
   const canMove = c.transfers < TRANSFER.max;
-  const total = LIMIT_WEIGHTS.released + LIMIT_WEIGHTS.ransomed + (canMove ? LIMIT_WEIGHTS.transferred : 0);
+  const by = rescuerOf(s);
+  const sided = RESCUING_FACTIONS.includes(selectSide(s) ?? '');
+  const total = LIMIT_WEIGHTS.rescued + LIMIT_WEIGHTS.exchanged + (canMove ? LIMIT_WEIGHTS.transferred : 0);
   [u, r] = nextFloat(r);
   const x = u * total;
-  if (x < LIMIT_WEIGHTS.released) return { ended: 'released', rng: r };
-  if (x < LIMIT_WEIGHTS.released + LIMIT_WEIGHTS.ransomed) return { ended: 'ransomed', rng: r };
+  if (x < LIMIT_WEIGHTS.rescued) return by ? { ended: 'rescued', by, rng: r } : { ended: 'ransomed', rng: r };
+  if (x < LIMIT_WEIGHTS.rescued + LIMIT_WEIGHTS.exchanged) return { ended: sided ? 'exchanged' : 'ransomed', rng: r };
   return { transferred: { ...c, security: clamp(c.security + TRANSFER.securityUp), transfers: c.transfers + 1, termDay: day, rescueDay: day, penalty: 0, nextTryDay: day }, rng: r };
 }
 
 export { RANSOM_CREDITS };
 
+/** The end in the player's words (m9-playtest6 item 5: second person, never "the player character"). */
 export const END_TEXT: Readonly<Record<CaptivityEnd, string>> = {
-  escaped: 'the player character escaped',
-  rescued: 'allies of the player character broke them out',
-  foughtFree: 'the player character fought their way free',
-  released: 'the captors let the player character go',
-  ransomed: 'the player character was ransomed (a debt)',
+  escaped: 'you escaped',
+  rescued: 'your allies came for you and broke you out',
+  foughtFree: 'you fought your way free',
+  released: 'your captors let you go',
+  ransomed: 'you were ransomed (a debt)',
+  exchanged: 'you were exchanged for prisoners your side held',
 };
+/** The end with who came for the prisoner: "Master Orren Vash came for you and broke you out". */
+export const endText = (how: CaptivityEnd, by?: string): string => (how === 'rescued' && by ? `${by} came for you and broke you out` : END_TEXT[how]);
 

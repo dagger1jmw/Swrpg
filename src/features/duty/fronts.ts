@@ -46,6 +46,13 @@ function worldIn(site: string): string | null {
  * else the character's own; with no world on record nothing is refused.
  */
 export function narratorBattleRefusal(s: GameState, what: 'a fleet battle' | 'a front-line battle', site?: string, enemy?: string): string | null {
+  // A mission's battle is fought once (m9-playtest6 item 1): once its battle stage of this kind has closed, won, lost or routed, the
+  // narrator never opens it again.
+  const m = s.duty?.status === 'mission' ? s.duty.mission : null;
+  const ship = what === 'a fleet battle';
+  if (m && m.outcome === null && m.stages.some((st) => st.kind === 'battle' && (st.battle === 'ship') === ship && (st.status === 'done' || st.status === 'failed'))) {
+    return `${what}: this mission's battle has been fought and is over; narrate its aftermath, never the battle again`;
+  }
   // Only a war-scale battle is held to the fronts (m9-playtest5c): an ordinary one opens anywhere.
   if (enemy !== undefined && !warScaleEnemy(enemy)) return null;
   const world = (site ? (mapWorldName(site) ?? worldIn(site)) : null) ?? selectCurrentWorld(s);

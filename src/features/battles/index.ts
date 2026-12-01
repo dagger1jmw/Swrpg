@@ -25,7 +25,7 @@ import { backTo, groundSiteEvents, heldBy, moveToPlace, shipSiteEvents } from '.
 import { npcTactics } from '../tactics';
 import { SHIP_RENOWN } from '../../data/shipLife.config';
 import { selectPresentNpcIds } from '../pacing/selectors';
-import { nextFloat, type RngState } from '../../engine/rng';
+import { nextFloat, seedRng, type RngState } from '../../engine/rng';
 import { toAbsSecond } from '../../engine/calendar';
 import { battlesSliceSchema, emptyBattles, type BattleRecord, type BattlesSlice, type ShipCondition } from './battles';
 import { boardingFought, buildBattle, commandPassing, commandSize, handShipCommand, isMajor, jediTakesCommand, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
@@ -48,14 +48,21 @@ const stepCtx = (s: GameState): StepCtx => ({ troopsFor: (f) => troopsFor(f, yea
 const shipNames = (b: Battle, side: 'a' | 'b'): number => (b.fleet ? b.fleet[side].ships.filter((x) => shipClass(x.classId).kind !== 'fighter' && shipClass(x.classId).kind !== 'freighter').length : 0);
 
 /** Casualties a battle raises: the crews of the ships destroyed, abandoned and taken (CASUALTY_SHARE; invented crew sizes). */
-function casualties(b: Battle, who: 'player' | 'enemy'): number {
+/**
+ * Casualty figures are drawn per battle (m9-playtest6 item 16: the same 2,667 in two different defeats): the engine's count times a
+ * factor within CASUALTY_SPREAD of 1, from the battle's own seed (the campaign's dice are not moved). Invented.
+ */
+export const CASUALTY_SPREAD = 0.25;
+export const casualtyFigure = (n: number, seed: string): number => (n < 0.5 ? 0 : Math.max(1, Math.round(n * (1 + CASUALTY_SPREAD * (2 * nextFloat(seedRng(seed))[0] - 1)))));
+
+function casualties(b: Battle, who: 'player' | 'enemy', campaign = ''): number {
   const all = b.fleet ? [...b.fleet.a.ships, ...b.fleet.b.ships] : [b.dog?.a.ship, b.dog?.b.ship].filter((x) => x !== undefined);
   const crewOf = (name: string): number => {
     const s = all.find((x) => x!.name === name);
     return s ? (CREW_BY_KIND[shipClass(s.classId).kind] ?? 0) : 0;
   };
   const t = b.tally;
-  return Math.round(t.destroyed[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.destroyed, 0) + t.evacuated[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.evacuated, 0) + t.captured[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.captured, 0) + t.fighters[who] * CASUALTY_SHARE.destroyed);
+  return casualtyFigure(t.destroyed[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.destroyed, 0) + t.evacuated[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.evacuated, 0) + t.captured[who].reduce((n, x) => n + crewOf(x) * CASUALTY_SHARE.captured, 0) + t.fighters[who] * CASUALTY_SHARE.destroyed, `${campaign}:${b.id}:${who}:casualties`);
 }
 
 /** The ship the player flew or commanded, as it ends: what carries over (hull, systems, burnt projectors, warheads). */
@@ -153,7 +160,7 @@ function conclude(slice: BattlesSlice, s: GameState, b: Battle): { slice: Battle
     evacuated: b.tally.evacuated,
     fighters: b.tally.fighters,
     ...(b.tactics?.used?.length ? { tacticsUsed: b.tactics.used.slice(0, 40) } : {}),
-    casualties: { player: casualties(b, 'player'), enemy: casualties(b, 'enemy') },
+    casualties: { player: casualties(b, 'player', s.meta.campaignId), enemy: casualties(b, 'enemy', s.meta.campaignId) },
     morale,
     leftCrew: b.leftCrew,
     ...(b.blockade ? { blockadeId: b.blockade.id } : {}),
@@ -404,7 +411,7 @@ function concludeGround(slice: BattlesSlice, s: GameState, g: GroundState, step:
     captured: { player: [], enemy: [] },
     evacuated: { player: [], enemy: [] },
     fighters: { player: 0, enemy: 0 },
-    casualties: { player: Math.round(lossShare(g, 'A') * p.ours.units.length * men), enemy: Math.round(lossShare(g, 'B') * p.enemy.units.length * men) },
+    casualties: { player: casualtyFigure(lossShare(g, 'A') * p.ours.units.length * men, `${s.meta.campaignId}:${g.id}:player:casualties`), enemy: casualtyFigure(lossShare(g, 'B') * p.enemy.units.length * men, `${s.meta.campaignId}:${g.id}:enemy:casualties`) },
     morale: GROUND_BATTLE_MORALE[outcome] * (major ? 2 : 1),
     leftCrew: false,
     objectives: held.map((o) => ({ square: o.square, holder: o.holder, primary: o.primary })),

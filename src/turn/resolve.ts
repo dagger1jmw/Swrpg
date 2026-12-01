@@ -659,6 +659,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     // The trip out to a mission's target begins (m9-release A11): recorded before the days pass, so a long trip is not "never set out".
     const outbound = state.duty.mission;
     if (travel?.ok && outbound?.phase === 'outbound' && outbound.setOut !== true && outbound.targetWorld.toLowerCase() === travel.to.toLowerCase()) apply([{ type: 'missionSetOut' }]);
+    // The trip to a new posting's base (m9-playtest6 item 3): the days on the way are not days away from it.
+    const posting = state.duty.posting;
+    if (travel?.ok && posting && posting.arrived === false && posting.base.planet.toLowerCase() === travel.to.toLowerCase()) apply([{ type: 'postingEnRoute', untilDay: state.clock.now.day + Math.ceil(travel.hours! / 24) }]);
     if (travel?.ok) {
       if (intent.requestedSpan) report.push(`travel time is the engine's (${travel.hours} h), not the requested span`);
       spanSeconds = Math.round(travel.hours! * 3600);

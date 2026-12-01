@@ -1,8 +1,8 @@
 // Healing over time (health.md §7; D-150; medicine.md, D-511). Pure. Healing runs day by day through the clock; a minor
-// wound also heals overnight on 7h+ sleep. Multipliers: field care x1, medical care x2, a kolto tank x4 or a bacta tank x5
+// wound heals over days like the rest (m9-playtest6 item 8; it no longer heals overnight). Multipliers: field care x1, medical care x2, a kolto tank x4 or a bacta tank x5
 // that replaces medical care, a Force healer on top x(1 + level / 50), training the injured part x0.5; capped at x6.
 // A wound's depth sets the severity it heals as; an unset bone, a toxin and retained shrapnel slow or stop it.
-import { HEAL_DAYS, HEAL_MULT, SEVERITIES, VITALITY_RECOVERY, type Severity } from '../data/health.config';
+import { HEAL_DAYS, HEAL_MULT, SEVERITIES, type Severity } from '../data/health.config';
 import { CARE_MULT, SURGERY, UNTREATED } from '../data/medicine.config';
 import { healsAs, lastingChanceAt, needsSetting } from './medicine';
 import { effectiveSeverity, type Wound } from './wounds';
@@ -30,12 +30,11 @@ export function healSeverity(w: Wound): Severity {
   return SEVERITIES[SEVERITIES.indexOf(sev) - 1]!;
 }
 
-/** Base healing days at rest. A minor wound's base is one day (bacta: 6 hours, health §7); it also heals overnight. */
+/** Base healing days at rest (a minor wound's too: days, never overnight; m9-playtest6 item 8). */
 export function baseHealDays(w: Wound): number {
   // A stabilized mortal heals in 90 days; a successful internal surgery makes it a critical (D-511).
   if (w.stabilized) return w.operated ? HEAL_DAYS.critical : HEAL_DAYS.stabilizedMortal;
-  const sev = healSeverity(w);
-  return sev === 'minor' ? 1 : HEAL_DAYS[sev];
+  return HEAL_DAYS[healSeverity(w)];
 }
 
 /**
@@ -55,8 +54,6 @@ export function progressHealing(w: Wound, days: number, mult: number): Wound {
 /** Healed at 1 (with a small tolerance: seven days of 1/7 must heal a 7-day wound). */
 export const isHealed = (w: Wound): boolean => w.healProgress >= 1 - 1e-9;
 
-/** Minor wounds heal overnight on 7h+ sleep. */
-export const healsOvernight = (w: Wound, sleptHours: number): boolean => effectiveSeverity(w) === 'minor' && sleptHours >= VITALITY_RECOVERY.fullSleepHours;
 
 /**
  * Chance that a healed wound with no care leaves a lasting injury (health §7), at the severity it heals as (a stabilized mortal

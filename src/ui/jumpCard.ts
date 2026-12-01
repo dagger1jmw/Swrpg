@@ -1,7 +1,7 @@
 // Montage / time-skip card (M4; training-routines §8): the report as a card in the feed, and the live
 // day-by-day playback shown while the GM writes the narration. Rendering only.
 import { SKILL_BY_ID } from '../data/skills';
-import type { MontageReport } from '../state/montageReport';
+import { daysWords, type MontageReport } from '../state/montageReport';
 import { el } from './dom';
 
 const title = (r: MontageReport): string => (r.level === 'montage' ? 'Montage' : 'Time skip');
@@ -17,6 +17,7 @@ function dayLines(r: MontageReport, upTo: number): HTMLElement[] {
 }
 
 /** While the narration call runs: the days tick by, events appear as they happen. */
+
 export function renderJumpPlayback(r: MontageReport, shown: number): HTMLElement {
   const n = Math.min(shown, r.days.length);
   const cur = r.days[Math.max(0, n - 1)];
@@ -40,7 +41,7 @@ export function renderJumpReport(r: MontageReport): HTMLElement {
   return el('div', { class: `roll jump${r.interrupted ? ' failure' : ' success'}` }, [
     el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: ${r.fromLabel} → ${r.toLabel}` }), el('span', { class: 'rel', text: r.until ? `${r.daysCompleted} days, ${r.until}` : `${r.daysCompleted} of ${r.requestedDays} days` })]),
     r.interrupted ? el('div', { class: 'outcome interrupt', text: `Stopped early on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
-    el('div', { text: `${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${one(r.hoursTrained)} hours of training${r.breakthroughs ? `, ${r.breakthroughs} breakthroughs` : ''}` }),
+    el('div', { text: `${daysWords(r)}${r.hoursTrained ? `, ${one(r.hoursTrained)} hours of training` : ''}${r.breakthroughs ? `, ${r.breakthroughs} breakthroughs` : ''}` }),
     // Willpower once (m9-playtest2 item 14): its skill line is the all-sources total.
     ...r.skills.slice(0, 10).map((s) => el('div', { text: `${s.name} +${one(s.skillId === 'willpower' && r.willpowerXp ? r.willpowerXp : s.xp)} XP${s.skillId === 'willpower' ? ' (all sources)' : ''}${s.levelAfter !== s.levelBefore ? ` · level ${s.levelBefore} → ${s.levelAfter}` : ''}`, class: s.levelAfter !== s.levelBefore ? 'outcome' : '' })),
     r.willpowerXp && !r.skills.slice(0, 10).some((s) => s.skillId === 'willpower') ? el('div', { class: 'hint', text: `Willpower +${one(r.willpowerXp)} XP (all sources)` }) : null,

@@ -34,8 +34,13 @@ export const CREW_ROLES: readonly string[] = ['pilot', 'smuggler', 'soldier', 'o
 /** Sides that come for their own. */
 export const RESCUING_FACTIONS: readonly string[] = ['jediOrder', 'republic', 'sithEmpire', 'mandalorians'];
 
-/** The limit: released, ransomed (a debt in the ledger) or transferred (a new term, harder), by weight. One transfer only. */
+/**
+ * The limit: rescued (the master, the Order or the character's side comes for them), exchanged (a prisoner exchange for one with a
+ * side; ransomed, a debt in the ledger, for one without) or transferred (a new term, harder), by weight. One transfer only. Captors
+ * never simply let a prisoner go (m9-playtest6 item 5: "the captors let the player character go"); with no one to come for them,
+ * the rescue's weight goes to the ransom.
+ */
 export const CAPTIVITY_LIMIT_DAYS = 14;
-export const LIMIT_WEIGHTS = { released: 0.4, ransomed: 0.35, transferred: 0.25 } as const;
+export const LIMIT_WEIGHTS = { rescued: 0.4, exchanged: 0.35, transferred: 0.25 } as const;
 export const RANSOM_CREDITS = 5000;
 export const TRANSFER = { securityUp: 15, max: 1 } as const;

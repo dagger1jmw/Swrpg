@@ -76,7 +76,8 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
   const own = loadout.weapon === 'lightsaber' ? selectOwnLightsaber(s) : null;
   const hilt = own?.design.style === 'curved' && skillId === 'makashi' ? CURVED_HILT_MAKASHI : 0;
   const caps = selectCapacities(s);
-  const blade = loadout.weapon === 'lightsaber' ? bladeColorFor(selectPath(s), selectArchetype(s), c.name) : null;
+  // The blade's colour is the character's own lightsaber's, from state (m9-playtest6 item 13: built green, narrated blue).
+  const blade = loadout.weapon === 'lightsaber' ? (own?.colour ?? bladeColorFor(selectPath(s), selectArchetype(s), c.name)) : null;
   const playerEdges = traitEdges(selectTraitHoldings(s));
   return {
     ...(blade ? { bladeColor: blade } : {}),

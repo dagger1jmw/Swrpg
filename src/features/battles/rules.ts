@@ -170,6 +170,9 @@ export interface Battle {
   npcAdvisor?: Advisor | null;
 }
 
+/** A name's possessive (m9-playtest6 item 10: "the Republic ships's"): "the Republic ships'", "Fury 2's". */
+export const possessive = (name: string): string => (/s$/i.test(name.trim()) ? `${name.trim()}'` : `${name.trim()}'s`);
+
 /** The player's orders for one turn or round (the tactics menu's picks). */
 export interface BattleOrders {
   /** Out of the fight, keep command by the player's own choice (m8-audit A4). */
@@ -905,11 +908,11 @@ function dogStep(w: Work, o: BattleOrders): void {
     const at = s.by === 'A' ? next.b.ship : next.a.ship;
     const was = s.by === 'A' ? d.b.ship : d.a.ship;
     if (!s.hit) {
-      w.lines.push(`${by}'s ${s.what === 'torpedo' ? 'torpedo' : 'shot'} misses.`);
+      w.lines.push(`${possessive(by)} ${s.what === 'torpedo' ? 'torpedo' : 'shot'} misses.`);
       continue;
     }
     const lostShare = s.toHull / Math.max(1, shipClass(was.classId).hull);
-    const text = `${by}'s ${s.what === 'torpedo' ? 'torpedo' : s.what === 'turret' ? 'turret fire' : 'shot'} hits ${at.name}${s.toHull > 0 ? ` (hull ${pct(Math.max(0, at.hull) / Math.max(1, shipClass(at.classId).hull))})` : ' on the shields'}${s.system ? `, the ${s.system} ${systemState(at, s.system)}` : ''}${s.burnt ? ', a shield projector burns out' : ''}.`;
+    const text = `${possessive(by)} ${s.what === 'torpedo' ? 'torpedo' : s.what === 'turret' ? 'turret fire' : 'shot'} hits ${at.name}${s.toHull > 0 ? ` (hull ${pct(Math.max(0, at.hull) / Math.max(1, shipClass(at.classId).hull))})` : ' on the shields'}${s.system ? `, the ${s.system} ${systemState(at, s.system)}` : ''}${s.burnt ? ', a shield projector burns out' : ''}.`;
     if (s.lost || s.system || lostShare >= NARRATION.bigHit || s.what === 'torpedo') w.big.push(text);
     else w.lines.push(text);
   }
@@ -1063,8 +1066,14 @@ function fleetStep(w: Work, o: BattleOrders, ctx?: StepCtx): void {
     const fallen = before[side].wings.reduce((t, x) => t + x.count, 0) - next[side].wings.reduce((t, x) => t + x.count, 0);
     if (fallen > 0) b = { ...b, tally: { ...b.tally, fighters: { ...b.tally.fighters, [who]: b.tally.fighters[who] + Math.round(fallen) } } };
   }
-  if (before.a.flagId && next.a.flagId !== before.a.flagId) w.big.push(`${next.a.name}'s flagship falls.`);
-  if (before.b.flagId && next.b.flagId !== before.b.flagId) w.big.push(`${next.b.name}'s flagship falls.`);
+  // Each flagship's fall is told once, by name (m9-playtest6 item 11: "flagship falls" logged twice).
+  for (const side of ['a', 'b'] as const) {
+    const was = before[side].flagId;
+    if (!was || next[side].flagId === was) continue;
+    const ship = before[side].ships.find((x) => x.id === was);
+    const line = `${possessive(next[side].name)} flagship${ship ? `, ${ship.name},` : ''} falls.`;
+    if (!w.big.includes(line) && !w.b.log.includes(line)) w.big.push(line);
+  }
   w.b = b;
   navalChain(w, before);
   checkOffers(w);
@@ -1271,10 +1280,10 @@ function runStep(w: Work, o: BattleOrders): void {
   w.b = { ...w.b, run: next, turnsThisRound: w.b.turnsThisRound + 1, xp: { ...w.b.xp, piloting: [...w.b.xp.piloting, r.target.crew.gunnery - r.flyer.ship.crew.piloting], gunnery: t.strike ? [...w.b.xp.gunnery, t.strike.margin] : w.b.xp.gunnery } };
   const label = { pass: 'A strafing pass', skim: 'Skimming the hull', trench: 'Down the trench' }[runApproach(r, ro)];
   w.lines.push(`${label}: ${['long range', 'medium range', 'close', 'under the guns'][t.stepAfter]}.`);
-  if (t.defence && t.defence.toHull + t.defence.toShield > 0) w.lines.push(`${r.target.name}'s guns find ${r.flyer.ship.name}${t.defence.toHull > 0 ? ` (hull ${pct(Math.max(0, next.flyer.ship.hull) / Math.max(1, shipClass(next.flyer.ship.classId).hull))})` : ' on the shields'}.`);
+  if (t.defence && t.defence.toHull + t.defence.toShield > 0) w.lines.push(`${possessive(r.target.name)} guns find ${r.flyer.ship.name}${t.defence.toHull > 0 ? ` (hull ${pct(Math.max(0, next.flyer.ship.hull) / Math.max(1, shipClass(next.flyer.ship.classId).hull))})` : ' on the shields'}.`);
   if (t.strike) {
     const s = t.strike;
-    const text = s.toHull + s.toShield > 0 ? `${s.what === 'torpedo' ? 'Torpedoes' : 'Fire'} on ${r.target.name}'s ${s.facing} facing${s.toHull > 0 ? `, through to the hull` : ''}${s.system ? `, the ${s.system} hit` : ''}.` : `The ${s.what === 'torpedo' ? 'torpedoes miss' : 'fire goes wide'}.`;
+    const text = s.toHull + s.toShield > 0 ? `${s.what === 'torpedo' ? 'Torpedoes' : 'Fire'} on ${possessive(r.target.name)} ${s.facing} facing${s.toHull > 0 ? `, through to the hull` : ''}${s.system ? `, the ${s.system} hit` : ''}.` : `The ${s.what === 'torpedo' ? 'torpedoes miss' : 'fire goes wide'}.`;
     (s.toHull > 0 || s.system ? w.big : w.lines).push(text);
   }
   for (const n of t.notes) w.lines.push(`${n}.`);

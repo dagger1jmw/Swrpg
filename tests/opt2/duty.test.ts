@@ -39,7 +39,8 @@ function untilAssigned(s0: GameState): { s: GameState; reason: string | undefine
   return { s, reason: undefined };
 }
 /** The code ends the mission (as /mission end does): back at base, or ended by the engine. */
-const ended = (s: GameState): GameState => ev(s, [{ type: 'missionEnded', how: 'done', outcome: 'success' }], 'engine').state;
+// A mission taken up (m9-playtest6 item 7: one never set out for brings no home day), then ended.
+const ended = (s: GameState): GameState => ev({ ...s, duty: { ...s.duty, mission: s.duty.mission ? { ...s.duty.mission, leftHome: true, setOut: true } : null } }, [{ type: 'missionEnded', how: 'done', outcome: 'success' }], 'engine').state;
 /** Time passing after a reply: the code checks the mission's end on the next passage of time (the reply's own time runs first). */
 const later = (s: GameState): GameState => ev(s, [{ type: 'timeElapsed', seconds: 1800, reason: 'time passes' }]).state;
 const missionThreadId = (s: GameState): string => Object.values(s.threads.byId).find((t) => t.title === s.duty.mission!.threadTitle && t.status === 'open')!.id;

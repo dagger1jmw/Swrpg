@@ -85,6 +85,15 @@ const TROUBLE: Readonly<Record<string, readonly string[]>> = {
   away: ['a brawl in the street', 'a speeder crash nearby', 'a fire in a nearby building', 'a thief caught in the crowd'],
 };
 
+/** A posting's summonses (m9-playtest6 item 3): the front's own duties (invented). */
+const POSTED_REASONS: readonly string[] = ['a briefing on the enemy’s movements', 'a council of the officers before the next operation', 'a watch on the perimeter', 'a report on the last engagement', 'a word with you about your duties at the front'];
+/** Where at a posting's base a summons calls the character: the base itself, by what it is for. */
+function postedPlace(baseName: string, why: string): string {
+  if (/watch|perimeter/.test(why)) return `the perimeter of ${baseName}`;
+  if (/briefing|council|report/.test(why)) return `the command room of ${baseName}`;
+  return baseName;
+}
+
 /** Where in the home base a summons calls the character (m9-playtest2 item 14): read from its reason (invented). */
 function placeFor(why: string): string {
   if (/archives/i.test(why)) return 'the Archives';
@@ -103,6 +112,15 @@ export function significantContent(s: GameState, kind: string, day: number, base
   const where = home ? home.name : here;
   if (kind === 'summons') {
     const who = seniorOf(s);
+    // Posted to a front (m9-playtest6 item 3: "summons you to the flagship: a Temple duty: helping teach younglings"): a duty of the
+    // posting, at the base. Away from the posting, the absence rule's summons is the one; no rolled summons then.
+    const posting = s.duty?.posting && !s.duty.leave ? s.duty.posting : null;
+    if (posting) {
+      if (!selectAtHome(s)) return { summary: base.summary, answer: null, refs: base.refs, none: true };
+      const why = pick(POSTED_REASONS, u);
+      const sum = `${who.name.charAt(0).toUpperCase()}${who.name.slice(1)} summons you to ${postedPlace(posting.base.name, why)}: ${why}`;
+      return { summary: sum.slice(0, 200), answer: `Answer the summons (${who.name})`.slice(0, 80), refs: who.id ? [who.id] : [] };
+    }
     // The Trials opening is the summons when they have just opened for an Initiate (A9).
     const trials = rank === 'initiate' && selectTrialBlock(s, 'initiate') === null;
     const why = trials ? 'the Initiate Trials are open to you' : pick(REASONS[rank] ?? REASONS['other']!, u);

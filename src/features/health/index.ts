@@ -10,7 +10,7 @@ import { traitHazardFactor } from '../../data/speciesTraits';
 import { stubProsthetic } from '../../data/stubs';
 import { applyDamage, hazardDamage, rollLocation, severityOf } from '../../engine/damage';
 import { afterSleep, rest, sleepCarry } from '../../engine/fatigue';
-import { healMultiplier, healsOvernight, progressHealing, type CareKind } from '../../engine/healing';
+import { healMultiplier, progressHealing, type CareKind } from '../../engine/healing';
 import { adapt, isFittedAid, lastingAffects, lastingKindFor, type LastingInjury } from '../../engine/lasting';
 import { causeOfHazard } from '../../engine/medicine';
 import { AID_CONDITIONS, SURGERY_PROCEDURES, type CareLevel, type SurgeryProcedure } from '../../data/medicine.config';
@@ -117,13 +117,10 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
       handle: (slice, e) => {
         const hours = Number(e['hours']);
         const carry = sleepCarry(hours);
-        // 7h+ sleep: full meters and Vitality, and minor wounds heal overnight (health §2, §3, §7; D-52).
+        // 7h+ sleep: full meters and Vitality (health §2, §3; D-52). Wounds heal over days, minor ones too (m9-playtest6 item 8).
         const full = hours >= VITALITY_RECOVERY.fullSleepHours;
-        const wounds = (slice.wounds as Wound[]).filter((w) => !healsOvernight(w, hours));
-        const healed = slice.wounds.length - wounds.length;
         const notes = [carry === 0 ? `slept ${hours} h: meters reset` : `slept ${hours} h: ${Math.round(carry * 100)}% of the tiredness carries over`];
-        if (healed) notes.push(`${healed} minor wound${healed > 1 ? 's' : ''} healed overnight`);
-        return { slice: { ...slice, meters: afterSleep(slice.meters, hours), sleepCarry: carry, vitalityLost: full ? 0 : slice.vitalityLost, wounds }, notes };
+        return { slice: { ...slice, meters: afterSleep(slice.meters, hours), sleepCarry: carry, vitalityLost: full ? 0 : slice.vitalityLost }, notes };
       },
     },
     /** A duel segment's result for the player (combat resolution): Vitality, new wounds, meters. */

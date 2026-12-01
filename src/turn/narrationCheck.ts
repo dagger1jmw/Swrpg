@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -516,6 +516,8 @@ export interface KnownWounds {
   captors?: { kind: string | null; noun: string; group: string } | null;
   /** A mission's check stage that waited this turn and was not rolled (m9-release A2): its label. */
   stageWaiting?: string | null;
+  /** A stage the code rolled and failed this turn (m9-playtest6 item 6): its label; the narration must not tell it as a success. */
+  stageFailed?: string | null;
   /** The mission guard's scope (m9-playtest-fixes A6, A7): a rank with no missions; the engine's own summons this turn. */
   mission?: MissionScope;
   /** The stored location changed this turn (m9-playtest-fixes A8): narrated travel is checked against it. */
@@ -852,6 +854,28 @@ export const hintsAtMission = (text: string, scope: MissionScope = {}): boolean 
  */
 const STAGE_TOLD = /\b(?:(?:you|they)(?:'ve|'re|\s+have|\s+are|\s+were|\s+had)?\s+(?:been\s+)?(?:spotted|seen|discovered|detected|noticed|caught)|(?:spots|spotted|sees|notices|noticed|detects|detected|discovers|discovered)\s+you|(?:raises?|raised|sounds?|sounded|trips?|tripped|triggers?|triggered)\s+(?:the|an)\s+alarm|alarms?\s+(?:blare|blares|sound|sounds|wail|wails|ring|rings|shriek|shrieks)|the\s+alarm\s+is\s+raised|(?:you|they)\s+(?:slip|slipped|get|got|make|made)\s+(?:it\s+)?(?:in|inside|past|through)\s+(?:unseen|undetected|unnoticed))\b/i;
 
+/**
+ * A failed stage roll told as a success (m9-playtest6 item 6: a failed "get out" on Alderaan told as reaching the transport): the
+ * goal reached, the way out made, the stage done (invented phrase list).
+ */
+const STAGE_SUCCESS_TOLD = /\b(?:(?:you|they|we)\s+(?:finally\s+|safely\s+)?(?:make|made|get|got)\s+(?:it\s+)?(?:out|away|clear|through|aboard|to\s+the\s+(?:transport|shuttle|ship|extraction|landing|exit|lift))|(?:you|they|we)\s+(?:finally\s+|safely\s+)?(?:reach|reached|board|boarded)\s+the\s+(?:transport|shuttle|ship|extraction|landing|exit|lift)|(?:you|they|we)\s+(?:escape|escaped|slip\s+away|slipped\s+away)|(?:safely|safe)\s+aboard|(?:you|they|we)\s+(?:succeed|succeeded|pull(?:ed)?\s+it\s+off)|the\s+(?:objective|job|stage|work)\s+is\s+done|mission\s+accomplished)\b/i;
+
+/**
+ * An Earth month name (m9-playtest6 item 9: "August"): the narration says "Month 8" or the galaxy's own form. "March" and "May" only
+ * as dates (a day number or "of", "in" before them, or a year after), never the verbs.
+ */
+const EARTH_MONTH = /\b(?:January|February|April|June|July|August|September|October|November|December)\b|\b(?:in|of|early|late|mid|since|until|by)\s+(?:March|May)\b|\b(?:March|May)\s+(?:\d{1,2}(?:st|nd|rd|th)?\b|of\b)|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:March|May)\b/;
+function earthMonthIssues(narrative: string): NarrationIssue[] {
+  const text = 'no Earth month names: a date is "Month 8" or the galaxy\'s own form, as the state block gives it';
+  return sentencesOf(narrative).filter((x) => EARTH_MONTH.test(x)).map((sentence) => ({ kind: 'earthMonth' as const, text, sentence }));
+}
+
+function stageFailedIssues(narrative: string, stage: string | null | undefined): NarrationIssue[] {
+  if (!stage) return [];
+  const text = `the stage "${stage}" was rolled this turn and FAILED: never narrate it as a success (the way out made, the goal reached); tell the failure and its complication`;
+  return sentencesOf(narrative).filter((x) => STAGE_SUCCESS_TOLD.test(x)).map((sentence) => ({ kind: 'stageFailedTold' as const, text, sentence }));
+}
+
 function stageIssues(narrative: string, stage: string | null | undefined): NarrationIssue[] {
   if (!stage) return [];
   const text = `the stage "${stage}" was not rolled this turn: never narrate its success, failure or a discovery (being spotted, an alarm); end before the attempt, and offer its approaches as choices`;
@@ -911,6 +935,9 @@ export function numberFromWords(text: string): number {
 const FUTURE_BEFORE = /\b(?:in|within|another|next\s+\w+\s+in|due\s+in|until|for\s+the\s+next)\s+(?:about\s+|some\s+|just\s+|only\s+|another\s+)?$/i;
 const FUTURE_AFTER = /^\s*(?:from\s+now|hence|away|left|remain(?:s|ing)?|to\s+go|more\s+to)\b/i;
 
+/** A round day count (a multiple of ten) is right within a tenth of a jump this long or longer (m9-playtest6 item 9; invented). */
+const ROUND_COUNT = { fromDays: 30, step: 10, share: 0.1 } as const;
+
 function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly number[] = []): NarrationIssue[] {
   const report = draft.jump?.report;
   const done = report?.daysCompleted;
@@ -922,7 +949,14 @@ function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly nu
   // The jump's actual span on the clock (m9-playtest5 item 8: "Three days slip by" on a 3-day jump was flagged when the day log
   // counted fewer): the time advanced, by day.
   const jumped = draft.timeAdvanced ? draft.timeAdvanced.seconds / 86_400 : null;
-  const right = new Set([done, training, rest, training + rest, ...(report?.requestedDays !== undefined && !report.interrupted ? [report.requestedDays] : []), ...(jumped !== null ? [Math.floor(jumped), Math.round(jumped), Math.ceil(jumped)] : [])]);
+  // The jump asked for is right when it ran to its end, or stopped on its last day (m9-playtest6 item 9: "Over the past 16 days" for
+  // a 16-day jump was flagged).
+  const asked = report?.requestedDays;
+  const askedRight = asked !== undefined && (!report?.interrupted || done >= asked - 1);
+  const right = new Set([done, training, rest, training + rest, ...(askedRight ? [asked] : []), ...(jumped !== null ? [Math.floor(jumped), Math.round(jumped), Math.ceil(jumped)] : [])]);
+  // A round count for a long jump (m9-playtest6 item 9: "three hundred" for 320) is right within a tenth of it.
+  const longJump = Math.max(done, jumped ?? 0);
+  const roundRight = (n: number): boolean => longJump >= ROUND_COUNT.fromDays && n % ROUND_COUNT.step === 0 && Math.abs(n - longJump) <= longJump * ROUND_COUNT.share;
   const text = `the skip completed ${done} day${done === 1 ? '' : 's'} (${training} of training, ${rest} of rest): never narrate a different number of days`;
   const out: NarrationIssue[] = [];
   for (const s of sentencesOf(narrative)) {
@@ -931,7 +965,7 @@ function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly nu
       // A count still to come that matches a dated event or card (the next leave, a deadline, a mission's days left) is not the skip's.
       const ahead = FUTURE_BEFORE.test(s.slice(0, m.index)) || FUTURE_AFTER.test(s.slice((m.index ?? 0) + m[0].length));
       if (ahead && future.some((f) => Math.abs(f - n) <= 1)) continue;
-      if (Number.isFinite(n) && n > 0 && !right.has(n)) {
+      if (Number.isFinite(n) && n > 0 && !right.has(n) && !roundRight(n)) {
         out.push({ kind: 'dayCountWrong', text, sentence: s });
         break;
       }
@@ -1027,6 +1061,15 @@ function masterIssues(narrative: string, master: MasterMeetingCheck | string | n
 /** The Council choosing, assigning or pairing a Padawan (m9-playtest4 item 3; invented list): masters choose on the record. */
 const COUNCIL_CHOSE = /\bcouncil\b[^.!?]{0,120}\b(?:chose|choose|chooses|chosen|choosing|select(?:s|ed|ing)?|assign(?:s|ed|ing)?|appoint(?:s|ed|ing)?|pair(?:s|ed|ing)?|decree[sd]?|decid(?:e|es|ed|ing))\b|\b(?:step(?:s|ped|ping)?|emerg(?:e|es|ed|ing)|came|comes)\s+(?:forward\s+)?(?:from|out\s+of)\s+(?:among\s+)?(?:the\s+)?(?:gathered\s+|assembled\s+|seated\s+)?(?:high\s+|jedi\s+)?council\b/i;
 const PADAWAN_WORDS = /\b(?:padawan|apprentice|master|student|you)\b/i;
+/**
+ * The masters or Knights choosing, with the Council only convening or meeting (m9-playtest6 item 9: "the Council is convening, and
+ * the masters choose soon" was flagged): news of the rite, told right.
+ */
+const MASTERS_CHOOSE = /\b(?:masters?|knights?)\b[^.!?]{0,40}\b(?:chose|choose|chooses|choosing|select(?:s|ed|ing)?)\b/i;
+const COUNCIL_ONLY_MEETS = /\bcouncil\b[^.!?]{0,40}\b(?:conven\w*|meet(?:s|ing)?|met|gather\w*|assembl\w*|sit(?:s|ting)?|sat|session)\b/i;
+/** The Council itself choosing, a few words on ("the Council has chosen", "the Council will assign"). */
+const COUNCIL_VERB = /\bcouncil\b\s+(?:\w+\s+){0,3}(?:chose|chooses|choosing|chosen|selects?|selected|assign\w*|appoint\w*|pair\w*)\b/i;
+const councilChose = (x: string): boolean => COUNCIL_CHOSE.test(x) && !(MASTERS_CHOOSE.test(x) && COUNCIL_ONLY_MEETS.test(x) && !COUNCIL_VERB.test(x));
 
 /**
  * The rites told wrong (m9-playtest4 item 3): the Council choosing a Padawan ("Oran stepping from the gathered Council members"), or
@@ -1037,7 +1080,7 @@ function riteIssues(narrative: string, rites: KnownWounds['rites']): NarrationIs
   const out: NarrationIssue[] = [];
   const trip = rites.crystalGiver && rites.crystalSite ? new RegExp(`\\b(?:(?:return(?:ed|ing)?|back|home|came)\\s+from\\s+(?:the\\s+)?(?:${rites.crystalSite}|crystal\\s+caves?)|(?:trip|journey|pilgrimage|trek|expedition|voyage|travel(?:led|ed)?|went|go|gone)\\s+to\\s+(?:the\\s+)?(?:${rites.crystalSite}|crystal\\s+caves?))\\b`, 'i') : null;
   for (const x of sentencesOf(narrative)) {
-    if (rites.selection && COUNCIL_CHOSE.test(x) && PADAWAN_WORDS.test(x)) out.push({ kind: 'riteWrong', text: 'a Knight or Master chooses a Padawan, on the record: never the Council choosing, assigning or pairing one, and the master does not step from among the Council', sentence: x });
+    if (rites.selection && councilChose(x) && PADAWAN_WORDS.test(x)) out.push({ kind: 'riteWrong', text: 'a Knight or Master chooses a Padawan, on the record: never the Council choosing, assigning or pairing one, and the master does not step from among the Council', sentence: x });
     else if (trip?.test(x)) out.push({ kind: 'riteWrong', text: `the crystal came from ${rites.crystalGiver}, here in the Temple: the character never travelled to ${rites.crystalSite} (no crystal trek before the Ruusan Reformation)`, sentence: x });
   }
   return out;
@@ -1095,6 +1138,8 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...captorIssues(narrative, known.captors ?? null));
   issues.push(...missionIssues(narrative, draft, known.mission ?? {}));
   issues.push(...stageIssues(narrative, known.stageWaiting));
+  issues.push(...stageFailedIssues(narrative, known.stageFailed));
+  issues.push(...earthMonthIssues(narrative));
   issues.push(...travelIssues(narrative, draft, known));
   issues.push(...dayCountIssues(narrative, draft, known.future ?? []));
   issues.push(...spanIssues(narrative, draft));

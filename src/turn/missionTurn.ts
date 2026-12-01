@@ -24,7 +24,9 @@ import { applyEvents, type AppliedEvent, type RejectedEvent } from '../state/app
 import type { GameState } from '../state/gameState';
 import type { GameEvent, Registry } from '../state/types';
 import { planTravel, type TravelOutcome } from './travel';
+import { baseHealDays } from '../engine/healing';
 import { selectSettlingIn } from '../features/padawanPath/selectors';
+import { selectTurnInPlay } from '../features/clock/selectors';
 
 /** What a mission step did to the turn: the state after it and what to add to the draft. */
 export interface MissionStep {
@@ -294,11 +296,27 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
       apply([{ type: 'missionStageResolved', success: false, why: `the fight ended: ${o}`, complication: comp, ...(failsMission(m0) || o === 'lost' ? { failMission: failsMission(m0) || o === 'lost' } : {}) }]);
     }
   }
+  // A battle opened at a battle stage by the story (the narrator's groundBattlePlanned or shipBattleProposed, m9-playtest6 item 1: a
+  // routed defeat on Ziost was offered again 15 minutes later) is the stage's battle: linked while it stands, decided when it ends.
+  const b0 = out.state.battles;
+  const endedNow = (b0.ended?.turn ?? -1) === selectTurnInPlay(out.state) && b0.history.length > 0;
+  const mLink = out.state.duty.mission;
+  const stL = currentStage(mLink);
+  if (mLink && mLink.phase === 'onSite' && mLink.outcome === null && stL?.kind === 'battle' && stL.battleFrom === null) {
+    // Of the stage's kind (a ground stage, a ground battle; a fleet action, a ship battle), never a blockade run on the way in.
+    const ground = stL.battle !== 'ship';
+    const open = ground ? b0.ground !== null || b0.planning !== null : b0.active !== null && !b0.active.blockade;
+    const last = b0.history[b0.history.length - 1];
+    if (open) apply([{ type: 'missionStageStarted', fightId: null, battleFrom: b0.history.length }]);
+    else if (endedNow && last && (last.kind === 'ground') === ground && last.trigger !== 'blockade') apply([{ type: 'missionStageStarted', fightId: null, battleFrom: b0.history.length - 1 }]);
+  }
   // A battle stage's battle is over (B3: the battle engine's result stands).
   const st2 = currentStage(out.state.duty.mission);
   const b = out.state.battles;
   if (st2?.battleFrom !== null && st2?.battleFrom !== undefined && b.active === null && b.ground === null && b.planning === null) {
-    const rec = b.history.length > st2.battleFrom ? b.history[b.history.length - 1]! : null;
+    // The record is the battle's that ended this turn, or one added since the stage began (the history keeps the last 30, so its
+    // length alone stops growing after 30 battles).
+    const rec = b.history.length > st2.battleFrom || (b.ended?.turn ?? -1) === selectTurnInPlay(out.state) ? b.history[b.history.length - 1]! : null;
     if (rec?.outcome === 'won') apply([{ type: 'missionStageResolved', success: true, why: `the battle was won (${rec.reason})` }]);
     // Lost, or stood down from (the battle went on without you): the stage closes; a lost battle is never fought again (item 7).
     else apply([{ type: 'missionStageResolved', success: false, why: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', complication: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', ...(failsMission(out.state.duty.mission!) ? { failMission: true } : { close: true }) }]);
@@ -315,12 +333,19 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
       if (evac && out.state.duty.posting) apply([{ type: 'postingEnded', why: `evacuated with a ${verdict.wound.severity} wound` }]);
       const home = evac ? selectHomeBase(out.state) : m1.base;
       const to = home?.planet ?? null;
+      // An evacuation is treatment (m9-playtest6 item 8): the wounds dressed for the trip (no bleeding, no infection on the way),
+      // then medical care where the healers are (the Temple's Halls of Healing, a base's medbay) until the worst wound is healed.
+      if (evac) apply([{ type: 'careStarted', kind: 'field', hours: 0 }]);
       if (to && isMapWorld(to) && selectCurrentWorld(out.state)?.toLowerCase() !== to.toLowerCase()) {
         const trip = planTravel(out.state, { actionType: 'travel', targets: [], references: [], unknownNames: [to] } as Intent);
         const hours = trip?.ok ? trip.hours! : 48;
         run.pass(hours, 'rest', evac ? 'evacuated home' : 'sent back to base');
         apply(moveTo(out.state, to));
         out.report.push(`mission: ${evac ? 'evacuated' : 'sent back'} to ${to} (${hours} h)`);
+      }
+      if (evac) {
+        const left = Math.max(1, ...selectWounds(out.state).map((w) => (1 - w.healProgress) * baseHealDays(w) / 2));
+        apply([{ type: 'careStarted', kind: 'medical', hours: Math.min(24 * 120, Math.ceil(left * 24)) }]);
       }
       apply([{ type: 'missionEnded', how: evac ? 'evacuated home' : 'sent back to base', outcome: 'cutShort' }]);
       return out;
@@ -364,18 +389,25 @@ export function missionEndLine(before: GameState, after: GameState, applied: rea
   const whereBefore = (selectCurrentWorld(before) ?? '').toLowerCase();
   const here = selectCurrentWorld(after);
   const moved = here !== null && here.toLowerCase() !== whereBefore;
-  const why = [...applied].reverse().find((a) => a.event.type === 'missionOutcome')?.event['why'];
+  // A mission cut short by its stages (m9-playtest6 item 4) names the stage that failed.
+  const failedStage = (after.duty.mission ?? mb).stages.find((st) => st.status === 'failed');
+  const why = [...applied].reverse().find((a) => a.event.type === 'missionOutcome')?.event['why'] ?? (failedStage ? `${failedStage.label} failed` : undefined);
+  // "a strike on Alderaan", never "a strike on Alderaan (Alderaan)" (m9-playtest6 item 10).
+  const titled = (m: { title: string; targetWorld: string }): string => {
+    const t = m.title.replace(/^Mission: /, '');
+    return t.toLowerCase().includes(m.targetWorld.toLowerCase()) ? t : `${t} (${m.targetWorld})`;
+  };
   const posting = applied.some((a) => a.event.type === 'postingEnded') ? '; your posting has ended' : '';
   if (ma && ma.id !== mb.id) {
     const how = [...applied].reverse().find((a) => a.event.type === 'missionChained')?.event['how'];
-    const word = how === 'front' ? 'to another front' : how === 'recall' ? 'on an urgent recall' : 'on a follow-up';
-    return { line: `Mission over: ${name} is done; you are sent straight on ${word}: ${ma.title.replace(/^Mission: /, '')} (${ma.targetWorld}).`, world: null };
+    const word = how === 'front' ? 'to another front' : how === 'recall' ? 'by an urgent recall' : 'to a follow-up';
+    return { line: `Mission over: ${name} is done; you are sent straight on ${word}: ${titled(ma)}.`, world: null };
   }
   if (!ma) {
     const h = after.duty.history.at(-1);
     const outcome = h?.id === mb.id ? h.outcome : (mb.outcome ?? 'failure');
-    const word = outcome === 'success' ? 'done' : outcome === 'cutShort' ? `cut short${typeof why === 'string' ? ` (${why})` : ''}` : 'failed';
-    return { line: `Mission over: ${name} is ${word}${moved ? `; you are now on ${here}` : ''}${posting}.`, world: moved ? here : null };
+    const word = outcome === 'success' ? 'is done' : outcome === 'cutShort' ? `was cut short${typeof why === 'string' ? ` (${why})` : ''}` : 'has failed';
+    return { line: `Mission over: ${name} ${word}${moved ? `; you are now on ${here}` : ''}${posting}.`, world: moved ? here : null };
   }
   if (mb.outcome === null && ma.outcome !== null) {
     const word = ma.outcome === 'success' ? 'done' : ma.outcome === 'failure' ? 'failed' : 'cut short';
@@ -426,6 +458,8 @@ function chain(run: ReturnType<typeof runner>, how: 'followUp' | 'front' | 'reca
  */
 export function missionChoices(s: GameState): Choice[] {
   const out: Choice[] = [];
+  // Held (m9-playtest6 item 5): no trip, no "head back", no stage; the escape choices are the code's own.
+  if (s.world.captivity) return out;
   const m = s.duty.mission;
   const here = (selectCurrentWorld(s) ?? '').toLowerCase();
   const travel = (label: string, world: string): Choice => ({ label, intent: { actionType: 'travel', targetRef: world } });

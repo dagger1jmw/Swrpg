@@ -258,6 +258,13 @@ export const selectShipImpounded = (s: GameState): BlockadesState['impounded'] =
 export const selectCaptorsStabilize = (b: BlockadeDef): boolean => stabilizesCaptives(b);
 /** Held prisoner (D-471): by a fight's winners or a blockade, until the engine ends it. */
 export const selectCaptivity = (s: GameState): Captivity | null => s.world.captivity;
+/** The cards' line while held (m9-playtest6 item 5): "Prisoner of the Sith troopers (held 3 days)"; null when free. */
+export function selectPrisonerLine(s: GameState): string | null {
+  const c = s.world.captivity;
+  if (!c) return null;
+  const days = Math.max(0, s.clock.now.day - Math.floor(c.atAbs / 86_400));
+  return `Prisoner of ${c.group}${days > 0 ? ` (held ${days} day${days === 1 ? '' : 's'})` : ''}`;
+}
 /** The security a fight's captors keep (the combat feature records it at the capture). */
 export const selectFightSecurity = (standing: number, named: boolean): number => fightSecurity(standing, named);
 /** An escape the player could try now: the rating to beat and the skill it would use; null when there is none to try. */

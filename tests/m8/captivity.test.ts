@@ -143,7 +143,7 @@ describe('rescue', () => {
       const x = pass({ ...c, meta: { ...c.meta, rngState: seedRng(`r${i}`) } }, 12);
       if (!x.world.captivity) freed = x;
     }
-    expect(freed!.world.captivityNews!.text).toMatch(/allies of the player character broke them out/);
+    expect(freed!.world.captivityNews!.text).toMatch(/came for you and broke you out/);
     expect(stateBlock(freed!, makeEstimator(4)).text).toMatch(/Captivity \(decided by the engine/);
     const told = applyEvents(FAST, freed!, [{ type: 'worldEventsTold', ids: selectWorldIdsToTell(freed!), turn: 4 }], { source: 'engine' }).state;
     expect(stateBlock(told, makeEstimator(4)).text).not.toMatch(/Captivity \(decided/);
@@ -151,7 +151,7 @@ describe('rescue', () => {
 });
 
 describe('the limit', () => {
-  it('after 14 days the captors release, ransom (a debt) or transfer; a transfer is a new, harder term, once', () => {
+  it('after 14 days the captors ransom (a debt) or transfer one with no side, never let them go; a transfer is a new, harder term, once (m9-playtest6 item 5)', () => {
     const seen = new Set<string>();
     const s = held(fresh('outsider'));
     expect(pass(s, CAPTIVITY_LIMIT_DAYS - 1).world.captivity).not.toBeNull();
@@ -165,7 +165,7 @@ describe('the limit', () => {
       } else if (x.world.blockades.ledger.some((l) => /ransom/.test(l.reason))) seen.add('ransomed');
       else seen.add('released');
     }
-    expect(seen).toEqual(new Set(['released', 'ransomed', 'transferred']));
+    expect(seen).toEqual(new Set(['ransomed', 'transferred']));
     const spent: Captivity = { ...beginCaptivity({ ...(began() as unknown as Captivity) }), transfers: TRANSFER.max };
     for (let i = 0; i < 100; i++) expect('transferred' in captivityDay(s, spent, spent.termDay + 20, seedRng(`t${i}`))).toBe(false);
   });

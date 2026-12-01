@@ -318,7 +318,7 @@ function land(f: FleetSide, hits: readonly Landed[], year: number, rng: RngState
         // Most of a called volley still strikes the ship around the tower.
         s = hitTower(s, h.tower, towerDamage * 0.25);
         if (s.domes < was.domes) notes.push(`${s.name} loses a shield dome`);
-        if (was.bridge > 0 && s.bridge <= 0) notes.push(`${s.name}'s bridge is destroyed`);
+        if (was.bridge > 0 && s.bridge <= 0) notes.push(`${s.name}${/s$/i.test(s.name) ? "'" : "'s"} bridge is destroyed`);
       }
       const rest = h.tower ? 0.75 : 1;
       const parts: { damage: number; kind: 'energy' | 'ion' | 'warhead'; turbolaser?: boolean }[] = [
@@ -611,7 +611,7 @@ export function loseFleetMeditator(b: FleetBattle, side: 'A' | 'B', how: 'killed
     if (by >= 0) return s;
     if (by > -FLEET.meditatorCheck.routMargin) {
       shaken[s.id] = FLEET.meditatorCheck.shakenRounds;
-      notes.push(`${s.name}'s crew is shaken`);
+      notes.push(`${s.name}${/s$/i.test(s.name) ? "'" : "'s"} crew is shaken`);
       return s;
     }
     notes.push(`${s.name} breaks off`);
@@ -684,7 +684,11 @@ export function fleetMap(b: FleetBattle): string {
     const n = g.n > 1 ? String(g.n) : '';
     return g.sign === 'X' ? `X${n}` : right ? `<${g.sign}${n}` : `${g.sign}${n}>`;
   };
-  const lines: string[] = [`ROUND ${b.round} · Range: ${b.range.toUpperCase()}`, `${b.a.name.slice(0, 12)} [${FORMATION_LABEL[formationNow(b.a)]}] v ${b.b.name.slice(0, 12)} [${FORMATION_LABEL[formationNow(b.b)]}]`.slice(0, 40), ''];
+  // The names are cut to fit, never the brackets (m9-playtest6 item 11: "[Line" lost its bracket at the 40th character).
+  const fa = `[${FORMATION_LABEL[formationNow(b.a)]}]`;
+  const fb = `[${FORMATION_LABEL[formationNow(b.b)]}]`;
+  const room = Math.max(4, Math.floor((40 - fa.length - fb.length - 5) / 2));
+  const lines: string[] = [`ROUND ${b.round} · Range: ${b.range.toUpperCase()}`, `${b.a.name.slice(0, Math.min(12, room)).trimEnd()} ${fa} v ${b.b.name.slice(0, Math.min(12, room)).trimEnd()} ${fb}`, ''];
   for (let r = 0; r < rows; r++) {
     const sa = SHAPES[formationNow(b.a)][first + r] ?? 0;
     const sb = SHAPES[formationNow(b.b)][first + r] ?? 0;

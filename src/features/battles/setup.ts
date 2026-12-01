@@ -196,12 +196,20 @@ export function troopsFor(faction: string, year: number): string {
 /** A crew level by side kind (no named figure aboard). */
 export const genericCrew = (kind: string): number => GENERIC_CREW[kind] ?? GENERIC_CREW['navy']!;
 
-/** The ships of a side, built (capital ships carry their own wings). */
+/**
+ * The ships of a side, built (capital ships carry their own wings). Each class is numbered once across the side (m9-playtest6 item
+ * 11: "3 frigates, two corvettes" both read as the Fury made Fury 1-3 and Fury 1-2; now Fury 1-5).
+ */
 export function buildShips(prefix: string, list: readonly { classId: string; count: number }[], crew: number | Crew, label: (c: ShipClass, i: number) => string): ShipState[] {
   const out: ShipState[] = [];
+  const numbered = new Map<string, number>();
   for (const { classId, count } of list) {
     const c = shipClass(classId);
-    for (let i = 0; i < count; i++) out.push(newShip(`${prefix}${out.length}`, classId, crew, label(c, i)));
+    for (let i = 0; i < count; i++) {
+      const n = numbered.get(classId) ?? 0;
+      numbered.set(classId, n + 1);
+      out.push(newShip(`${prefix}${out.length}`, classId, crew, label(c, n)));
+    }
   }
   return out;
 }

@@ -108,13 +108,17 @@ export function missionRoleFor(s: GameState, m: Pick<Mission, 'type'> & { party?
   if (!fleet && KNIGHT_UP.has(rank) && selectWithJediArmy(s)) return { role: rankRole('the Army of Light', null, "the Order's own army, which its Knights and Masters lead"), command: null };
   const defs = MISSION_ROLES[m.type];
   const def = defs ? (postedNow(s) ? defs.posted : defs.home) : null;
-  if (!def) return { role: roleOf({ kind: 'alongside', unit: null, officer: null, why: 'no military unit goes with the Jedi; they lead only themselves and any Jedi with them' }), command: null };
+  const noUnit = roleOf({ kind: 'alongside', unit: null, officer: null, why: 'no military unit goes with the Jedi; they lead only themselves and any Jedi with them' });
+  if (!def) return rank === 'padawan' && (s.ranks.masterId !== null || (m.party?.masterId ?? null) !== null) ? { role: { ...noUnit, officer: 'your master', why: "no military unit goes with them; the Padawan serves at the master's side" }, command: null } : { role: noUnit, command: null };
   if (def.kind === 'granted') {
     // A Padawan, or a mission with the master on it: the master holds the grant; the Padawan serves at their side.
     if (!KNIGHT_UP.has(rank) || (m.party?.masterId ?? null) !== null) return { role: roleOf({ kind: 'alongside', unit: def.unit, officer: 'your master', why: `${def.unit ?? 'the unit'} is placed under your master; you serve at their side` }), command: null };
     return { role: roleOf(def), command: { forces: def.forces ?? def.unit ?? 'the unit', title: null, scope: [...(def.scope ?? ['ground'])], source: 'assignment', why: def.why } };
   }
-  return { role: roleOf(def), command: null };
+  const role = roleOf(def);
+  // A Padawan with a master and no unit serves at the master's side (m9-playtest6 item 10: "alongside no military unit").
+  if (rank === 'padawan' && role.kind === 'alongside' && !role.unit && (s.ranks.masterId !== null || (m.party?.masterId ?? null) !== null)) return { role: { ...role, officer: 'your master', why: "no military unit goes with them; the Padawan serves at the master's side" }, command: null };
+  return { role, command: null };
 }
 
 /**
@@ -257,7 +261,8 @@ function roleWords(r: MissionRole, where: 'mission' | 'posting'): string | null 
     const now = r.charge ? `${who} has given the Jedi charge of ${r.charge.what} for this stage, and can take it back` : r.takenBack ? `${who} took the Jedi's charge back (${r.takenBack.why}); the Jedi fights where they are sent` : 'no charge given now; the Jedi fights where the officer sends them';
     return `role: attached to ${who}${r.unit ? ` (${r.unit})` : ''} for the operation; ${now}`;
   }
-  return `role: alongside ${r.unit ?? 'no military unit'}${r.officer ? `, whose officers command (${r.officer})` : ''} on this ${where}; the Jedi leads only themselves and any Jedi with them`;
+  if (!r.unit && r.officer === 'your master') return `role: alongside your master on this ${where}; the Padawan serves at the master's side and commands no one`;
+  return `role: ${r.unit ? `alongside ${r.unit}` : 'with no military unit'}${r.officer && r.unit ? `, whose officers command (${r.officer})` : ''} on this ${where}; the Jedi leads only themselves and any Jedi with them`;
 }
 
 /** The narrator's COMMAND line for a Jedi Padawan, Knight or Master: the military rank (or none), the role and the grant, the code's. */

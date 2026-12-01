@@ -27,7 +27,7 @@ Force meter (replaces Force strain):
   Rest and sleep (D-52): elapsed time not covered by an activity is rest for every meter and
     for Vitality (section 3), in story turns and in jumps. Sleep is an intent action
     (actionType sleep) or a routine block, resolved by the engine; only sleep of 7h+ gives
-    the full resets here and in section 3 and heals minor wounds overnight (section 7).
+    the full resets here and in section 3 (minor wounds no longer heal overnight: section 7, m9-playtest6, D-701).
 
 ## 3. Vitality (short-term buffer)
   Max Vitality = 20 + 0.6 * Endurance + 0.3 * Strength + 0.2 * Force body-ability level
@@ -137,7 +137,7 @@ Force meter (replaces Force strain):
     wound into a stabilized critical wound. Entering Dying always switches pacing to Moment.
 
 ## 7. Healing
-  Base healing time at rest: minor overnight (7h+ sleep) | moderate 7 days | severe 21 days |
+  Base healing time at rest (amended by m9-playtest6, D-701: a minor wound heals over days, never overnight): minor 3 days | moderate 7 days | severe 21 days |
     critical 45 days | stabilized mortal 90 days
   Rate multipliers (combine): medical care x2 | kolto tank x4 (minor 6 hours, moderate 1 day) |
     bacta tank x5 (D-511) | Force healing x(1 + healer level / 50) | training the injured part x0.5

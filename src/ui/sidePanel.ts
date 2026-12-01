@@ -33,6 +33,7 @@ import { selectCompanionIds } from '../features/duty/selectors';
 import { selectPacingLevel, selectPresentNpcIds } from '../features/pacing/selectors';
 import { selectRelationship, selectRelationshipLabel } from '../features/relationships/selectors';
 import { selectOpenThreads, selectThreads } from '../features/threads/selectors';
+import { selectPrisonerLine } from '../features/world/selectors';
 import type { GameState } from '../state/gameState';
 import type { GameEvent } from '../state/types';
 import { renderHealthCard } from './healthCard';
@@ -308,6 +309,8 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
     el('div', { class: 'card' }, [
       el('div', { class: 'card-title' }, [el('strong', { text: 'The Order' }), el('span', { class: 'rel', text: selectRankName(s) })]),
       kv('Standing', selectStanding(s).toFixed(0)),
+      // Held (m9-playtest6 item 5).
+      kv('Held', selectPrisonerLine(s)),
       kv('Master', s.ranks.masterId ? nameOf(s, s.ranks.masterId) : null),
       // The Knight who chose the character, offered as the master in one press (A9, D-599).
       !s.ranks.masterId && s.ranks.chosenBy && s.npcs.byId[s.ranks.chosenBy] ? el('button', { text: `Accept ${nameOf(s, s.ranks.chosenBy)} as your master`, on: { click: () => send({ type: 'masterSet', npcRef: s.ranks.chosenBy! }) } }) : null,

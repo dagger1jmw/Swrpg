@@ -1,5 +1,5 @@
 // Duty rules (opt-2 D; spec/duty.md): the daily mission roll, the injury check, all hands on deck. Pure (Golden Rule 2).
-import { ALL_HANDS_TAIL_DAYS, DUTY_INJURY, MISSION_ROLL, MISSION_ROLL_FRONT, MISSION_SCALE_BY_CAREER, MISSION_SCALE_BY_RANK } from '../../data/duty.config';
+import { ALL_HANDS_TAIL_DAYS, DUTY_INJURY, MISSION_ROLL, MISSION_ROLL_FRONT, MISSION_ROLL_FRONT_PADAWAN, MISSION_SCALE_BY_CAREER, MISSION_SCALE_BY_RANK } from '../../data/duty.config';
 import { factionAtWar } from '../../data/wars';
 import { WORLD_NETWORK, type WorldNetwork } from '../../data/worldNetwork';
 import { PLANETS } from '../../data/galaxyMap';
@@ -41,7 +41,7 @@ export function missionRoll(s: GameState): { median: number; quietDays: number; 
   const scale = missionScaleFor(s, missionScale(s));
   if (scale === null) return null;
   if (onFront(s)) {
-    const f = MISSION_ROLL_FRONT;
+    const f = s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice' ? MISSION_ROLL_FRONT_PADAWAN : MISSION_ROLL_FRONT;
     return { median: f.quietDays + (f.median - f.quietDays) * scale, quietDays: f.quietDays, shape: f.shape };
   }
   return { median: (atWar(s) ? MISSION_ROLL.medianWar : MISSION_ROLL.medianPeace) * scale, quietDays: MISSION_ROLL.quietDays, shape: MISSION_ROLL.shape };

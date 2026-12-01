@@ -10,7 +10,7 @@ import type { GameState } from '../../state/gameState';
 import type { FeatureModule } from '../../state/types';
 import { selectNow, selectTurnInPlay } from '../clock/selectors';
 import { memorySliceSchema, REVIEW_KINDS, type Chapter, type MemorySlice, type ReviewItem, type ReviewKind } from './memory';
-import { selectFacts, selectOpenReview } from './selectors';
+import { selectFacts, selectOpenReview, stageOpen } from './selectors';
 
 const emptyMemory = (startTurn: number, startDay: number): MemorySlice => ({
   facts: [],
@@ -97,8 +97,9 @@ export const memoryFeature: FeatureModule<MemorySlice, GameState> = {
     sceneEnded: {
       schema: z.object({ type: z.literal('sceneEnded'), reason: z.string().max(200) }),
       sources: ['ai'],
-      narrative: () => true,
-      handle: (slice, e, ctx) => ({
+      // Never while a stage is open (m9-playtest6 item 6): a mission stage on site, a fight or a battle.
+      narrative: (s) => !stageOpen(s),
+      handle: (slice, e, ctx) => stageOpen(ctx.state) ? { reject: 'a stage is still open: the scene cannot end until it is decided' } : ({
         slice: { ...slice, current: { ...slice.current, signals: [...slice.current.signals, { kind: 'sceneEnded' as const, turn: selectTurnInPlay(ctx.state), reason: String(e['reason']) }] } },
       }),
     },

@@ -16,3 +16,13 @@ export const selectOpenReview = (s: GameState): ReviewItem[] => s.memory.review.
  */
 export const selectEnginePinnedFactIds = (_s: GameState): string[] => [];
 export type { Chapter, Fact, ReviewItem } from './memory';
+
+/**
+ * A stage still open (m9-playtest6 item 6: "Chapter closed" in the middle of the Alderaan strike): a mission on site with its
+ * outcome undecided, a fight, or a battle. Read straight from state (the memory code imports no feature's rules).
+ */
+export function stageOpen(s: GameState): boolean {
+  const m = s.duty?.status === 'mission' ? s.duty.mission : null;
+  if (m && m.phase === 'onSite' && m.outcome === null) return true;
+  return s.combat?.active != null || s.battles?.active != null || s.battles?.ground != null || s.battles?.planning != null;
+}

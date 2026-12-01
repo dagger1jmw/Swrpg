@@ -23,6 +23,11 @@ export const MISSION_ROLL = {
  * stretches the part after the quiet day. The Temple's cadence (MISSION_ROLL) is unchanged.
  */
 export const MISSION_ROLL_FRONT = { quietDays: 1, shape: 4, median: 3.5 } as const;
+/**
+ * A Padawan at the front (Jared, 1 Dec 2026, m9-playtest6 item 7, D-701: "no tuning unless the median is under 7 days"; measured
+ * 4): the same roll with a longer median, so the gap between a war-year Padawan's assignments is about a week (invented).
+ */
+export const MISSION_ROLL_FRONT_PADAWAN = { quietDays: 2, shape: 4, median: 7 } as const;
 
 /**
  * The median's scale by rank, path and posting (opt-2 D2; Jared: a Jedi Knight more than a Padawan at the Temple; a soldier by

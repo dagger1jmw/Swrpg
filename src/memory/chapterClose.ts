@@ -4,11 +4,14 @@ import { jumpDays } from '../state/montageReport';
 import { CHAPTER_CLOSE } from '../data/memory.config';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocations, selectMajorLocationId } from '../features/locations/selectors';
-import { selectCurrentChapter } from '../features/memory/selectors';
+import { selectCurrentChapter, stageOpen } from '../features/memory/selectors';
 import { selectNpcs } from '../features/npcs/selectors';
 import { selectThreads } from '../features/threads/selectors';
 import type { GameState } from '../state/gameState';
 import type { GameEvent } from '../state/types';
+
+/** A chapter's count close waits this many turns past its limit for an open stage to end (invented). */
+export const OPEN_STAGE_GRACE_TURNS = 10;
 
 /** One committed turn of the open chapter, as the memory code needs it (from the transcript). */
 export interface ChapterTurn {
@@ -57,8 +60,10 @@ export function decideChapterClose(before: GameState, after: GameState, timeAdva
   const count = chapterTurnCount(after, turn);
   // Only a hint sent in this turn counts; an early one does not close the chapter turns later.
   const ended = selectCurrentChapter(after).signals.find((s) => s.kind === 'sceneEnded' && s.turn === turn);
-  if (ended && count >= CHAPTER_CLOSE.sceneEndedMinTurns) return { reason: `scene ended (${ended.reason}) after ${count} turns`, lastTurn: turn };
-  if (count >= CHAPTER_CLOSE.maxTurns) return { reason: `${count} turns`, lastTurn: turn };
+  // While a stage is open the chapter goes on (m9-playtest6 item 6): no scene end, and the count waits a little for the stage.
+  const open = stageOpen(after);
+  if (ended && !open && count >= CHAPTER_CLOSE.sceneEndedMinTurns) return { reason: `scene ended (${ended.reason}) after ${count} turns`, lastTurn: turn };
+  if (count >= CHAPTER_CLOSE.maxTurns + (open ? OPEN_STAGE_GRACE_TURNS : 0)) return { reason: `${count} turns`, lastTurn: turn };
   return null;
 }
 

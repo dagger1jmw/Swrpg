@@ -25,7 +25,7 @@ import { selectRank } from '../ranks/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { openNetwork, recordAction, reviewNetwork, sceneFlag, scenesWon } from './network';
 import { selectUntoldWorldEvents, selectWorldAction, selectWorldFacts, selectWorldLog } from './selectors';
-import { applyEscape, beginCaptivity, CAPTIVITY_ENDS, captivityDay, END_TEXT, RANSOM_CREDITS, type CaptivityEnd } from './captivity';
+import { applyEscape, beginCaptivity, CAPTIVITY_ENDS, captivityDay, endText, RANSOM_CREDITS, type CaptivityEnd } from './captivity';
 import { blockadeCaptors, migrateBlockadesV3, recordRun, recordWatch, type RunRecorded } from './blockades';
 import { emptyWorld, migrateWorldV1, migrateWorldV2, migrateWorldV4, worldSliceSchema, type NetworkState, type WorldEvent, type WorldSlice } from './world';
 
@@ -49,7 +49,15 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
     // in a skip's events on the front).
     .filter((n) => n.status === 'active' && selectNpcHere(s, n))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const threads = selectOpenThreads(s).sort((a, b) => a.id.localeCompare(b.id));
+  // A thread's situation turns once per change (m9-playtest6 item 14: one Devaron thread stopped a skip six times): a thread that
+  // has had its turn waits until the story moves it on (a note after the turn was told); until then it rolls no other turn.
+  const turnedAt = (id: string): number | null => {
+    const last = [...s.world.log].reverse().find((e) => e.kind === 'threadTurn' && e.refs.includes(id));
+    return last ? (last.narratedTurn ?? s.meta.turn + 1) : null;
+  };
+  const threads = selectOpenThreads(s)
+    .filter((t) => { const at = turnedAt(t.id); return at === null || t.lastTurn > at; })
+    .sort((a, b) => a.id.localeCompare(b.id));
   const pool = WORLD_EVENT_KINDS.filter((k) => k.significant === significant && eligible(k, s, npcs.length, threads.length));
   if (!pool.length) return { event: null, rng: r };
   const total = pool.reduce((a, k) => a + k.weight, 0);
@@ -80,7 +88,7 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
   // (m9-playtest2 item 1d, D-634: the live stop line and the card agree).
   if (significant) {
     const c = significantContent(s, pick.id, day, { summary, refs });
-    if (c.none) return { event: null, rng: r, reason: 'a visitor with no news not yet told' };
+    if (c.none) return { event: null, rng: r, reason: pick.id === 'summons' ? 'no rolled summons away from a posting (the absence rule summons)' : 'a visitor with no news not yet told' };
     return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: c.summary, ...(c.hazard ? { hazard: c.hazard } : {}) };
   }
   return { event: { day, kind: pick.id, significant, refs, summary }, rng: r };
@@ -243,16 +251,17 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     },
     /** Engine only: a captivity ends. The narrator tells it and never decides it (D-471). */
     captivityEnded: {
-      schema: z.object({ type: z.literal('captivityEnded'), how: z.enum(CAPTIVITY_ENDS), withShip: z.boolean() }),
+      schema: z.object({ type: z.literal('captivityEnded'), how: z.enum(CAPTIVITY_ENDS), withShip: z.boolean(), by: z.string().max(80).optional() }),
       sources: ['engine'],
       handle: (slice, e, ctx) => {
         if (!slice.captivity) return { reject: 'the character is not a prisoner' };
         const how = e['how'] as CaptivityEnd;
         const withShip = e['withShip'] === true;
         // Let go or ransomed, the ship comes back too; broken out, it stays unless they took it.
-        const ship = withShip || how === 'released' || how === 'ransomed';
+        const ship = withShip || how === 'released' || how === 'ransomed' || how === 'exchanged';
         const had = slice.blockades.impounded !== null;
-        const text = `${END_TEXT[how]}: no longer held by ${slice.captivity.group}${had ? (ship ? '; their ship is theirs again' : '; their ship is still impounded') : ''}`;
+        const by = typeof e['by'] === 'string' ? e['by'] : undefined;
+        const text = `${endText(how, by)}: no longer held by ${slice.captivity.group}${had ? (ship ? '; your ship is yours again' : '; your ship is still impounded') : ''}`;
         return {
           ...(how === 'ransomed' ? { emit: [{ type: 'creditsCharged', credits: RANSOM_CREDITS, reason: `ransom to ${slice.captivity.group}`.slice(0, 120), lender: 'hutt' }] } : {}),
           slice: {
@@ -273,7 +282,7 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     captivityTransferred: {
       schema: z.object({ type: z.literal('captivityTransferred') }),
       sources: ['engine'],
-      handle: (slice) => (slice.captivity ? { slice: { ...slice, captivityNews: { text: `the player character has been moved to a more secure prison by ${slice.captivity.group}`, toldTurn: null } }, notes: ['transferred'] } : { reject: 'the character is not a prisoner' }),
+      handle: (slice) => (slice.captivity ? { slice: { ...slice, captivityNews: { text: `you have been moved to a more secure prison by ${slice.captivity.group}`, toldTurn: null } }, notes: ['transferred'] } : { reject: 'the character is not a prisoner' }),
     },
     /** Engine: hours of watching a blockade that counted. */
     blockadeWatched: {
@@ -330,9 +339,9 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
         const r = captivityDay(ctx.state, held, day, rng);
         rng = r.rng;
         if ('ended' in r) {
-          emit.push({ type: 'captivityEnded', how: r.ended, withShip: false });
-          notices.push(`Captivity: ${END_TEXT[r.ended]}.`);
-          interrupt ??= END_TEXT[r.ended];
+          emit.push({ type: 'captivityEnded', how: r.ended, withShip: false, ...(r.by ? { by: r.by } : {}) });
+          notices.push(`Captivity: ${endText(r.ended, r.by)}.`);
+          interrupt ??= endText(r.ended, r.by);
         } else if ('transferred' in r) {
           next = { ...next, captivity: r.transferred };
           emit.push({ type: 'captivityTransferred' });

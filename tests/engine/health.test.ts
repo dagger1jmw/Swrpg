@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FORCE_BASE_LOAD } from '../../src/data/health.config';
 import { applyDamage, bypassFraction, damageOf, hazardDamage, severityOf, severs } from '../../src/engine/damage';
 import { applyForceLoad, forceCapacity, forceLoadPerUse } from '../../src/engine/forceMeter';
-import { baseHealDays, healMultiplier, healsOvernight, lastingChance, progressHealing } from '../../src/engine/healing';
+import { baseHealDays, healMultiplier, lastingChance, progressHealing } from '../../src/engine/healing';
 import { adapt, lastingPenalty, type LastingInjury } from '../../src/engine/lasting';
 import { maxVitality, recoverVitality } from '../../src/engine/vitality';
 import {
@@ -155,9 +155,12 @@ describe('healing (health §7, D-150)', () => {
     expect(days(wound({ severity: 'critical', W: 40 }), healMultiplier({ care: 'none' }))).toBe(45);
     expect(days(wound({ severity: 'mortal', W: 60, stabilized: true }), healMultiplier({ care: 'none' }))).toBe(90);
     expect(days(wound({ severity: 'moderate', W: 12 }), healMultiplier({ care: 'medical' }))).toBe(3.5);
-    // A kolto tank: a minor wound in 6 hours at x4 (health §7's tank); bacta x5 (D-511) in 4.8.
-    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'kolto' })) * 24).toBe(6);
-    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'bacta' })) * 24).toBeCloseTo(4.8);
+    // A minor wound heals over days (m9-playtest6 item 8, D-701): 3 at rest, 1.5 under medical care; a kolto tank (x4) 18 hours,
+    // bacta (x5, D-511) 14.4.
+    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'none' }))).toBe(3);
+    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'medical' }))).toBe(1.5);
+    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'kolto' })) * 24).toBe(18);
+    expect(days(wound({ severity: 'minor' }), healMultiplier({ care: 'bacta' })) * 24).toBeCloseTo(14.4);
     expect(healMultiplier({ care: 'medical', healerLevel: 50 })).toBe(4);
     expect(healMultiplier({ care: 'medical', trainingInjured: true })).toBe(1);
   });
@@ -165,12 +168,13 @@ describe('healing (health §7, D-150)', () => {
     expect([healMultiplier({ care: 'kolto' }), healMultiplier({ care: 'bacta' })]).toEqual([4, 5]);
     expect(healMultiplier({ care: 'bacta', healerLevel: 100 })).toBe(6);
   });
-  it('progress accumulates day by day; minor wounds heal overnight on 7h+ sleep', () => {
+  it('progress accumulates day by day; a minor wound heals over days, not overnight (m9-playtest6 item 8)', () => {
     let w = wound({ severity: 'moderate', W: 12 });
     for (let d = 0; d < 7; d++) w = progressHealing(w, 1, 1);
     expect(w.healProgress).toBeCloseTo(1);
-    expect(healsOvernight(wound({}), 7)).toBe(true);
-    expect(healsOvernight(wound({}), 6)).toBe(false);
+    let m = wound({});
+    m = progressHealing(m, 1, 1);
+    expect(m.healProgress).toBeCloseTo(1 / 3);
   });
   it('lasting chance: severe 10%, critical 35%, stabilized mortal 70%; none for minor', () => {
     expect(lastingChance(wound({ severity: 'severe', W: 25 }))).toBe(0.1);

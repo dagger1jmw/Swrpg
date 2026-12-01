@@ -2,7 +2,7 @@
 // lore + arc, each section held to its token cap (src/ai/context.config.ts), with a per-section
 // report for the debug view. Pure; never mutates state. Replaces the minimal M1 builder (D-74).
 import { CONTEXT_CAPS, HISTORY_STEP, JUMP_CAPS, JUMP_REPORT_MAX_EVENTS, JUMP_REPORT_MAX_SKILLS, HISTORY_NARRATIVE_MAX_CHARS, MAX_RAW_TURNS, SUMMARY_INPUT_CAP_TOKENS, type SectionName } from '../ai/context.config';
-import type { MontageReport } from '../state/montageReport';
+import { daysWords, type MontageReport } from '../state/montageReport';
 import { handoffLines, selectCanonInCampaign, selectCaptivity, selectCaptivityNews, selectEraRules, selectShipImpounded, selectControl, selectLeaders, selectOrderSeat, selectTimelineHandoff, selectUntoldWorldEvents } from '../features/world/selectors';
 import { PROMPTS } from '../ai/prompts';
 import type { CallType, Message } from '../ai/provider';
@@ -264,7 +264,8 @@ function captiveLine(state: GameState): string | null {
   if (!c) return null;
   const who = `${c.group}${c.kind && c.names.length ? ` (${c.names.join(', ')})` : ''}${c.weapon ? `, armed with ${c.weapon} and no other weapons` : ''}`;
   const ship = c.blockade && selectShipImpounded(state) ? ' Their ship is impounded and its cargo seized.' : '';
-  const end = ' Only the engine ends the captivity (an escape the player attempts, a rescue, or the captors\' decision): until RESOLVED or STATE says so they are not freed, and go nowhere the captors do not take them.';
+  // m9-playtest6 item 5: a captivity ends only for a reason; captors never simply let the character go.
+  const end = ' Only the engine ends the captivity, and only for a reason: an escape the player attempts, a rescue by the master or the Order, an exchange or a ransom. Captors never simply let the character go. Until RESOLVED or STATE says so they are not freed, and go nowhere the captors do not take them; offer no travel or "head back" choice.';
   return `CAPTIVE: the player character was captured by ${who} ${c.blockade ? 'at the blockade' : 'in the last fight'}. Name these captors, and no other kind of soldier or droid, until the character is free. A blow from a captor is a story event only: it does not wound the character.${ship}${end}`;
 }
 
@@ -339,13 +340,16 @@ export function stateBlock(
     ...speciesLines(state),
     conditionLine(state),
     healthLine(state),
+    // m9-playtest6 item 8: the Temple has healers; a wounded Jedi there is treated in the Halls of Healing.
+    ...(state.health.wounds.length && chain.some((l) => /jedi temple/i.test(l.name)) ? ['Healers: the Jedi Temple has its own, in the Halls of Healing; a wounded Jedi here is treated there.'] : []),
     ...(combatLine(state) ? [combatLine(state)!] : []),
     ...(captiveLine(state) ? [captiveLine(state)!] : []),
     ...(holdLine(state) ? [holdLine(state)!] : []),
     ...(pursuitLine(state) ? [pursuitLine(state)!] : []),
     skillsLine(state),
     ...beatsLines(state),
-    `Date: ${formatDate(now.day)}`,
+    // m9-playtest6 item 9: the galaxy's months, never an Earth month name ("August").
+    `Date: ${formatDate(now.day)} (say "Month N", never an Earth month name)`,
     ...(withWorld ? worldStableLines(state) : []),
     ...(orderPowersLine(state) ? [orderPowersLine(state)!] : []),
     ...blockadeLines(state),
@@ -520,7 +524,7 @@ function storyFlowLines(state: GameState): string[] {
 export function describeJump(r: MontageReport): string[] {
   const name = r.level === 'montage' ? 'MONTAGE REPORT' : 'TIME SKIP REPORT';
   const lines = [
-    `${name}: ${r.fromLabel} to ${r.toLabel}, ${r.until ? `${r.daysCompleted} days (${r.until})` : `${r.daysCompleted} of ${r.requestedDays} days`} (${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${r.hoursTrained} hours of training).`,
+    `${name}: ${r.fromLabel} to ${r.toLabel}, ${r.until ? `${r.daysCompleted} days (${r.until})` : `${r.daysCompleted} of ${r.requestedDays} days`} (${daysWords(r)}, ${r.hoursTrained} hours of training).`,
   ];
   // An order that stops the skip (m9-release A5): the scene of it arriving, not one line; the code's choices follow.
   const order = r.interrupted && /^(?:A mission assignment|Posted to)/.test(r.interrupted.reason);

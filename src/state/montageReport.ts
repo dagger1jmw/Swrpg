@@ -35,6 +35,8 @@ export interface MontageReport {
   daysCompleted: number;
   trainingDays: number;
   restDays: number;
+  /** Days held prisoner (m9-playtest6 item 15): days without training while captive; absent when none. Not in restDays. */
+  captiveDays?: number;
   hoursTrained: number;
   interrupted: { reason: string; day: number; label: string } | null;
   skills: SkillChange[];
@@ -56,6 +58,9 @@ export interface MontageReport {
   /** One line per day for the day-by-day view. */
   days: { day: number; label: string; hours: number; trained: string[]; notes: string[]; events: string[] }[];
 }
+
+/** The day a captivity ended in this run (the captivity news written), or null while still held. */
+const captivityEndDay = (after: GameState): number | null => (after.world.captivity ? null : after.clock.now.day);
 
 const round = (x: number, d = 2): number => Math.round(x * 10 ** d) / 10 ** d;
 
@@ -107,6 +112,8 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
   for (const d of run.days) for (const n of new Set(d.notes)) counts.set(n, (counts.get(n) ?? 0) + 1);
   const adjustments = [...counts.entries()].map(([note, days]) => ({ note, days })).sort((a, b) => b.days - a.days);
 
+  const trainedDays = run.days.filter((d) => d.trainingDay && !d.recovery && d.hoursTrained > 0).length;
+  const captiveDays = before.world.captivity ? run.days.filter((d) => !(d.trainingDay && !d.recovery && d.hoursTrained > 0) && (d.day < (captivityEndDay(after) ?? Infinity))).length : 0;
   const breakthroughs = run.days.reduce((a, d) => a + d.sessions.filter((s) => s.outcome === 'breakthrough').length, 0);
   const willpowerXp = round(selectSkillXp(after, 'willpower') - selectSkillXp(before, 'willpower'), 1);
   const rampB = before.progression.formRamp ?? {};
@@ -132,8 +139,11 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
     requestedDays: opts.requestedDays,
     // Calendar days that passed (the start day to the day the jump ended), not mornings planned (D-142).
     daysCompleted: jumpDays(before.clock.now.day, after.clock.now.day),
-    trainingDays: run.days.filter((d) => d.trainingDay && !d.recovery).length,
-    restDays: run.days.filter((d) => !d.trainingDay || d.recovery).length,
+    // A training day is a day trained (m9-playtest6 item 15: "N training days" for a rest skip or a captivity); a day without
+    // training is a rest day, or a day held while a prisoner.
+    trainingDays: trainedDays,
+    restDays: run.days.length - trainedDays - captiveDays,
+    ...(captiveDays ? { captiveDays } : {}),
     hoursTrained: round(run.days.reduce((a, d) => a + d.hoursTrained, 0), 1),
     interrupted,
     skills,
@@ -155,3 +165,10 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
  * wake time trains the rest of its first day), so training days + rest days = this.
  */
 export const jumpDays = (fromDay: number, toDay: number): number => Math.max(0, toDay - fromDay);
+
+/** The skip's days in words (m9-playtest6 item 15): training, rest and held days, each only when there are any. */
+export function daysWords(r: Pick<MontageReport, 'trainingDays' | 'restDays' | 'captiveDays'>): string {
+  const n = (x: number, one: string): string => `${x} ${one}${x === 1 ? '' : 's'}`;
+  const parts = [r.trainingDays ? n(r.trainingDays, 'training day') : '', r.restDays ? (r.trainingDays ? n(r.restDays, 'rest or recovery day') : `${n(r.restDays, 'day')} of rest`) : '', r.captiveDays ? n(r.captiveDays, 'day') + ' held prisoner' : ''].filter(Boolean);
+  return parts.join(', ') || 'no days';
+}
