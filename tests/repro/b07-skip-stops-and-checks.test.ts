@@ -34,7 +34,8 @@ describe('B7a: a skip stopped by "The character is summoned"', () => {
     const reply = narrative(text, [], { choices });
     const { deps: d } = deps([reply, reply, reply]);
     const t = await playTurn(d, s, { kind: 'choice', choice: { label: 'Skip ahead', intent: { actionType: 'train' }, pacingHint: 'montage', spanDays: 14 } as never });
-    expect(t.record.draft.jump?.report.interrupted?.reason).toBe('The character is summoned');
+    // m9-playtest2 item 1d (D-634): the stop line is the code's content, the same words as the card ("... summons you to ...").
+    expect(t.record.draft.jump?.report.interrupted?.reason).toMatch(/^Your clan's instructor summons you to /);
     // Today: the sentence is removed ("narration check ... missionOffered ... the offending sentences removed") and the choice
     // is dropped ("narrator's choice(s) offering a mission or a summons dropped (m9-release A4)").
     expect.soft(t.record.narrative, 'the narration that reaches the player').toMatch(/summon/i);

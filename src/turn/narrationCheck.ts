@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -520,6 +520,10 @@ export interface KnownWounds {
   locationChanged?: boolean;
   /** The stored place's name, for the travel check's text. */
   placeName?: string;
+  /** A new master's meeting the narration must tell (m9-playtest2 item 6, D-639): the master's name. */
+  masterMeeting?: string | null;
+  /** The engine's summons being answered this turn (m9-playtest2 item 1a, D-634): its fixed scene and who calls. */
+  summonsScene?: { who: string; line: string } | null;
 }
 
 function misplacedIssues(narrative: string, draft: TurnDraft, known: KnownWounds): NarrationIssue[] {
@@ -748,18 +752,30 @@ const MISSION_HINT = /\b(?:your|a|the|another)\s+(?:next|new|fresh|upcoming|comi
 const MISSION_SUMMONS = /\bsummons\b|\bsummon(?:ed|ing|s)?\s+(?:you|him|her|them|the\s+knight|the\s+padawan)\b|\bsummon(?:ed|ing|s)?\b[^.!?]{0,40}\b(?:council|masters|command|general|commander)\b|\b(?:council|masters|commander|general)\b[^.!?]{0,30}\b(?:calls?\s+for\s+you|has\s+called\s+(?:for\s+)?you|requests?\s+your\s+presence|wish(?:es)?\s+to\s+see\s+you|wants?\s+to\s+see\s+you|asks?\s+(?:to\s+see|for)\s+you)\b|\byour\s+presence\s+is\s+(?:requested|required)\b|\breport\s+(?:at\s+once\s+|immediately\s+)?to\s+the\s+(?:high\s+)?(?:council|commander|general|command)\b|\b(?:new|fresh)\s+orders\b/i;
 
 /**
- * For a rank that gets no missions (m9-playtest-fixes A7, D-594), the idea, not a phrase: a deployment, a posting, a field
- * assignment, the front, a staging area, a departure from the home base, a promotion or an assigned master (invented list, read
- * only on those turns, where none of it can be true).
+ * For a rank that gets no missions (m9-playtest-fixes A7, D-594), the idea's plain cases (invented lists, read only on those turns).
+ * m9-playtest2 item 11 (D-645) splits them. Military and field terms that never fit a home-base day are always caught (a deployment,
+ * the front, a staging area, transport bays, field assignments or conditions, liaison duties, a station commander, training
+ * advanced beyond the sanctuary, a new path among the stars). Words that are as often harmless (a posting, a promotion, an
+ * assignment, a departure, leaving, being sent) count only when the character is the one meant (you / your in the sentence), and
+ * departure words not at all when the player chose to travel. The idea itself is the rank guard's (item 1b, D-634).
  */
-const NO_MISSION_IDEA = /\b(?:deploy(?:ed|ing|ment|ments|s)?|postings?|posted\s+(?:to|at|on)|field\s+(?:assignments?|conditions|dut(?:y|ies)|operations?|deployments?|postings?|work|service)|front\s+lines?|(?:to|at|for|toward|towards)\s+the\s+front\b(?!\s+of)|staging\s+(?:areas?|grounds?|points?)|transport\s+(?:bays?|designation)|depart(?:ure|ures|s|ed|ing)?|leav(?:e|es|ing)\s+(?:for|the\s+temple|the\s+academy|coruscant)|beyond\s+the\s+(?:sanctuary|temple|academy)|advance\s+your\s+training|next\s+step\s+in\s+your\s+(?:apprenticeship|training)|promot(?:e|ed|es|ing|ion|ions)|liaison\s+dut(?:y|ies)|tactical\s+support|station\s+commander|assignments?|assigned\s+(?:to|as|a\s+master|you)|(?:your|a)\s+new\s+master|take\s+you\s+as\s+(?:a\s+|his\s+|her\s+|their\s+)?(?:padawan|apprentice)|where\s+you\s+will\s+be\s+sent|sent\s+(?:to|out|straight|away))\b/i;
-/** Any summons, for a no-missions rank: the engine's own summons is exempt (A6). */
-const ANY_SUMMONS = /\bsummon\w*/i;
+const NO_MISSION_STRONG = /\b(?:deploy(?:ed|ing|ment|ments|s)?|front\s+lines?|(?:to|at|for|toward|towards)\s+the\s+front\b(?!\s+of)|staging\s+(?:areas?|grounds?|points?)|transport\s+(?:bays?|designation)|field\s+(?:assignments?|conditions|dut(?:y|ies)|operations?|deployments?|postings?|service)|liaison\s+dut(?:y|ies)|tactical\s+support|station\s+commander|advance\s+your\s+training|next\s+step\s+in\s+your\s+(?:apprenticeship|training)|beyond\s+the\s+(?:sanctuary|temple|academy)|take\s+you\s+as\s+(?:a\s+|his\s+|her\s+|their\s+)?(?:padawan|apprentice)|where\s+you\s+will\s+be\s+sent|new\s+path\s+awaits|among\s+the\s+stars|(?:years|time|days)\s+as\s+an?\s+(?:initiate|acolyte|youngling)\s+(?:have\s+|has\s+|had\s+)?(?:drawn\s+to\s+a\s+close|come\s+to\s+an\s+end|ended|concluded|are\s+over|is\s+over))\b/i;
+const NO_MISSION_WEAK = /\b(?:postings?|posted\s+(?:to|at|on)|promot(?:e|ed|es|ing|ion|ions)|(?:new|next|first|field|long-awaited|official|operational|formal)\s+assignments?|assignments?\s+(?:to|on|with)\s+(?:the\s+)?(?:front|fleet|field|mission|outpost|mid\s+rim|outer\s+rim)|assigned\s+(?:to|as|a\s+master|you)|(?:your|a)\s+new\s+master|sent\s+(?:to|out|straight|away))\b/i;
+const NO_MISSION_DEPART = /\b(?:depart(?:ure|ures|s|ed|ing)?|leav(?:e|es|ing)\s+(?:for|the\s+temple|the\s+academy|coruscant))\b/i;
+/** The character is the one meant (item 11): a second person, or the character's own possessive. */
+const YOU_MEANT = /\b(?:you|your|yours|yourself)\b/i;
+/**
+ * Any summons of the character, for a no-missions rank: the engine's own summons is exempt (A6). m9-playtest2 item 11 (D-645): the
+ * summons itself (a person summoned, somewhere to go), never summoning a dropped lightsaber through the Force.
+ */
+const ANY_SUMMONS = /\bsummons\b|\bsummon(?:ed|ing|s)?\s+(?:you|him|her|them|initiates?|padawans?|the\s+(?:initiates?|clan|character|padawan))\b|\bsummon(?:ed|ing|s)?\b[^.!?]{0,40}\bto\s+the\b/i;
 
 /** What the mission guard reads (A6, A7): a rank with no missions; the engine's own summons in play this turn. */
 export interface MissionScope {
   noMissions?: boolean;
   engineSummons?: boolean;
+  /** The player chose to travel this turn (m9-playtest2 item 11): departure words tell their own attempt. */
+  playerTravel?: boolean;
 }
 
 /**
@@ -769,7 +785,9 @@ export interface MissionScope {
 export const hintsAtMission = (text: string, scope: MissionScope = {}): boolean => {
   if (MISSION_HINT.test(text)) return true;
   if (!scope.engineSummons && (MISSION_SUMMONS.test(text) || (scope.noMissions === true && ANY_SUMMONS.test(text)))) return true;
-  return scope.noMissions === true && NO_MISSION_IDEA.test(text);
+  if (scope.noMissions !== true) return false;
+  if (NO_MISSION_STRONG.test(text)) return true;
+  return YOU_MEANT.test(text) && (NO_MISSION_WEAK.test(text) || (scope.playerTravel !== true && NO_MISSION_DEPART.test(text)));
 };
 
 /**
@@ -826,6 +844,64 @@ function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
   return out;
 }
 
+/** Number words for spans (item 9). */
+const SPAN_NUMBERS: Readonly<Record<string, number>> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, several: 3, few: 3, 'a few': 3, 'a couple of': 2, 'couple of': 2 };
+const SPAN_DAYS: Readonly<Record<string, number>> = { day: 1, week: 7, fortnight: 14, month: 30, season: 92, year: 368 };
+/**
+ * A span told as having passed (m9-playtest2 item 9, D-643; invented list): "over the past month", "for three weeks", "the weeks
+ * passed", "months of training". A unit with no number reads as one (singular) or two (plural).
+ */
+const SPAN = /\b(?:(?:over|for|during|across|throughout|through|in|after|within)\s+(?:the\s+|these\s+|those\s+)?(?:past\s+|last\s+|following\s+|next\s+|long\s+)?((?:a\s+)?(?:couple\s+of|few)|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|\d{1,3})?\s*(day|week|fortnight|month|season|year)(s?)\b|\b(?:the\s+)?(day|week|month|season|year)(s)\s+(?:pass(?:ed|es)?|went\s+by|go\s+by|slip(?:ped)?\s+(?:by|past)|of\s+(?:training|drills|lessons|practice|study)))/gi;
+
+/**
+ * A jump's narrated span that is far from the days it completed (m9-playtest2 item 9, D-643): "over the past month" for a one-day
+ * montage. Day counts are A10's exact check (dayCountIssues); weeks, months, seasons and years are caught when more than twice or
+ * under half the days done.
+ */
+function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
+  const done = draft.jump?.report?.daysCompleted;
+  if (done === undefined || done < 1) return [];
+  const text = `the skip completed ${done} day${done === 1 ? '' : 's'}: tell a span of about that length (never "a month" or "weeks" for ${done === 1 ? 'one day' : `${done} days`})`;
+  const out: NarrationIssue[] = [];
+  for (const s of sentencesOf(narrative)) {
+    for (const m of s.matchAll(SPAN)) {
+      const unit = (m[2] ?? m[4] ?? '').toLowerCase();
+      const plural = (m[3] ?? m[5] ?? '') !== '';
+      if (!unit || unit === 'day') continue;
+      const w = (m[1] ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const n = w === '' ? (plural ? 2 : 1) : /^\d+$/.test(w) ? Number(w) : (SPAN_NUMBERS[w] ?? 1);
+      const days = n * SPAN_DAYS[unit]!;
+      if (days > done * 2 + 1 || days * 2 < done - 1) {
+        out.push({ kind: 'spanWrong', text, sentence: s });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** The words of a name that identify it (item 6): not a title. */
+const nameWords = (name: string): string[] => name.split(/[\s'-]+/).filter((w) => w.length >= 3 && !/^(master|knight|grand|high|lord|darth|jedi|the|of)$/i.test(w));
+/** A name appears in a text (any identifying word of it, whole word, case-blind). */
+export function namesIn(text: string, name: string): boolean {
+  const words = nameWords(name);
+  return words.length > 0 && words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
+}
+
+/** A new master whose meeting the narration leaves out (m9-playtest2 item 6, D-639): THE MASTER line must be played. */
+function masterIssues(narrative: string, master: string | null | undefined): NarrationIssue[] {
+  if (!master || namesIn(narrative, master)) return [];
+  return [{ kind: 'masterNotTold', text: `${master} has chosen the character as their Padawan: tell this scene now, the meeting with ${master} (THE MASTER line)`, sentence: '' }];
+}
+
+/** An answered summons the narration leaves (m9-playtest2 item 1a, D-634): the scene is the SCENE line's, with who calls. */
+function summonsIssues(narrative: string, scene: { who: string; line: string } | null | undefined): NarrationIssue[] {
+  if (!scene) return [];
+  const who = scene.who.replace(/^(?:your|the)\s+/i, '');
+  const said = namesIn(narrative, who) || (/instructor|battlemaster|overseer|council/i.test(who) && new RegExp(who.split(/\s+/).pop()!, 'i').test(narrative));
+  return said ? [] : [{ kind: 'summonsLeft', text: `the character answers the summons: tell exactly this scene (${scene.line}); stay on it`, sentence: '' }];
+}
+
 /**
  * The contradictions between a narration and the turn's resolved block. `woundedOrHealing`: the character has wounds or
  * the turn is a time jump or a healing action (only then is healing prose checked).
@@ -842,6 +918,9 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...stageIssues(narrative, known.stageWaiting));
   issues.push(...travelIssues(narrative, draft, known));
   issues.push(...dayCountIssues(narrative, draft));
+  issues.push(...spanIssues(narrative, draft));
+  issues.push(...masterIssues(narrative, known.masterMeeting));
+  issues.push(...summonsIssues(narrative, known.summonsScene));
   return issues;
 }
 
@@ -871,7 +950,7 @@ export function rewordable(narrative: string, issues: readonly NarrationIssue[],
 export function settleNarration(narrative: string, draft: TurnDraft, issues: readonly NarrationIssue[], recheck: Recheck): NarrationSettled {
   const reworded = rewordable(narrative, issues, recheck);
   if (reworded !== null) return { narrative: reworded, how: 'reworded' };
-  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && !(i.kind === 'woundMisplaced' && !draft.combat));
+  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && i.kind !== 'spanWrong' && i.kind !== 'masterNotTold' && i.kind !== 'summonsLeft' && i.kind !== 'rankContradicted' && !(i.kind === 'woundMisplaced' && !draft.combat));
   if (draft.combat && combatWrong) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
   const bad = new Set(issues.map((i) => i.sentence));
   // Paragraphs kept, as in the repair.

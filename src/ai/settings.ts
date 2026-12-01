@@ -28,7 +28,7 @@ const modelListSchema = z.array(z.string().min(1)).min(1).max(5);
 export const settingsSchema = z.object({
   apiKey: z.string().nullable(),
   /** Ordered model list per call type: the first is used; later ones are daily-quota fallbacks (D-80). */
-  modelLists: z.object({ intent: modelListSchema, narrative: modelListSchema, summary: modelListSchema, ooc: modelListSchema }),
+  modelLists: z.object({ intent: modelListSchema, narrative: modelListSchema, summary: modelListSchema, ooc: modelListSchema, guard: modelListSchema }),
   limits: z.record(z.string(), limitsSchema),
   autoRetry: z.boolean(),
   /**
@@ -60,15 +60,16 @@ const D68_DEFAULTS: Record<CallType, string> = {
   intent: 'gemini-3.5-flash-lite',
   summary: 'gemini-3.5-flash-lite',
   ooc: 'gemini-3.5-flash-lite',
+  guard: 'gemini-3.5-flash-lite',
 };
 
 /** An untouched old default becomes the new default list; a model the player chose stays first. */
 export function migrateLegacyModels(models: Record<CallType, string>): Settings['modelLists'] {
   const lists = {} as Settings['modelLists'];
   for (const ct of Object.keys(DEFAULT_MODEL_LISTS) as CallType[]) {
-    const old = models[ct];
+    const old = models[ct] as string | undefined;
     const defaults = DEFAULT_MODEL_LISTS[ct];
-    lists[ct] = old === D68_DEFAULTS[ct] ? [...defaults] : [old, ...defaults.filter((m) => m !== old)];
+    lists[ct] = old === undefined || old === D68_DEFAULTS[ct] ? [...defaults] : [old, ...defaults.filter((m) => m !== old)];
   }
   return lists;
 }
@@ -101,6 +102,9 @@ export function loadSettings(store: KeyValueStore): Settings {
     const raw = store.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
     const json: unknown = JSON.parse(raw);
+    // Settings saved before the rank guard (m9-playtest2 item 1b) have no guard list: the default one.
+    const lists = (json as { modelLists?: Record<string, unknown> } | null)?.modelLists;
+    if (lists && typeof lists === 'object' && !('guard' in lists)) lists['guard'] = [...DEFAULT_MODEL_LISTS.guard];
     const parsed = settingsSchema.safeParse(json);
     let settings: Settings;
     if (parsed.success) settings = parsed.data;
@@ -108,7 +112,7 @@ export function loadSettings(store: KeyValueStore): Settings {
       const legacy = legacySettingsSchema.safeParse(json);
       if (!legacy.success) return defaults;
       const { models, ...rest } = legacy.data;
-      settings = { ...rest, modelLists: migrateLegacyModels(models) };
+      settings = { ...rest, modelLists: migrateLegacyModels(models as Record<CallType, string>) };
     }
     // New default models' limits appear without overwriting the player's edits.
     return { ...settings, limits: { ...defaults.limits, ...settings.limits } };

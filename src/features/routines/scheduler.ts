@@ -46,6 +46,8 @@ export interface PlannedBlock {
   locked: boolean;
   fill: boolean;
   startSecond: number;
+  /** Daily life outside the training budget (D-427: the meditation block, the Knight's study); m9-playtest2 item 13. */
+  life?: boolean;
 }
 
 /**
@@ -74,6 +76,8 @@ export interface DayPlan {
   projectedEndF: number;
   /** Automatic adjustments and scheduling notes (training-routines §6: every one is logged). */
   notes: string[];
+  /** The saber class's hours given back from the free time with no priorities (D-592); m9-playtest2 item 13 shows them. */
+  giveBack?: number;
 }
 
 /** Training days spread evenly over the weeks (fractional days per week allowed). */
@@ -304,6 +308,7 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
 
   // 1. Order requirements (fixed commitments, never trimmed).
   let used = 0;
+  let giveBackHours = 0;
   const plan = sortedPlan(planFor(s, row));
   // The accelerated path drops the Order's knowledge and doctrine blocks (D-418: history, protocol, doctrine).
   const accelerated = selectCharacter(s).trainingPath === 'accelerated';
@@ -333,6 +338,7 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
       for (const b of cur.blocks) add({ activityId: b.activityId, skillId: b.skillId, hours: b.hours, source, intensity, fixed: true, locked: false, fill: false });
       if (cur.phase === 'preGate') notes.push('Initiate saber classes not yet open (basic Force Control and study first, D-459): the hours go to Force Control, physical training and meditation');
       used += req.hours + giveBack;
+      giveBackHours += giveBack;
       continue;
     }
     if (req.primary === '$planMaster' || req.primary === '$planSolo') {
@@ -493,11 +499,11 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     recordPlan(s, { endF: projected, meterTrim: trimmed.fill + trimmed.fixed, strainTrim: strain.trimmed, strainPeak: strain.peak, strainEnd: strain.end, forcePlanned: forceHours(blocks, 'planned') + forceHours(locked), forceKept: forceHours(blocks) + forceHours(locked) });
   if (trimmed.fill > 0) notes.push(`fill trimmed by ${trimmed.fill} h to stay under the ${routine.effort} tiredness limit ${limit}`);
   if (trimmed.fixed > 0) notes.push(`Order requirements excused for ${trimmed.fixed} h: the day started too tired (over the ${routine.effort} limit ${limit}; D-165)`);
-  if (projected > limit + 1e-9) notes.push(`fixed and locked blocks alone end the day at f ${projected.toFixed(2)} (over the ${routine.effort} limit ${limit})`);
+  if (projected > limit + 1e-9) notes.push(`fixed and locked blocks alone end the day at tiredness ${projected.toFixed(2)} (over the ${routine.effort} limit ${limit})`);
   // 5. Daily life outside the training budget (D-427): the meditation block and the Knight's study expectation come
   // after the day's training and are never trimmed; the budget, the fill and the projection above don't count them.
   const life = dailyLifeBlocks(s, row, day, accelerated);
-  return { trainingDay: true, recovery: false, items: layout([...ordered, ...life], locked, routine.wakeSecond), budget, fillCredit: credit, projectedEndF: projected, notes };
+  return { trainingDay: true, recovery: false, items: layout([...ordered, ...life], locked, routine.wakeSecond), budget, fillCredit: credit, projectedEndF: projected, notes, ...(giveBackHours > 0 ? { giveBack: giveBackHours } : {}) };
 }
 
 /** The daily-life blocks of an Order member (D-427; DAILY_LIFE): meditation from Padawan on, study on 3 days of 7 from Knight on. */
@@ -508,7 +514,7 @@ export function dailyLifeBlocks(s: GameState, row: 'initiate' | 'padawan' | 'kni
   const block = (activityId: string, hours: number): PlannedBlock => {
     const act = ACTIVITY_BY_ID.get(activityId)!;
     const skillId = act.primary.kind === 'skill' ? act.primary.skill : activityId;
-    return { kind: 'train', activityId, skillId, hours, planned: hours, startSecond: 0, source: { kind: 'solo' }, intensity: act.defaultIntensity, fixed: true, locked: false, fill: false };
+    return { kind: 'train', activityId, skillId, hours, planned: hours, startSecond: 0, source: { kind: 'solo' }, intensity: act.defaultIntensity, fixed: true, locked: false, fill: false, life: true };
   };
   if (DAILY_LIFE.meditation.fromRows.includes(row)) out.push(block(DAILY_LIFE.meditation.activityId, DAILY_LIFE.meditation.hours));
   // The study days: the same weekdays every week (design default: 3 of 7).

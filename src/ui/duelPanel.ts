@@ -332,10 +332,12 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       const label = (o: string): string => (o === 'spare' && f.dying ? `Spare ${name} (leave dying)` : `${o[0]!.toUpperCase()}${o.slice(1)} ${name}`);
       items.push(el('div', { class: 'fate' }, [el('span', { text: `${name} is ${f.dying ? 'dying' : 'down'}. ` }), ...f.options.map((o) => beat(label(o), { action: 'fate', npcRef: f.npcId, fate: o }))]));
     }
-    const canReview = last && last.recorded && s.clock.now.day - last.day <= 7 && (s.progression.lastReviewDay === null || s.clock.now.day - s.progression.lastReviewDay >= 7);
+    // A finished fight's buttons belong to the turn it ended (m9-playtest2 item 14): gone once another turn is played.
+    const fresh = last !== null && last !== undefined && (last.endedTurn === undefined || s.meta.turn <= last.endedTurn + 1);
+    const canReview = last && fresh && last.recorded && s.clock.now.day - last.day <= 7 && (s.progression.lastReviewDay === null || s.clock.now.day - s.progression.lastReviewDay >= 7);
     if (canReview) items.push(beat(`Review the recording (${SKILL_BY_ID.get(last.skillId)?.name ?? last.skillId})`, { action: 'review', skillId: last.skillId }));
     // After an auto-resolved spar the player can always step in (D-177).
-    if (last?.stakes === 'spar' && last.rematch && last.day === s.clock.now.day) items.push(beat('Play the next bout', { action: 'playNextBout' }));
+    if (fresh && last?.stakes === 'spar' && last.rematch && last.day === s.clock.now.day) items.push(beat('Play the next bout', { action: 'playNextBout' }));
     return items.length ? el('section', { class: 'box duel' }, [el('div', { class: 'box-body duel-body' }, items)]) : null;
   }
 

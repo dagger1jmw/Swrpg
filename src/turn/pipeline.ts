@@ -8,7 +8,7 @@
 // when the API reports the daily quota exhausted. Every other failure (including per-minute 429s)
 // surfaces as a TurnError for a Retry button. A failed summary leaves the chapter summaryPending.
 import type { ZodType } from 'zod';
-import { isDailyQuotaError, type ModelRouter } from '../ai/fallback';
+import { isDailyQuotaError, modelWord, type ModelRouter } from '../ai/fallback';
 import { toGeminiSchema } from '../ai/jsonSchema';
 import { CALL_SETTINGS, OVERLOAD_RETRY, PREMIUM_WAIT, THINKING_HEADROOM_TOKENS, TRUNCATION_RETRY_FACTOR, overloadDelayMs } from '../ai/models.config';
 import { AiError, type CallOptions, type CallType, type Message, type ModelProvider, type StructuredResult, type Usage } from '../ai/provider';
@@ -24,7 +24,10 @@ import { SUMMARY_RETRIES_PER_CLOSE } from '../data/memory.config';
 import { PACING_OUTPUT_CAPS } from '../data/pacing.config';
 import { normalizeAlias } from '../engine/aliases';
 import { dateFromAbsDay } from '../engine/calendar';
-import { checkNarration, combatSummary, hintsAtMission, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
+import { checkNarration, combatSummary, hintsAtMission, namesIn, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
+import { cutSentences, RANK_GUARD_SYSTEM, rankGuardCorrection, rankGuardMessages, rankGuardReason, rankGuardSchema, type RankGuardReply } from './rankGuard';
+import { selectMasterMeeting } from '../features/padawanPath/selectors';
+import { rankClaimContradiction } from '../features/ranks/selectors';
 import { selectNoMissionsRank } from '../features/duty/selectors';
 import { longPassageProseTokens } from './combatFacts';
 import { selectWounds } from '../features/health/selectors';
@@ -155,6 +158,8 @@ async function tracked<T>(deps: TurnDeps, calls: CallRecord[], opts: CallOptions
   deps.onCall?.({ callType: opts.callType, model: opts.model });
   try {
     const r = await run();
+    // A model that answers again clears its exhausted mark (m9-playtest2 item 2, D-635).
+    deps.router.clearExhausted?.(opts.model);
     calls.push({ callType: opts.callType, model: opts.model, usage: r.usage, outcome: 'ok', ms: Math.max(0, deps.wallClock().ms - t0) });
     deps.recordCall?.(opts.model, r.usage);
     return r.data;
@@ -230,9 +235,14 @@ async function callModel<T>(
         try {
           return await tracked(deps, calls, opts, () => run(opts));
         } catch (e) {
-          if (!(e instanceof AiError && e.kind === 'timeout')) throw e;
+          // A big moment's model out of quota (m9-playtest2 item 2, D-635): any 429 goes to the main model at once, never a wait or a
+          // Retry; a daily one marks it until the reset, so the next big moment skips it.
+          const limited = e instanceof AiError && e.kind === 'rateLimit';
+          if (!(e instanceof AiError && e.kind === 'timeout') && !limited) throw e;
+          if (isDailyQuotaError(e)) deps.router.markExhausted(choice.model);
           tried.add(main);
-          notes.push(`${base.callType}: ${choice.model} gave no reply in ${Math.round(PREMIUM_WAIT.timeoutMs / 1000)} s (the slow-call cap); the main model ${main} instead`);
+          notes.push(limited ? `${base.callType}: ${modelWord(choice.model)}'s ${isDailyQuotaError(e) ? 'daily limit is used up (all devices share it)' : 'rate limit was hit'}; using ${modelWord(main)} at once` : `${base.callType}: ${choice.model} gave no reply in ${Math.round(PREMIUM_WAIT.timeoutMs / 1000)} s (the slow-call cap); the main model ${main} instead`);
+          if (limited) deps.onStatus?.(`${modelWord(choice.model)}'s daily limit is used up (all devices share it); using ${modelWord(main)}`);
           const { premium: _big, ...plain } = base;
           const mainOpts: CallOptions = { ...plain, model: main };
           return await withOverloadRetry(deps, notes, main, () => tracked(deps, calls, mainOpts, () => run(mainOpts)), OVERLOAD_RETRY.retries, OVERLOAD_RETRY.busyRetries);
@@ -379,7 +389,9 @@ export async function prepareTurn(deps: TurnDeps, session: Session, input: TurnI
   const homeDays = deps.getSettings().stopOnHomeDays === true ? { homeDays: true } : {};
   // A mission's stage approach from the code's own choice (m9-missions B3).
   const missionApproach = input.kind === 'choice' && input.choice.intent.missionApproach ? { mission: input.choice.intent.missionApproach } : {};
-  const resolution = resolveTurn(deps.registry, session.state, intent, { ...missionApproach, ...(input.kind === 'beat' ? { beat: input.action } : input.kind === 'battle' ? { battle: { ...(input.orders ? { orders: input.orders } : {}), ...(input.auto !== undefined ? { auto: input.auto } : {}), ...(input.repairs ? { repairs: true } : {}), ...(input.ground ? { ground: input.ground } : {}) } } : text !== undefined ? { text } : {}), ...homeDays });
+  // A played trial scene from the Rank card (m9-playtest2 item 5, D-638): its events are the resolution.
+  const sceneOpt = input.kind === 'scene' ? { scene: { events: input.events, minutes: input.minutes } } : {};
+  const resolution = resolveTurn(deps.registry, session.state, intent, { ...missionApproach, ...sceneOpt, ...(input.kind === 'beat' ? { beat: input.action } : input.kind === 'battle' ? { battle: { ...(input.orders ? { orders: input.orders } : {}), ...(input.auto !== undefined ? { auto: input.auto } : {}), ...(input.repairs ? { repairs: true } : {}), ...(input.ground ? { ground: input.ground } : {}) } } : text !== undefined ? { text } : {}), ...homeDays });
   return { input, intent, resolution, calls, intentNotes, ...(intentReport ? { intentReport } : {}) };
 }
 
@@ -467,6 +479,11 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   const quiet = draft.combat?.quiet === true || quietBattle;
   // The narration failed and the code's own lines stand (m8-fixes E1): no events, no scene change, no narration check.
   let codeOnly = false;
+  // A trial scene the engine refused (m9-playtest2 item 5): no narration, the reason stands.
+  if (!reply && draft.scene && !draft.scene.ok) {
+    reply = { narrative: `Not now: ${draft.scene.line.replace(/^refused: /, '')}`, choices: [], scene: { moodTags: [], presentNpcRefs: [] }, events: [] };
+    codeOnly = true;
+  }
   if (!reply && quiet) reply = { narrative: quietBattle ? draft.battle!.lines.join(' ') : (draft.combat!.quietLine ?? ''), choices: [], scene: { moodTags: [], presentNpcRefs: [] }, events: [] };
   // The turn's schema parts (D-520): worked out once, for the schema sent and for the events the reply may carry.
   const turnInfo = narrativeTurnInfo(resolved, draft, pending.input);
@@ -516,7 +533,11 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const waiting = currentStage(session.state.duty.mission);
     const rolled = draft.applied.some((a) => a.event.type === 'missionStageResolved' || a.event.type === 'missionStageStarted');
     const stageWaiting = waiting && waiting.kind === 'check' && !rolled && !draft.combat ? waiting.label : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: missionScopeOf(resolved), locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place' };
+    // m9-playtest2 items 6 and 1a (D-639, D-634): a new master's meeting to tell; the answered summons' scene to stay on.
+    const meeting = selectMasterMeeting(resolved);
+    const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
+    const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting?.name ?? null, summonsScene };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, known, previous);
@@ -555,6 +576,37 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
         modelNotes.push(`narration check: ${second ? 'still contradicting RESOLVED' : 'the first reply stands and contradicts RESOLVED'} (${kindsOf(issues)}): "${still.slice(0, 160)}"; ${how}`);
         reply = { ...reply, narrative: settled.narrative };
       } else modelNotes.push('narration check: the retry is consistent');
+    }
+
+    // The rank guard (m9-playtest2 item 1b, D-634): a Flash-Lite yes/no check of the idea, on a turn with a summons, a Council scene
+    // or a skip stop, for a rank with no missions; a yes is rewritten once, a second yes has its sentences cut.
+    const guardWhy = codeOnly ? null : rankGuardReason(resolved, draft, reply.narrative, playerTextOf(pending.input));
+    if (guardWhy) {
+      const guardOpts = callOptions('guard', RANK_GUARD_SYSTEM, CALL_SETTINGS.guard.maxOutputTokens + THINKING_HEADROOM_TOKENS);
+      const ask = async (text: string): Promise<RankGuardReply | null> => {
+        try {
+          return await callModel(deps, calls, modelNotes, guardOpts, (opts) => deps.provider.generateStructured(rankGuardSchema, rankGuardMessages(resolved, text), opts));
+        } catch (e) {
+          modelNotes.push(`rank guard: the check failed (${e instanceof Error ? e.message.slice(0, 120) : 'error'}); the narration stands`);
+          return null;
+        }
+      };
+      const first = await ask(reply.narrative);
+      modelNotes.push(`rank guard (${guardWhy}): ${first === null ? 'no answer' : first.breaks ? `yes: "${(first.sentences[0] ?? '').slice(0, 160)}"; rewriting once` : 'no'}`);
+      if (first?.breaks) {
+        const fixReq = buildNarrativeRequest(resolved, draft, pending.input, session.history, { ...buildOpts(deps, 'narrative', schemas.wire, false), correction: [rankGuardCorrection(first)], ...(turnInfo.parts ? { parts: turnInfo.parts } : {}) });
+        deps.onRequest?.({ callType: 'narrative', ...fixReq });
+        try {
+          reply = await callModel(deps, calls, modelNotes, { ...callOptions('narrative', fixReq.system, budget), wireSchema: schemas.wire }, (opts: CallOptions) => deps.provider.generateStructured(schemas.parse, fixReq.messages, opts));
+        } catch (e) {
+          modelNotes.push(`rank guard: the rewrite failed (${e instanceof Error ? e.message.slice(0, 120) : 'error'})`);
+        }
+        const again = await ask(reply.narrative);
+        if (again?.breaks) {
+          reply = { ...reply, narrative: cutSentences(reply.narrative, again.sentences.length ? again.sentences : first.sentences) };
+          modelNotes.push(`rank guard: still yes after the rewrite; ${again.sentences.length || first.sentences.length} sentence(s) cut`);
+        } else modelNotes.push('rank guard: the rewrite is clean');
+      }
     }
   }
 
@@ -611,7 +663,9 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   const told = selectWorldIdsToTell(resolved);
   // The money lines this narration was shown (the economy, M8 item 5).
   const moneyTold = resolved.economy.log.filter((x) => x.toldTurn === null).length;
-  const tellEvents = [...(told.length ? [{ type: 'worldEventsTold', ids: told, turn: state.meta.turn }] : []), ...(moneyTold ? [{ type: 'economyTold', count: moneyTold, turn: state.meta.turn }] : []), ...(!quiet && selectShipsUntold(resolved) ? [{ type: 'shipsTold' }] : [])];
+  // m9-playtest2 item 6 (D-639): a narration that named the new master told the meeting; THE MASTER line ends.
+  const met = selectMasterMeeting(resolved);
+  const tellEvents = [...(met && !codeOnly && namesIn(reply.narrative, met.name) ? [{ type: 'masterMeetingTold', npcRef: met.id }] : []), ...(told.length ? [{ type: 'worldEventsTold', ids: told, turn: state.meta.turn }] : []), ...(moneyTold ? [{ type: 'economyTold', count: moneyTold, turn: state.meta.turn }] : []), ...(!quiet && selectShipsUntold(resolved) ? [{ type: 'shipsTold' }] : [])];
   if (tellEvents.length) {
     const w = applyEvents(deps.registry, state, tellEvents, { source: 'engine' });
     state = w.state;
@@ -668,6 +722,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     input: pending.input,
     draft: {
       ...(draft.battle ? { battle: draft.battle } : {}),
+      ...(draft.scene ? { scene: draft.scene } : {}),
       intent: draft.intent,
       checks: draft.checks,
       training: draft.training,
@@ -749,7 +804,18 @@ export async function summarizeChapters(deps: TurnDeps, session: Session): Promi
     deps.onRequest?.({ callType: 'summary', ...req });
     const base: BaseOptions = { ...callOptions('summary', req.system, CALL_SETTINGS.summary.maxOutputTokens + THINKING_HEADROOM_TOKENS), premium: SUMMARY_PREMIUM };
     try {
-      const data = await callModel(deps, calls, notes, base, (opts) => deps.provider.generateStructured(summaryReplySchema, req.messages, opts));
+      let data = await callModel(deps, calls, notes, base, (opts) => deps.provider.generateStructured(summaryReplySchema, req.messages, opts));
+      // m9-playtest2 item 1c (D-634): a summary that records a rank, master, posting or deployment the state does not hold is asked
+      // for once more with the contradiction named; a second contradiction is refused (the chapter stays pending).
+      const wrong = rankClaimContradiction(`${data.chapterSummary}\n${data.arcSummary}`, current.state);
+      if (wrong) {
+        notes.push(`summary check: ${wrong}; asked again once`);
+        const fix: Message[] = [...req.messages, { role: 'user', text: `CORRECTION: your summary contradicted the STATE line (${wrong}). Write both summaries again; record only what the state holds.` }];
+        const { premium: _p, ...plain } = base;
+        data = await callModel(deps, calls, notes, plain, (opts) => deps.provider.generateStructured(summaryReplySchema, fix, opts));
+        const still = rankClaimContradiction(`${data.chapterSummary}\n${data.arcSummary}`, current.state);
+        if (still) throw new Error(`summary refused: it contradicts the state (${still})`);
+      }
       const event = { type: 'chapterSummarized', chapterId: chapter.id, chapterSummary: data.chapterSummary, arcSummary: data.arcSummary };
       const r = applyEvents(deps.registry, current.state, [event], { source: 'summary' });
       if (r.rejected.length) throw new Error(`summary rejected: ${r.rejected.map((x) => x.reason).join('; ')}`);

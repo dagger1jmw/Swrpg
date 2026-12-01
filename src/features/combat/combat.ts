@@ -107,6 +107,8 @@ export const fightSummarySchema = z.object({
   /** The form fought with (recording review). */
   skillId: z.string(),
   day: z.number().int(),
+  /** The turn it ended in (m9-playtest2 item 14). Absent in older saves. */
+  endedTurn: z.number().int().optional(),
   /** Where it was fought (D-466: a won fight can count against a world condition at its place). Absent in older saves. */
   locationId: z.string().nullable().optional(),
   /** Top duelists held off (D-491): a short delay (a Master) or a long one (the top tier), never a win. */

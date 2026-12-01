@@ -45,11 +45,12 @@ describe('model fallback (D-80)', () => {
   it('header notices name the real models (D-96: "Flash" named both 3.6 and 3.8)', () => {
     const lists = { narrative: LIST, intent: ['gemini-3.5-flash-lite'], summary: ['gemini-3.5-flash-lite'], ooc: ['gemini-3.5-flash-lite'] };
     const q = markExhausted({}, 'gemini-3.8-flash', NOV16_NOON_PT);
-    expect(fallbackNotices(lists, q, EMPTY_USAGE_LOG, {}, NOV16_NOON_PT)).toEqual(['gemini-3.8-flash daily limit reached; using gemini-3.5-flash-lite until reset']);
+    // m9-playtest2 item 2 (D-635): the short names when they are unambiguous, and that every device shares the key's quota.
+    expect(fallbackNotices(lists, q, EMPTY_USAGE_LOG, {}, NOV16_NOON_PT)).toEqual(["Flash's daily limit is used up (all devices share it); using Flash-Lite"]);
     expect(fallbackNotices(lists, {}, EMPTY_USAGE_LOG, {}, NOV16_NOON_PT)).toEqual([]);
     const two = { ...lists, narrative: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] };
     const q2 = markExhausted(q, 'gemini-3.6-flash', NOV16_NOON_PT);
-    expect(fallbackNotices(two, q2, EMPTY_USAGE_LOG, {}, NOV16_NOON_PT)).toEqual(['gemini-3.6-flash, gemini-3.8-flash daily limit reached; using gemini-3.5-flash-lite until reset']);
+    expect(fallbackNotices(two, q2, EMPTY_USAGE_LOG, {}, NOV16_NOON_PT)).toEqual(["gemini-3.6-flash and gemini-3.8-flash's daily limit is used up (all devices share it); using Flash-Lite"]);
   });
 
   it('only a daily-scope 429 counts as an exhausted quota', () => {

@@ -39,6 +39,21 @@ export interface RoutinePreview {
   warnings: string[];
   /** The day's split, always stated (A4, D-592): "Order 3 h · locked 1 h · your priorities 1 h". */
   split: string;
+  /** The week's training days in words, with why they differ from the days set (m9-playtest2 item 13). */
+  weekNote?: string;
+}
+
+/** "6 training days" or "5 training days (6 a week set; 1 recovery day)" (item 13). */
+function weekNote(days: readonly { trainingDay: boolean; recovery: boolean; hoursTrained: number }[], set: number): string {
+  const train = days.filter((d) => d.trainingDay && !d.recovery).length;
+  const n = (k: number, w: string): string => `${k} ${w}${k === 1 ? '' : 's'}`;
+  const head = n(train, 'training day');
+  const rec = days.filter((d) => d.trainingDay && d.recovery).length;
+  const empty = days.filter((d) => d.trainingDay && !d.recovery && d.hoursTrained <= 0).length;
+  const want = Math.round(set * (days.length / 7));
+  if (train >= want && !empty) return head;
+  const why = [rec ? n(rec, 'recovery day') : '', empty ? `${n(empty, 'day')} with no hours left` : '', !rec && !empty ? `the ${set} days a week fall unevenly across this ${days.length}-day window` : ''].filter(Boolean).join('; ');
+  return `${head} (${set} a week set; ${why})`;
 }
 
 const EASY_DRILL_CHALLENGE = challengeFactor(-20);
@@ -72,9 +87,10 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
   const blocks = typical.items.filter((x): x is PlannedBlock => x.kind === 'train');
   const curve = projectDay(orderBlocks(blocks.filter((b) => !b.locked)).concat(blocks.filter((b) => b.locked)), afterSleep(selectMeters(s), routine.sleepHours), selectCapacities(s)).curve;
 
-  // A week through the real day loop.
+  // A week through the real day loop: seven mornings (m9-playtest2 item 13: a preview opened after today's wake planned only six, so
+  // 6 days a week set showed "5 training days").
   const wake = routine.wakeSecond;
-  const untilAbs = (s.clock.now.day + 7) * 86_400 + wake;
+  const untilAbs = (s.clock.now.day + 7 + (s.clock.now.second > wake ? 1 : 0)) * 86_400 + wake;
   const run = advanceByRoutine(registry, s, { untilAbs, reason: 'preview', jump: false });
   const weeklyXp: RoutinePreview['weeklyXp'] = [];
   for (const id of new Set([...Object.keys(s.progression.skills), ...Object.keys(run.state.progression.skills)])) {
@@ -85,7 +101,7 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
 
   const warnings: string[] = [];
   const over = run.days.filter((d) => d.endF > 1.0).length;
-  if (typical.projectedEndF > 1.0 || over) warnings.push(`Overtraining risk: ${over ? `${over} of 7 days end` : 'the typical day ends'} above f 1.0.`);
+  if (typical.projectedEndF > 1.0 || over) warnings.push(`Overtraining risk: ${over ? `${over} of 7 days end` : 'the typical day ends'} above tiredness 1.0.`);
   for (const n of typical.notes) if (/over the/.test(n)) warnings.push(n);
   // Skills that will start rusting: trained, not practiced this week, past the grace period by its end.
   const practiced = new Set(run.days.flatMap((d) => d.sessions.filter((x) => !x.refused).map((x) => x.skillId)));
@@ -116,10 +132,15 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
   // The split of the typical day (A4, D-592), and priorities that get under 1 h a week each, by name.
   const hoursOf = (pick: (b: PlannedBlock) => boolean): number => blocks.filter(pick).reduce((a, b) => a + b.hours, 0);
   const fmtH = (h: number): string => `${Math.round(h * 10) / 10} h`;
-  const order = hoursOf((b) => b.fixed && !b.locked);
+  // m9-playtest2 item 13 (D-646): the lines say what the day does. The saber class's give-back (D-592) is shown as its own part, the
+  // daily-life blocks (outside the budget, D-427) apart from the Order's, and Order plus locked over the budget is warned of.
+  const giveBack = typical.giveBack ?? 0;
+  const lifeH = hoursOf((b) => b.life === true);
+  const order = hoursOf((b) => b.fixed && !b.locked && b.life !== true) - giveBack;
   const lockedH = hoursOf((b) => b.locked === true);
   const free = hoursOf((b) => b.fill);
-  const split = `Order ${fmtH(order)} · locked ${fmtH(lockedH)} · your priorities ${fmtH(free)}`;
+  const split = `Order ${fmtH(order)}${giveBack > 0 ? `, +${fmtH(giveBack)} saber class while no priorities` : ''} · locked ${fmtH(lockedH)} · your priorities ${fmtH(free)}${lifeH > 0 ? ` · daily life ${fmtH(lifeH)} (outside the budget)` : ''}`;
+  if (order + lockedH > typical.budget + 1e-9) warnings.push(`The Order's ${fmtH(order)} and your locked ${fmtH(lockedH)} are over the day's budget of ${fmtH(typical.budget)}: they are kept, so the day runs ${fmtH(order + lockedH - typical.budget)} over and nothing is left for your priorities. Drop a locked block or raise the effort.`);
   if (routine.priorities && routine.priorities.length) {
     const weekly: Record<string, number> = {};
     for (const d of run.days) for (const x of d.sessions) if (!x.refused && x.fill) weekly[x.skillId] = (weekly[x.skillId] ?? 0) + x.hours;
@@ -136,6 +157,7 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
     curve,
     weeklyXp,
     trainingDaysPerWeek: run.days.filter((d) => d.trainingDay && !d.recovery).length,
+    weekNote: weekNote(run.days, routine.daysPerWeek),
     warnings: [...new Set(warnings)],
   };
 }

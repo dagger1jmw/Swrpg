@@ -18,7 +18,7 @@ import {
   buildRoll, caveNudge, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
   temperTrack, tournamentDay, tournamentEntrants, type MasterCandidate,
 } from './rules';
-import { selectGathering, selectMasterReason, selectSelectionEligible, selectTournamentEligible, selectTournamentOpen, selectTournaments } from './selectors';
+import { selectGathering, selectMasterMeeting, selectMasterReason, selectSelectionEligible, selectTournamentEligible, selectTournamentOpen, selectTournaments } from './selectors';
 
 type R = HandleResult<PadawanPathSlice>;
 
@@ -208,6 +208,12 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
      * trait moment, or an anger outburst; for a Proud Initiate (D-616) a humble moment (accepting correction, losing gracefully) or a
      * gloat (gloating, a taunt). The masters' choosing reads the record; it never changes a trait, stat or skill.
      */
+    /** Engine (m9-playtest2 item 6, D-639): a narration told the new master's meeting (it named them); THE MASTER line ends. */
+    masterMeetingTold: {
+      schema: z.object({ type: z.literal('masterMeetingTold'), npcRef: z.string() }),
+      sources: ['engine'],
+      handle: (slice, e) => ({ slice: { ...slice, masterMet: String(e['npcRef']) } }),
+    },
     temperShown: {
       schema: z.object({ type: z.literal('temperShown'), kind: z.enum(TEMPER_KINDS), why: z.string().min(1).max(120) }),
       sources: ['ai', 'engine'],
@@ -311,7 +317,9 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
           rng = f.rng;
           emit.push(...f.emit);
           notices.push(...f.notes);
-          interrupt ??= 'The masters choose';
+          // m9-playtest2 item 6 (D-639): the stop says a master has chosen, and who.
+          const chosen = f.slice.tournaments.at(-1)?.master?.name;
+          interrupt ??= chosen ? `A master has chosen you: ${chosen}` : 'The masters choose: no master this year';
         } else if (!pre) {
           notices.push('The Apprentice Tournament is today: fight it from the Rank card.');
           interrupt ??= 'The Apprentice Tournament';
@@ -336,7 +344,7 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
           tournaments: [...next.tournaments, { year, day, profile: null, opponents: [], chosenBy: m.name, master: { name: m.name, type: m.type, field: Math.round(m.field * 100) / 100, canonId: null }, reason, others: [], kind: 'record' as const }].slice(-10),
         };
         notices.push(reason);
-        interrupt ??= 'An absent master chooses you';
+        interrupt ??= `A master has chosen you: ${m.name}`;
       }
     }
     // The early choice's joining: the code sends the Padawan (escorted travel, a mission to the master's world), or the master
@@ -377,8 +385,11 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
     if (enc?.status === 'due') lines.push(`THE CORPS ENCOUNTER (the code's; play it, never decide it): ${enc.knight.name}, a Jedi ${enc.knight.type} ${enc.mission}, is at the character's Service Corps posting when ${enc.crisis}. The player meets the crisis (steady, bold or wait); the code decides whether the Knight chooses them.`);
     const j = pp?.joining;
     if (j && s.ranks.rank === 'padawan') lines.push(`THE ABSENT MASTER (the code's): ${j.master} chose the character early from a mission on ${j.world}; ${j.mode === 'escort' ? 'the character is sent, escorted, to join them' : `they collect the character at the mission's end (${formatDate(j.untilDay)})`}.`);
+    // m9-playtest2 item 6 (D-639): a fixed line until a narration tells the meeting (the master named), then the reason for the month.
+    const meeting = selectMasterMeeting(s);
     const reason = selectMasterReason(s);
-    if (reason) lines.push(`THE MASTER (the code's; play the meeting, never change who): ${reason}`);
+    if (meeting) lines.push(`THE MASTER (the code's; never change who): ${meeting.line}`);
+    else if (reason) lines.push(`THE MASTER (the code's; the meeting is told, never change who): ${reason}`);
     const track = temperTrack(s);
     if (track && s.ranks.rank === 'initiate' && s.character.path === 'jedi')
       lines.push(track.trait === 'proud'

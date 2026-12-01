@@ -4,6 +4,7 @@
 // skip); the code re-draws the scenes from the seed, checks the answers and applies every effect.
 import { speciesDef, trainingAge } from '../../data/species';
 import { z } from 'zod';
+import { selectFamilyLine } from './family';
 import { FORMATIVE_EVENT_BY_ID, QUIZ_LIMITS, QUIZ_SKIP_DAYS, QUIZ_SKIP_GAP_DAYS } from '../../data/formativeEvents';
 import { FEAR_FACED_TO_OVERCOME, RIVAL_SPUR, TEMPERAMENT_SHIFT_MOMENTS, TIE_NAMES, TRAIT_BY_ID } from '../../data/traits';
 import { DAYS_PER_YEAR, fromAbsSecond } from '../../engine/calendar';
@@ -353,7 +354,8 @@ export const traitsFeature: FeatureModule<TraitsSlice, GameState> = {
   },
   selectors: {},
   promptSection: (s) => {
-    const lines = selectTraitLines(s, selectPresentNpcIds(s));
+    const family = selectFamilyLine(s);
+    const lines = [...selectTraitLines(s, selectPresentNpcIds(s)), ...(family ? [family] : [])];
     return lines.length ? lines.join('\n') : null;
   },
 };

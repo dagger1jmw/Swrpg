@@ -54,8 +54,13 @@ describe('the Initiate saber curriculum (D-459)', () => {
     const at9 = formXps({ ...base, age: 9, curriculum: cur });
     expect(at9['shiiCho']).toBeGreaterThan(0);
     expect(at9['makashi'] ?? 0).toBe(0);
-    const at10 = formXps({ ...base, age: 10.001, curriculum: cur });
-    for (const f of ['makashi', 'soresu', 'ataru', 'shien', 'djemSo']) expect(at10[f]!).toBeGreaterThan(0.7 * at10['shiiCho']!);
+    // D-636: the transfer ramps over each form's first 20 hours (0.05 x 2 h a day: about 0.67 years); by 11.5 it is all there.
+    const just = formXps({ ...base, age: 10.001, curriculum: cur });
+    for (const f of ['makashi', 'soresu', 'ataru']) expect(just[f]!).toBeLessThan(0.01 * just['shiiCho']!);
+    // Shien and Djem So share a slot (0.025 each): their ramps take about 1.33 years, done by 11.5.
+    const at10 = formXps({ ...base, age: 11.5, curriculum: cur });
+    const shii10 = formXps({ ...base, age: 10, curriculum: cur })['shiiCho']!;
+    for (const f of ['makashi', 'soresu', 'ataru', 'shien', 'djemSo']) expect(at10[f]!).toBeGreaterThan(0.75 * shii10);
     // Niman last: its transfer averages Forms I, III, IV and V, already started.
     expect(at10['niman']!).toBeGreaterThan(0.5 * at10['shiiCho']!);
     // Without the curriculum (the Sith acolyte row) every Initiate form hour is Shii-Cho from the start.

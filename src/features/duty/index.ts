@@ -397,6 +397,10 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       const world = chain.find((l) => l.kind === 'planet' || l.kind === 'moon') ?? chain[0];
       if (world) next = { ...next, home: { name: world.name, planet: world.kind === 'planet' || world.kind === 'moon' ? world.name : null } };
     }
+    // m9-playtest2 item 10 (D-644): the day the character came back to the home base, for the duty card's "Off duty N days".
+    const atHomeNow = selectAtHome(s);
+    if (!atHomeNow && next.away !== true) next = { ...next, away: true };
+    else if (atHomeNow && next.away === true) next = { ...next, away: false, homeArrived: fromAbsSecond(step.toAbs).day };
     if (next.off) return { slice: next };
     const sx: GameState = { ...s, duty: next };
     const emit: GameEvent[] = [];

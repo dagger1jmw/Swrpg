@@ -2,6 +2,7 @@
 // day loop's logs, the applied events and the state before and after. The AI receives it to write the
 // narration and invents no stat outcomes. Pure.
 import { SKILL_BY_ID } from '../data/skills';
+import { FORM_TRANSFER_HOURS } from '../data/progression.config';
 import { formatDate } from '../engine/calendar';
 import { selectNpc } from '../features/npcs/selectors';
 import { selectLevel, selectRust, selectSkillXp } from '../features/progression/selectors';
@@ -34,6 +35,11 @@ export interface MontageReport {
   skills: SkillChange[];
   breakthroughs: number;
   willpowerXp: number;
+  /**
+   * New forms' fundamentals ramps this skip moved (m9-playtest2 item 3, D-636): "Makashi: fundamentals 12 of 20 h, +2,540 XP so
+   * far". Absent in older reports.
+   */
+  fundamentals?: { skillId: string; name: string; hours: number; of: number; xp: number }[];
   rust: { cleared: { skillId: string; from: number; to: number }[]; gained: { skillId: string; from: number; to: number }[] };
   /** Injuries arrive with health in M5. */
   injuries: string[];
@@ -98,6 +104,11 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
 
   const breakthroughs = run.days.reduce((a, d) => a + d.sessions.filter((s) => s.outcome === 'breakthrough').length, 0);
   const willpowerXp = round(selectSkillXp(after, 'willpower') - selectSkillXp(before, 'willpower'), 1);
+  const rampB = before.progression.formRamp ?? {};
+  const rampA = after.progression.formRamp ?? {};
+  const fundamentals = Object.entries(rampA)
+    .filter(([id, a]) => a.hours !== rampB[id]?.hours)
+    .map(([id, a]) => ({ skillId: id, name: SKILL_BY_ID.get(id)?.name ?? id, hours: round(a.hours, 1), of: FORM_TRANSFER_HOURS, xp: Math.round(a.given) }));
   const days = run.days.map((d: DayLog) => ({
     day: d.day,
     label: d.label,
@@ -123,6 +134,7 @@ export function buildMontageReport(before: GameState, run: RoutineAdvanceResult,
     skills,
     breakthroughs,
     willpowerXp,
+    ...(fundamentals.length ? { fundamentals } : {}),
     rust: { cleared, gained },
     injuries: [],
     relationships,

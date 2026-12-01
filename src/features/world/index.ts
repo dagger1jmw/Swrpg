@@ -23,7 +23,7 @@ import { selectNpcs } from '../npcs/selectors';
 import { selectRank } from '../ranks/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { openNetwork, recordAction, reviewNetwork, sceneFlag, scenesWon } from './network';
-import { handoffLines, selectCaptivityNews, selectTimelineHandoff, selectUntoldWorldEvents, selectWorldAction, selectWorldFacts, selectWorldLog } from './selectors';
+import { selectUntoldWorldEvents, selectWorldAction, selectWorldFacts, selectWorldLog } from './selectors';
 import { applyEscape, beginCaptivity, CAPTIVITY_ENDS, captivityDay, END_TEXT, RANSOM_CREDITS, type CaptivityEnd } from './captivity';
 import { blockadeCaptors, migrateBlockadesV3, recordRun, recordWatch, type RunRecorded } from './blockades';
 import { emptyWorld, migrateWorldV1, migrateWorldV2, migrateWorldV4, worldSliceSchema, type NetworkState, type WorldEvent, type WorldSlice } from './world';
@@ -73,10 +73,11 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
     refs.push(t.id);
     summary = summary.replace('{thread}', t.title);
   }
-  // A significant event's content is the code's, from state and fitted to the rank (A6, D-595); the stop's reason stays the kind's.
+  // A significant event's content is the code's, from state and fitted to the rank (A6, D-595); the stop's reason is the same words
+  // (m9-playtest2 item 1d, D-634: the live stop line and the card agree).
   if (significant) {
     const c = significantContent(s, pick.id, day, { summary, refs });
-    return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: summary };
+    return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: c.summary };
   }
   return { event: { day, kind: pick.id, significant, refs, summary }, rng: r };
 }
@@ -127,6 +128,16 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
       },
     },
     /** The pipeline marks the events a narration told (after the turn commits its reply). */
+    /** Engine (m9-playtest2 item 1a, D-634): the player answered the engine's summons; its scene is played this turn. */
+    summonsAnswered: {
+      schema: z.object({ type: z.literal('summonsAnswered'), id: z.string(), turn: z.number().int().min(0) }),
+      sources: ['engine'],
+      handle: (slice, e) => {
+        const id = String(e['id']);
+        if (!slice.log.some((x) => x.id === id && x.kind === 'summons')) return { reject: `no summons ${id}` };
+        return { slice: { ...slice, log: slice.log.map((x) => (x.id === id ? { ...x, answeredTurn: Number(e['turn']) } : x)) } };
+      },
+    },
     worldEventsTold: {
       schema: z.object({ type: z.literal('worldEventsTold'), ids: z.array(z.string()), turn: z.number().int().min(0) }),
       sources: ['engine'],
@@ -335,15 +346,15 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     return { slice: next, rng: r.rng, ...(emit.length ? { emit, notices } : {}), ...(interrupt !== undefined ? { interrupt } : {}) };
   },
   selectors: { log: selectWorldLog, untold: selectUntoldWorldEvents },
+  // The rolled events, hand-offs and captivity news are written by the context's story-flow lines (m9-playtest2, D-648): this section
+  // holds only the engine's summons.
   promptSection: (s) => {
-    const untold = selectUntoldWorldEvents(s);
-    const rolled = untold.length
-      ? [`WORLD EVENTS TO TELL (engine-rolled; narrate them, never invent outcomes beyond them): ${untold.map((e) => `${e.id} ${e.significant ? '[significant] ' : ''}${e.summary}${e.refs.length ? ` (${e.refs.join(', ')})` : ''}`).join('; ')}`]
-      : [];
     // The engine's own summons (A6, D-595): who, why and where are the code's; told until it is a day old.
-    const summons = s.world.log.filter((e) => e.kind === 'summons' && e.day >= s.clock.now.day - 1).map((e) => `SUMMONS (the code's; who, why and where are fixed, and it is never a mission or a posting): ${e.summary}.`);
-    const lines = [...rolled, ...summons, ...handoffLines(selectTimelineHandoff(s, network)), ...selectCaptivityNews(s)];
-    return lines.length ? lines.join('\n') : null;
+    // Answered this turn (m9-playtest2 item 1a, D-634): the scene itself, fixed; the narration stays on it.
+    const summons = s.world.log
+      .filter((e) => e.kind === 'summons' && (e.answeredTurn === s.meta.turn || (e.answeredTurn === undefined && e.day >= s.clock.now.day - 1)))
+      .map((e) => (e.answeredTurn === s.meta.turn ? `SCENE (the code's; the character answers the summons: tell exactly this scene, who, why and where as given, and stay on it; it is never a mission, a posting, a promotion or a master): ${e.summary}.` : `SUMMONS (the code's; who, why and where are fixed, and it is never a mission or a posting): ${e.summary}.`));
+    return summons.length ? summons.join('\n') : null;
   },
 });
 

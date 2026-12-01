@@ -54,7 +54,8 @@ describe('Niman (D-121)', () => {
     const plan = resolveTraining(s, { activityId: 'nimanBasics', hours: 1, teacherId: 'npc:x' });
     if (!plan.ok) throw new Error(plan.reason);
     const t = (plan.events[0] as { transfer?: Record<string, number> }).transfer!['niman']!;
-    expect(t).toBeCloseTo(FORM_TRANSFER_SHARE * xpForLevel(29), 6);
+    // D-636: the first hour of the 20-hour ramp.
+    expect(t).toBeCloseTo((FORM_TRANSFER_SHARE * xpForLevel(29)) / 20, 6);
     expect(plan.card.notes.some((n) => n.includes('average of Forms I, III, IV and V'))).toBe(true);
   });
 });

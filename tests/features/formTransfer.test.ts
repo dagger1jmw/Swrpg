@@ -3,7 +3,7 @@
 import { windowSums } from '../../src/engine/paceStore';
 import { TEST_YEAR } from '../support/dates';
 import { describe, expect, it } from 'vitest';
-import { FORM_TRANSFER_SHARE } from '../../src/data/progression.config';
+import { FORM_TRANSFER_HOURS, FORM_TRANSFER_SHARE } from '../../src/data/progression.config';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { xpForLevel } from '../../src/engine/curve';
 import { resolveTraining } from '../../src/features/progression/selectors';
@@ -34,22 +34,32 @@ function train(s: GameState, activityId: string, extra: Record<string, unknown> 
 }
 
 describe('fundamentals transfer at run time (D-119)', () => {
-  it('a new form (Makashi, with a teacher) starts at 0.75 x the highest form, once, outside the pace window', () => {
+  // m9-playtest2 item 3 (D-636): the transfer is spread over the form's first 20 hours, 1/20 of it each hour; the total unchanged.
+  it('a new form (Makashi, with a teacher) moves 1/20 of the way to 0.75 x the highest form each hour for 20 h, outside the pace window', () => {
     const s0 = padawan();
     expect(s0.progression.formsStarted.sort()).toEqual(['ataru', 'shiiCho', 'soresu']);
     const highest = s0.progression.skills['shiiCho']!.xp;
     const first = train(s0, 'makashiBasics');
     const transfer = (first.event['transfer'] as Record<string, number>)['makashi']!;
-    expect(transfer).toBeCloseTo(FORM_TRANSFER_SHARE * highest, 6);
+    expect(transfer).toBeCloseTo((FORM_TRANSFER_SHARE * highest) / FORM_TRANSFER_HOURS, 6);
     const credited = (first.event['credited'] as Record<string, number>)['makashi']!;
     expect(first.state.progression.skills['makashi']!.xp).toBeCloseTo(transfer + credited, 6);
     expect(first.state.progression.formsStarted).toContain('makashi');
+    expect(first.state.progression.formRamp?.['makashi']?.hours).toBe(1);
     // The pace window holds only the session's credited XP, not the transfer.
     expect(windowSums(first.state.progression.paceWindow['makashi'], first.state.clock.now.day).xp).toBeCloseTo(credited, 3); // kept to 0.001 (opt-1 F)
-    expect(first.plan.ok && first.plan.card.notes.some((n) => n.includes('fundamentals transfer'))).toBe(true);
+    expect(first.plan.ok && first.plan.card.notes.some((n) => /fundamentals transfer: Makashi 1 of 20 h/.test(n))).toBe(true);
 
-    const second = train(first.state, 'makashiBasics');
-    expect(second.event['transfer']).toBeUndefined();
+    let s = first.state;
+    let total = transfer;
+    for (let h = 2; h <= FORM_TRANSFER_HOURS; h++) {
+      const t = train(s, 'makashiBasics');
+      total += (t.event['transfer'] as Record<string, number>)['makashi']!;
+      s = t.state;
+    }
+    expect(total).toBeCloseTo(FORM_TRANSFER_SHARE * highest, 6);
+    expect(s.progression.formRamp?.['makashi']?.hours).toBe(FORM_TRANSFER_HOURS);
+    expect(train(s, 'makashiBasics').event['transfer']).toBeUndefined();
   });
 
   it('forms already started and Force abilities never get a transfer', () => {
@@ -93,7 +103,8 @@ describe('Shii-Cho gets the transfer like any other form (D-173)', () => {
     const plan = resolveTraining(s0, { activityId: 'shiiChoBasics', hours: 1, source: { kind: 'peers' } });
     expect(plan.ok, plan.ok ? '' : plan.reason).toBe(true);
     const transfer = ((plan.ok ? plan.events[0] : {}) as Record<string, unknown>)['transfer'] as Record<string, number>;
-    expect(transfer['shiiCho']).toBeCloseTo(FORM_TRANSFER_SHARE * xpForLevel(90), 6);
+    // D-636: the first hour brings 1/20 of it; the gate reads the fundamentals the ramp is bringing.
+    expect(transfer['shiiCho']).toBeCloseTo((FORM_TRANSFER_SHARE * xpForLevel(90)) / FORM_TRANSFER_HOURS, 6);
     // Without a teacher and without a transfer to lift it (a fresh student), Shii-Cho basics stays gated.
     const fresh = createInitialState<GameState>(REGISTRY, {
       campaignId: 'c',

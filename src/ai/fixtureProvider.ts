@@ -49,6 +49,11 @@ export function createFixtureProvider(steps: readonly FixtureStep[]): FixturePro
     remaining: () => queue.length,
     async generateStructured<T>(schema: ZodType<T>, messages: readonly Message[], opts: CallOptions): Promise<StructuredResult<T>> {
       calls.push({ opts, messages: [...messages] });
+      // The rank guard (m9-playtest2 item 1b): a guard call with no scripted guard reply next answers "no" without using a step, so
+      // tests that script only the story's calls keep their steps.
+      if (opts.callType === 'guard' && queue[0]?.callType !== 'guard') {
+        return { data: parseStructured(schema, JSON.stringify({ breaks: false, sentences: [] }), usageOf(undefined)), usage: usageOf(undefined), finishReason: 'stop', model: opts.model };
+      }
       const step = queue.shift();
       if (!step) throw new Error(`Fixture provider: no response left for a ${opts.callType} call`);
       if (step.callType && step.callType !== opts.callType) {

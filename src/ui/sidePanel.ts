@@ -11,6 +11,7 @@ import type { TurnInput, TurnRecord } from '../turn/record';
 import { ACTIVITIES, ACTIVITY_BY_ID, INTENSITIES, type ActivityDef } from '../data/activities';
 import { archetypeDef } from '../data/archetypes';
 import { FORM_IDS, SKILLS, SKILL_BY_ID } from '../data/skills';
+import { selectPlanForms } from '../features/routines/selectors';
 import { PRIME_H } from '../data/ageing.config';
 import { SPECIES_BY_ID, speciesDef } from '../data/species';
 import { FACTIONS, NPC_ROLES, SPECIES as SPECIES_IDS } from '../data/entities.config';
@@ -251,6 +252,17 @@ function routineCard(p: SidePanelProps): HTMLElement {
   ]);
 }
 
+/** The sheet's forms (m9-playtest2 item 14): every form started, in the plan or the routine, or at level 1 or more. */
+function sheetForms(s: GameState, views: readonly SkillView[]): string[] {
+  const c = selectCharacter(s);
+  const plan = selectPlanForms(s);
+  const priorities = new Set((s.routines.active.priorities ?? []).map((p) => p.skillId));
+  const level = (id: string): number => views.find((v) => v.id === id)?.levelExact ?? 0;
+  return FORM_IDS.filter((id) => level(id) >= 1 || s.progression.formsStarted.includes(id) || (plan[id] ?? 0) > 0 || priorities.has(id))
+    .sort((a, b) => level(b) - level(a))
+    .map((id) => `${SKILL_BY_ID.get(id)?.name ?? id}${id === c.mainFormId ? ' (main)' : id === c.secondFormId ? ' (second)' : ''}`);
+}
+
 /**
  * The Order card (M7 §15, D-424 and D-430): rank, standing, the master and Padawan, and the trials. Every button sends a
  * player event the engine checks (trialAttempted, trialFailureChoice, masterSet, apprenticeTaken, apprenticeKnighted);
@@ -264,14 +276,18 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
   const masters = npcs.filter((n) => ['jediMaster', 'jediKnight', 'sithLord'].includes(n.role));
   const pupils = npcs.filter((n) => ['padawan', 'sithAcolyte', 'initiate'].includes(n.role));
   const send = (e: GameEvent): void => p.playerEvents([e]);
+  // A trial is a played scene (m9-playtest2 item 5, D-638): the turn applies it, the engine log shows its checks, the narrator tells it.
+  const playTrial = (label: string, e: GameEvent, minutes: number): void => p.act({ kind: 'scene', label, events: [e], minutes });
   const trials = (s.ranks.rank === 'initiate' ? ['initiate'] : s.ranks.rank === 'padawan' ? [...KNIGHT_TRIAL_IDS] : []) as TrialId[];
   const trialRow = (t: TrialId): HTMLElement => {
     const rec = s.ranks.trials[t];
     const block = selectTrialBlock(s, t);
     const status = rec?.passed ? 'passed' : rec?.fails ? `failed ${rec.fails}x` : 'not attempted';
+    // Knight Trial buttons only once the rank can attempt them (m9-playtest2 item 14).
+    const hideButton = t !== 'initiate' && block !== null;
     // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
     return el('div', {}, [
-      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => send({ type: 'trialAttempted', trial: t }) } })]),
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed || hideButton ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => playTrial(`Attempt the ${TRIALS[t].name}`, { type: 'trialAttempted', trial: t }, 90) } })]),
       !rec?.passed && block ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
     ]);
   };
@@ -293,9 +309,11 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       selectMayTakePadawan(s) && !s.ranks.apprenticeId ? select('Take a Padawan', pupils, (id) => send({ type: 'apprenticeTaken', npcRef: id })) : null,
       s.ranks.apprenticeId ? el('button', { text: 'Your Padawan is knighted', on: { click: () => send({ type: 'apprenticeKnighted' }) } }) : null,
       s.ranks.corps ? kv('Service Corps', s.ranks.corps) : null,
-      ...trials.map(trialRow),
+      ...(trials.some((t) => t !== 'initiate') && trials.every((t) => t === 'initiate' || (selectTrialBlock(s, t) !== null && !s.ranks.trials[t]))
+        ? [el('div', { class: 'hint', text: 'The Knight Trials: not open to you yet.' })]
+        : trials.map(trialRow)),
       // The Padawan path (m9-padawan-path, D-604 to D-607): the Gathering, the build, the tournament, the master's reason.
-      ...padawanPathRows(s, send, p.busy),
+      ...padawanPathRows(s, send, p.busy, playTrial),
       s.ranks.pendingChoice
         ? el('div', { class: 'kv' }, ['A third failure: ', ...([['serviceCorps', 'Service Corps'], ['remainPadawan', 'Remain a Padawan in service'], ['leaveOrder', 'Leave the Order']] as const).map(([c, label]) => el('button', { text: label, on: { click: () => send({ type: 'trialFailureChoice', choice: c }) } }))])
         : null,
@@ -347,7 +365,8 @@ function character(p: SidePanelProps): HTMLElement[] {
       kv('Path', `${c.path}, ${archetypeDef(c.archetype).name}`),
       kv('Rank', selectRankName(s)),
       kv('Training', c.trainingStartAge === null ? 'untrained' : `since age ${c.trainingStartAge}`),
-      kv('Forms', [c.mainFormId, c.secondFormId].filter((x): x is string => !!x).map((x) => SKILL_BY_ID.get(x)?.name ?? x).join(', ') || 'none'),
+      // Every form in training or above level 1 (m9-playtest2 item 14), highest first; the main and second forms marked.
+      kv('Forms', sheetForms(s, views).join(', ') || 'none'),
       // The form plan (m9-playtest-fixes A13, D-601): an Initiate's training is the curriculum, the plan waits for Padawan; changeable
       // any time with the same editor as creation.
       ...formPlanRows(s, p),
@@ -677,7 +696,7 @@ function formPlanRows(s: GameState, p: { playerEvents(events: GameEvent[]): void
 }
 
 /** The Rank card's Padawan path rows: the cave's choice, the design screen, the rebuild date, the tournament and the master's reason. */
-function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boolean): (HTMLElement | null)[] {
+function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boolean, playTrial: (label: string, e: GameEvent, minutes: number) => void): (HTMLElement | null)[] {
   const g = selectGathering(s);
   const rows: (HTMLElement | null)[] = [];
   if (g?.status === 'due' && g.obstacle) {
@@ -701,7 +720,7 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
       g.status === 'trialBuild' ? el('div', { class: 'hint', text: 'The second Initiate Trial: build your lightsaber (no Gathering before the Ruusan Reformation). A failed build fails this attempt at the Trials.' }) : null,
       el('div', { class: 'hint', text: 'Design the hilt (a curved hilt suits Makashi; the rest is your own look). The build is a test of Force Control.' }),
       el('div', { class: 'train-row' }, [style, material, length, emitter]),
-      el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : g.status === 'trialBuild' ? 'Build the lightsaber (the second trial)' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => send({ type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } as never }) } }),
+      el('button', { class: 'small', text: g.status === 'rebuild' ? 'Keep this design for the rebuild' : g.status === 'trialBuild' ? 'Build the lightsaber (the second trial)' : 'Build the lightsaber', attrs: busy ? { disabled: 'true' } : {}, on: { click: () => { const e = { type: 'lightsaberDesigned', design: { style: style.value, material: material.value, length: length.value, emitter: emitter.value } } as never as GameEvent; if (g.status === 'rebuild') send(e); else playTrial(g.status === 'trialBuild' ? 'Build the lightsaber (the second trial)' : 'Build the lightsaber', e, 240); } } }),
     );
   }
   // The tournament is played on the duel panel, round by round (D-608); Resolve to end there resolves the rest of a round.

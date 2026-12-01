@@ -5,7 +5,7 @@
 // seed (campaign, day, kind), so the campaign's dice are not moved by it. The lists are invented.
 import { nextFloat, seedRng } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
-import { selectHomeBase } from '../duty/selectors';
+import { selectAtHome, selectHomeBase } from '../duty/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectNpc, selectNpcs } from '../npcs/selectors';
 import { selectTrialBlock } from '../ranks/selectors';
@@ -53,6 +53,16 @@ const TROUBLE: Readonly<Record<string, readonly string[]>> = {
   away: ['a brawl in the street', 'a speeder crash nearby', 'a fire in a nearby building', 'a thief caught in the crowd'],
 };
 
+/** Where in the home base a summons calls the character (m9-playtest2 item 14): read from its reason (invented). */
+function placeFor(why: string): string {
+  if (/archives/i.test(why)) return 'the Archives';
+  if (/fountains/i.test(why)) return 'the Room of a Thousand Fountains';
+  if (/younglings|youngest clan|teach a clan/i.test(why)) return 'the clan rooms';
+  if (/force control|overseers|standing/i.test(why)) return /overseers|standing/i.test(why) ? 'the Overseers’ hall' : 'the meditation chambers';
+  if (/forms|training halls|battlemaster|warblade|conduct/i.test(why)) return 'the training halls';
+  return 'their quarters';
+}
+
 export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }): EventContent {
   const [u] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:${kind}:content`));
   const rank = s.ranks.rank;
@@ -64,7 +74,11 @@ export function significantContent(s: GameState, kind: string, day: number, base
     // The Trials opening is the summons when they have just opened for an Initiate (A9).
     const trials = rank === 'initiate' && selectTrialBlock(s, 'initiate') === null;
     const why = trials ? 'the Initiate Trials are open to you' : pick(REASONS[rank] ?? REASONS['other']!, u);
-    return { summary: `${who.name} summons the character to ${where}: ${why}`.slice(0, 200), answer: `Answer the summons (${who.name})`.slice(0, 80), refs: who.id ? [who.id] : [] };
+    // Already there (m9-playtest2 item 14): "to the training halls", never "to the Jedi Temple" while at the Temple.
+    const there = selectAtHome(s);
+    const place = there ? placeFor(why) : where;
+    const sum = `${who.name.charAt(0).toUpperCase()}${who.name.slice(1)} summons you to ${place}: ${why}`;
+    return { summary: sum.slice(0, 200), answer: `Answer the summons (${who.name})`.slice(0, 80), refs: who.id ? [who.id] : [] };
   }
   if (kind === 'visitor') {
     const news = pick(NEWS[rank] ?? NEWS['other']!, u);

@@ -85,7 +85,8 @@ describe('A6: the engine’s own summons', () => {
     const s = (await jared('a6')).state;
     for (let day = 0; day < 40; day++) {
       const c = significantContent(s, 'summons', s.clock.now.day + day, { summary: 'The character is summoned', refs: [] });
-      expect(c.summary).toMatch(/Jedi Temple/);
+      // m9-playtest2 item 14: already at the Temple, the summons names a place inside it, never "to the Jedi Temple".
+      expect(c.summary).toMatch(/summons you to (?:the training halls|the Archives|the Room of a Thousand Fountains|the clan rooms|the meditation chambers|their quarters):/);
       expect(hintsAtMission(c.summary, { noMissions: true, engineSummons: true }), c.summary).toBe(false);
       expect(c.answer).toMatch(/^Answer the summons/);
       const v = significantContent(s, 'visitor', s.clock.now.day + day, { summary: 'Kalo arrives with urgent news', refs: [] });
@@ -123,9 +124,10 @@ describe('A9: the Trials, told and skippable to', () => {
   it('the block reason and the day count for "Skip until the Trials open"', async () => {
     const s = (await jared('a9')).state;
     expect(selectTrialBlock(s, 'initiate')).toMatch(/^the Initiate Trials open when you have: age 10/);
+    // m9-playtest2 item 4 (D-637): the skip runs to the Council of Reassignment's age, and stops on the Trials notice.
     const days = selectDaysUntilTrialsOpen(s)!;
-    expect(days).toBeGreaterThan(2 * 368);
-    expect(days).toBeLessThan(3 * 368);
+    expect(days).toBeGreaterThan(5 * 368);
+    expect(days).toBeLessThan(6 * 368);
   });
 });
 

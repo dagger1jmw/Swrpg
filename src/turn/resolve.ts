@@ -1,5 +1,6 @@
 // Step b of the turn (architecture §4): RESOLVE. Pure. Produces the frozen TurnDraft once; every
 // retry of the narration reuses it, so dice are never re-rolled.
+import { summonsAnswered } from './skipAhead';
 import { CHECK_RULES, DEFAULT_CHECK_SKILL, type ActionType } from '../data/checks.config';
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
 import { JUMP_LEVELS, PACING_LEVELS, PACING_RANGES, type JumpLevel, type PacingLevel } from '../data/pacing.config';
@@ -112,6 +113,8 @@ export interface TurnDraft {
   readonly hold?: HoldTurn;
   /** A ship battle's turn or round (m8-ship-battles, D-517): the code's lines, the big moments, the wrap-up; absent otherwise. */
   readonly battle?: BattleDraft;
+  /** A played trial scene (m9-playtest2 item 5, D-638): the engine's result line for the narrator; absent otherwise. */
+  readonly scene?: { line: string; ok: boolean };
   /** The level the narration is written at (the jump's level for a jump). */
   readonly pacingLevel: PacingLevel;
   readonly notices: readonly string[];
@@ -218,6 +221,20 @@ export function trainingRequest(intent: Intent): Omit<TrainingRequest, 'hours'> 
   };
 }
 
+/** Reading a message handed over takes minutes (item 12; invented). */
+const READING_SECONDS = 10 * 60;
+/** Words that read something handed to the character (item 12; invented list). */
+const READ_HANDED = /\b(?:read|reads|reading|look(?:s|ing)?\s+over|scan(?:s|ning)?|skim(?:s|ming)?|review(?:s|ing)?|stud(?:y|ies|ying)|go(?:es)?\s+over|open(?:s|ing)?|check(?:s|ing)?)\b[^.!?]{0,60}\b(?:datapads?|messages?|letters?|notes?|holomessages?|holo-messages?|dispatch(?:es)?|missives?|flimsi\w*|summons|orders)\b/i;
+/**
+ * The intent reads a datapad or message handed over (m9-playtest2 item 12, D-642): a study, investigate or other action whose
+ * words say so, with no activity, skill or span of its own (a named study session stays a session).
+ */
+export function readsHandedText(intent: Intent, text: string | undefined): boolean {
+  if (!text || !['study', 'investigate', 'other'].includes(intent.actionType)) return false;
+  if (intent.activity?.activityId || intent.requestedSpan) return false;
+  return READ_HANDED.test(text);
+}
+
 /** The text says to go on as before (D-179). */
 function saysContinue(text: string): boolean {
   const t = ` ${text.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/ +/g, ' ')} `;
@@ -236,7 +253,7 @@ function isSparringActivityIntent(intent: Intent | null): boolean {
   return id !== undefined && ACTIVITY_BY_ID.get(id)?.sparring === true;
 }
 
-export function resolveTurn(registry: Registry<GameState>, initial: GameState, intent: Intent | null, opts: { beat?: CombatActionInput; text?: string; homeDays?: boolean; mission?: string; battle?: { orders?: Readonly<Record<string, unknown>>; auto?: boolean; repairs?: boolean; ground?: GroundInput } } = {}): Resolution {
+export function resolveTurn(registry: Registry<GameState>, initial: GameState, intent: Intent | null, opts: { beat?: CombatActionInput; text?: string; homeDays?: boolean; mission?: string; battle?: { orders?: Readonly<Record<string, unknown>>; auto?: boolean; repairs?: boolean; ground?: GroundInput }; scene?: { events: readonly unknown[]; minutes: number } } = {}): Resolution {
   let state = initial;
   const report: string[] = [];
   const applied: AppliedEvent[] = [];
@@ -251,6 +268,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   let narrationLevel: PacingLevel | null = null;
   let hold: HoldTurn | null = null;
   let battle: BattleDraft | null = null;
+  let scene: { line: string; ok: boolean } | null = null;
 
   const finish = (): Resolution => {
     // Missions after the turn (m9-missions B3, B4, B6, B8): the trip's end moves the character, a stage's fight or battle that ended
@@ -274,6 +292,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       ...(travel ? { travel } : {}),
       ...(hold ? { hold } : {}),
       ...(battle ? { battle } : {}),
+      ...(scene ? { scene } : {}),
       pacingLevel: narrationLevel ?? selectPacingLevel(state),
       notices: Object.freeze(notices),
       report: Object.freeze(report),
@@ -325,6 +344,29 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     narrationLevel = 'moment';
     return finish();
   }
+  // A played trial scene (m9-playtest2 item 5, D-638): the player's events are the resolution (the engine checks and rolls them), a
+  // short scene's time passes, and the narrator gets the result line.
+  if (opts.scene) {
+    const done = apply([...opts.scene.events], 'player');
+    const notes = done.flatMap((a) => a.notes);
+    const why = rejected.map((r) => r.reason).join('; ');
+    scene = done.length ? { line: notes.join('; ') || 'done', ok: true } : { line: `refused: ${why}`, ok: false };
+    if (done.length) {
+      for (const n of notes) if (/PASSED|FAILED|first test passed|lightsaber is built|build fails|holds|rebuil/i.test(n)) notices.push(n.charAt(0).toUpperCase() + n.slice(1));
+      const seconds = Math.max(60, Math.round(opts.scene.minutes * 60));
+      const adv = advanceTime(registry, state, { seconds, reason: 'the trial', source: 'turnDraft', requested: seconds, occupation: 'activity' });
+      state = adv.state;
+      applied.push(...adv.applied);
+      rejected.push(...adv.rejected);
+      notices.push(...adv.notices);
+      timeAdvanced = { seconds: adv.secondsAdvanced, requested: seconds, reason: 'the trial' };
+    }
+    narrationLevel = 'scene';
+    return finish();
+  }
+  // Answering the engine's summons (m9-playtest2 item 1a, D-634): the summons is marked answered; its scene is the SCENE line.
+  const answering = summonsAnswered(state, opts.text);
+  if (answering) apply([{ type: 'summonsAnswered', id: answering.id, turn: state.meta.turn }]);
   let started = false;
   // The fight's start notes (terrain accidents of the first bout, D-184) reach the narration with the exchanges.
   const startNotes: string[] = [];
@@ -334,6 +376,15 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   }
   // A fight intent starts a duel directly: its single entry point (D-29); fights are duels, not a check (M5).
   const npcTargets = intent ? intent.targets.filter((t) => selectNpc(state, t) !== null) : [];
+  // A request to spar with a partner (m9-playtest2 item 8, D-641) is handled once: the code's spar on the duel panel, resolved like a
+  // montage as sparring asked for as an activity (D-177), never also a "Combat sparring (partner)" training session (and no
+  // narrator spar on top: the fight is already the code's).
+  const sparRequest = !state.combat.active && !state.combat.hold && intent?.actionType === 'train' && isSparringActivityIntent(intent) && npcTargets.length > 0 && decideStakes(state, { opponentRefs: npcTargets, byPlayer: false, asked: 'spar' }).stakes === 'spar';
+  if (sparRequest) {
+    startNotes.push('a request to spar: the spar only, no training session (m9-playtest2 item 8)');
+    startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: 'spar' }]).flatMap((a) => a.notes));
+    started = state.combat.active !== null;
+  }
   if (!state.combat.active && !state.combat.hold && intent?.actionType === 'fight' && npcTargets.length) {
     // The code decides the stakes from state (m9-playtest-fixes A1, D-589): a sparring partner in a training place is a spar; a
     // hostile, a traitor or the player striking for real is a real fight.
@@ -454,8 +505,11 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       if (narrationLevel !== selectPacingLevel(state)) apply([{ type: 'pacingSet', level: narrationLevel }]);
       return finish();
     }
+    // Reading a datapad or message handed over (m9-playtest2 item 12, D-642): a few minutes, no training session and no XP.
+    const reading = readsHandedText(intent, opts.text);
+    if (reading) report.push('reading a datapad or message: a few minutes, no training (m9-playtest2 item 12)');
     // A train / study intent with an activity (or a skill with a default activity) is a session (M3).
-    const trainingReq = trainingRequest(intent);
+    const trainingReq = reading ? null : trainingRequest(intent);
     // A span of days with no activity named follows the routine (a montage or /skip): nothing to report there (issue 20).
     if ((intent.actionType === 'train' || intent.actionType === 'study') && !trainingReq && !intent.requestedSpan) report.push('no activity or skill named: nothing trained');
 
@@ -463,6 +517,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     let spanSeconds: number | null = null;
     if (intent.requestedSpan) spanSeconds = spanToSeconds(intent.requestedSpan);
     else if (intent.actionType === 'sleep') spanSeconds = DEFAULT_SLEEP_SECONDS;
+    else if (reading) spanSeconds = READING_SECONDS;
     else if (trainingReq) spanSeconds = DEFAULT_TRAINING_HOURS * 3600;
     if (spanSeconds === null && isJumpLevel(intent.requestedPacing)) spanSeconds = DEFAULT_JUMP_DAYS[intent.requestedPacing] * 86_400;
     // Travel between map worlds (M7, D-405): the engine's trip time, or no time when the trip is refused.

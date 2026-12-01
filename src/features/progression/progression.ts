@@ -68,6 +68,11 @@ export const progressionSliceSchema = z.object({
   /** Lightsaber forms whose fundamentals transfer has happened (once per form, D-119). */
   formsStarted: z.array(z.string()),
   /**
+   * The fundamentals ramps still running (m9-playtest2 item 3, D-636): per form, the transfer's target, the hours trained in it
+   * toward FORM_TRANSFER_HOURS and the XP given so far. Absent or no entry: a started form's transfer is complete (old saves).
+   */
+  formRamp: z.record(z.string(), z.object({ target: z.number().min(0), hours: z.number().min(0), given: z.number().min(0) })).optional(),
+  /**
    * The Padawan specialty transfer (D-460): the form it went to once a Jedi Padawan trained the main form, 'creation' for
    * a character created past Initiate (the closed form already holds it); absent or null = not yet.
    */

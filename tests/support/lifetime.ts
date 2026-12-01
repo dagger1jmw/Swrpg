@@ -782,7 +782,8 @@ export function runLifetime(p: LifeProfile, years: number, opts: LifetimeOpts = 
     for (const a of r?.applied ?? []) {
       if (a.event.type !== 'activityResolved') continue;
       const d119 = (a.event['transfer'] as Record<string, number> | undefined) ?? {};
-      for (const [f, x] of Object.entries(d119)) transfers[f] = { age, xp: x };
+      // The transfer arrives over the form's first 20 hours (m9-playtest2 item 3, D-636): the age is its start, the XP the sum.
+      for (const [f, x] of Object.entries(d119)) transfers[f] = { age: transfers[f]?.age ?? age, xp: (transfers[f]?.xp ?? 0) + x };
       // The Padawan specialty transfer (D-460) is a transfer too: outside the yearly and phase XP (not in the D-119 log).
       const tr = { ...d119 };
       const sp = a.event['specialty'] as { form: string; xp: number } | undefined;

@@ -114,6 +114,12 @@ export const dutySliceSchema = z.object({
   status: z.enum(['home', 'mission']),
   /** The day the status began: home since the last mission ended (or the campaign began), on a mission since its assignment. */
   since: z.number().int(),
+  /**
+   * m9-playtest2 item 10 (D-644): away from the home base at the last midnight, and the day the character last came back to it.
+   * Absent in older saves (read as at home, never away).
+   */
+  away: z.boolean().optional(),
+  homeArrived: z.number().int().optional(),
   mission: missionSchema.nullable(),
   /** The day after a mission's end: a home day whatever the setting (opt-2 D5b). */
   homeDay: z.number().int().nullable(),

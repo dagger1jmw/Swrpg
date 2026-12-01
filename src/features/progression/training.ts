@@ -8,7 +8,7 @@ import { ACCELERATED_PATH, FORCE_RICH_FACTOR, FRONT_PACE, INSTRUCTOR_SHARE, INTE
 import { forceFraction } from '../../engine/forceMeter';
 import { sparringE, splitDrillXp, type SparE } from '../../engine/appliedExperience';
 import { ACTIVITIES, ACTIVITY_BY_ID, DRILL_RATINGS, DRILL_RATING_NAMES, isPhysicalActivity, type ActivityDef, type Intensity, type Unlock } from '../../data/activities';
-import { FORM_TRANSFER_SHARE, PASSION_DARK_PRESSURE_PER_HOUR, STEP_HOURS } from '../../data/progression.config';
+import { FORM_TRANSFER_HOURS, FORM_TRANSFER_SHARE, PASSION_DARK_PRESSURE_PER_HOUR, STEP_HOURS } from '../../data/progression.config';
 import { CATEGORY_RULES, FORM_IDS, SKILL_BY_ID } from '../../data/skills';
 import { WARS } from '../../data/wars';
 import { JARKAI_NIMAN_MIN } from '../../data/formMatchups';
@@ -31,7 +31,7 @@ import { ageFactor } from '../../engine/ageFactor';
 import { pickDrillRating, type Effort } from '../../engine/challenge';
 import { FORCE_XP_TRIAL } from '../../engine/forceXpTrial';
 import { forceSessionRating, recordChallenge, trialMeditation } from './forceXpTrialHook';
-import { transferXp } from '../../engine/forms';
+import { fmtRampHours, rampPending, rampStep, transferXp, type FormRamp } from '../../engine/forms';
 import { saberGateOpen } from '../../data/initiateCurriculum';
 import { selectSpillGate } from './spillGate';
 import { computeTrainingXp, type SessionSplit, type TrainingResult } from '../../engine/computeXp';
@@ -198,6 +198,8 @@ interface UnlockCtx {
   partner: boolean;
   /** The fundamentals transfer this session would give (D-119): level gates read the level after it (D-173). */
   transfer: Readonly<Record<string, number>>;
+  /** The fundamentals ramps after this session (D-636). */
+  ramp: Readonly<Record<string, FormRamp>>;
   /** Vaapad's teacher, if this session's teacher qualifies (D-370). */
   vaapadTeacher: VaapadTeacher | null;
   /** This session's training record, if any. */
@@ -217,9 +219,10 @@ function vaapadTeacherOf(s: GameState, teacherId: string | null): VaapadTeacher 
   return (selectNpcLevel(s, teacherId, 'vaapad') ?? 0) >= VAAPAD_MASTER_LEVEL ? { kind: 'master' } : null;
 }
 
-/** A skill's level with this session's fundamentals transfer, if any (D-173). */
-function levelAfterTransfer(ctx: UnlockCtx, id: string): number {
-  const t = ctx.transfer[id] ?? 0;
+/** A skill's level with this session's fundamentals transfer, if any (D-173); `full`: with the whole running ramp (D-636). */
+function levelAfterTransfer(ctx: UnlockCtx, id: string, full = false): number {
+  const r = ctx.ramp[id];
+  const t = full && r ? r.target - r.given + (ctx.transfer[id] ?? 0) : (ctx.transfer[id] ?? 0);
   return t > 0 ? levelExact((ctx.state.progression.skills[id]?.xp ?? 0) + t) : selectLevelExact(ctx.state, id);
 }
 
@@ -231,7 +234,8 @@ function unlockFails(u: Unlock, ctx: UnlockCtx): string | null {
     case 'always':
       return null;
     case 'supervisedOrLevel':
-      return ctx.teacher || levelAfterTransfer(ctx, u.skill) >= u.min ? null : `needs a teacher present until ${name(u.skill)} reaches ${u.min}`;
+      // The fundamentals the ramp is bringing count for drilling unsupervised (D-173 with D-636: a Knight starting Shii-Cho knows them).
+      return ctx.teacher || levelAfterTransfer(ctx, u.skill, true) >= u.min ? null : `needs a teacher present until ${name(u.skill)} reaches ${u.min}`;
     case 'level':
       return levelAfterTransfer(ctx, skill(u.skill)) >= u.min ? null : `needs ${name(skill(u.skill))} ${u.min}`;
     case 'known':
@@ -513,22 +517,30 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   const verdict = SKILL_BY_ID.get(primary)?.kind === 'forceAbility' ? selectOrderPowerVerdict(s, primary, orderTeacher) : ({ kind: 'open' } as { kind: 'open'; note?: string });
   if (verdict.kind === 'refused') return { ok: false, reason: verdict.reason };
   const partnered = partnerId !== null || source?.kind === 'peers';
-  // Fundamentals transfer (D-119): a lightsaber form's first session as the primary starts it at 0.75 x
-  // the highest form's XP, once per form, outside the 4.0x clamp. The session then runs on top of it. Worked out
-  // before the unlock checks, so a level gate reads the level after the transfer (D-173: Shii-Cho's teacher gate).
+  // Fundamentals transfer (D-119, spread over the first hours by m9-playtest2 item 3, D-636): a new lightsaber form moves 1/20 of
+  // the way to 0.75 x the highest form's XP (fixed at its first session) with each hour trained in it, over its first
+  // FORM_TRANSFER_HOURS, outside the 4.0x clamp; the total is the old one-session transfer. Worked out before the unlock checks, so
+  // a level gate reads the level after this session's part (D-173: Shii-Cho's teacher gate).
   const transfer: Record<string, number> = {};
+  const ramp: Record<string, FormRamp> = {};
   const formXp = (id: string): number => s.progression.skills[id]?.xp ?? 0;
+  const sessionHours = Math.min(12, Math.max(STEP_HOURS, Math.round(Math.min(req.hours, a.maxSessionHours ?? Infinity) / STEP_HOURS) * STEP_HOURS));
+  const primTotal = Object.values(prim).reduce((x, y) => x + y, 0) || 1;
   for (const id of Object.keys(prim)) {
-    if (SKILL_BY_ID.get(id)?.kind !== 'form' || s.progression.formsStarted.includes(id)) continue;
-    const t = transferXp(id, formXp);
-    if (t > 0) transfer[id] = t;
+    if (SKILL_BY_ID.get(id)?.kind !== 'form') continue;
+    const step = rampStep(s.progression, id, sessionHours * (prim[id]! / primTotal), () => transferXp(id, formXp));
+    if (!step) continue;
+    ramp[id] = step.ramp;
+    if (step.xp > 0) transfer[id] = step.xp;
   }
   // The Padawan specialty transfer (D-460, Jared): fundamentals carry into the form a Padawan specializes in. The main
-  // form's first session as a Jedi past Initiate starts it at max(its XP, 0.75 x Form I's XP), once, outside the clamp.
+  // form's first session as a Jedi past Initiate starts it at max(its XP, 0.75 x Form I's XP), once, outside the clamp. A
+  // fundamentals ramp still running on the main form counts as given (its rest arrives with its hours).
   const main = selectCharacter(s).mainFormId;
   let specialty: { form: string; xp: number } | null = null;
   if (main && main in prim && !s.progression.specialtyTransfer && selectPath(s) === 'jedi' && selectRank(s) !== 'initiate') {
-    const x = Math.max(0, FORM_TRANSFER_SHARE * formXp('shiiCho') - (formXp(main) + (transfer[main] ?? 0)));
+    const pending = ramp[main] ? ramp[main].target - ramp[main].given : rampPending(s.progression, main);
+    const x = Math.max(0, FORM_TRANSFER_SHARE * formXp('shiiCho') - (formXp(main) + (transfer[main] ?? 0) + pending));
     specialty = { form: main, xp: x };
   }
   const d119 = { ...transfer };
@@ -552,7 +564,7 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   // A teacher who knows the primary (m8-audit A6c): a record that covers it (checked above), the instructors or the master's session,
   // or a named teacher with the skill.
   const teacherKnows = record !== undefined || source?.kind === 'instructor' || source?.kind === 'master' || (teacherId !== null && selectNpcLevel(s, teacherId, primary) >= 1);
-  const ctx: UnlockCtx = { state: s, primary, primaries: prim, teacher: teaching, partner: partnered, transfer, vaapadTeacher: vaapadTeacherOf(s, teacherId), recordId: record?.id ?? null, styleRefusal, teacherKnows };
+  const ctx: UnlockCtx = { state: s, primary, primaries: prim, teacher: teaching, partner: partnered, transfer, ramp, vaapadTeacher: vaapadTeacherOf(s, teacherId), recordId: record?.id ?? null, styleRefusal, teacherKnows };
   const selfStudyStart: string[] = [];
   // Jar'Kai needs Niman 30 (D-122; the ruling deleted unread in opt-2, applied in m9-missions A4): any session whose primary is
   // Jar'Kai, from the basics on, whatever else unlocks it.
@@ -569,10 +581,11 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   }
   const secondaries = resolveSecondaries(s, a, prim);
 
-  const transferNotes = Object.entries(d119).map(
-    ([id, x]) =>
-      `fundamentals transfer: ${SKILL_BY_ID.get(id)?.name ?? id} starts at ${Math.round(FORM_TRANSFER_SHARE * 100)}% of ${id === 'niman' ? 'the average of Forms I, III, IV and V' : 'the highest form'} (+${x.toFixed(1)} XP, outside the pace limit)`,
-  );
+  const transferNotes = Object.entries(ramp).map(([id, rp]) => {
+    const name = SKILL_BY_ID.get(id)?.name ?? id;
+    const of = id === 'niman' ? 'the average of Forms I, III, IV and V' : 'the highest form';
+    return `fundamentals transfer: ${name} ${fmtRampHours(rp.hours)} of ${FORM_TRANSFER_HOURS} h toward ${Math.round(FORM_TRANSFER_SHARE * 100)}% of ${of} (+${(d119[id] ?? 0).toFixed(1)} XP this session, ${Math.round(rp.given).toLocaleString('en-US')} of ${Math.round(rp.target).toLocaleString('en-US')} XP so far, outside the pace limit)`;
+  });
   if (specialty && specialty.xp > 0)
     transferNotes.push(`specialty transfer: ${SKILL_BY_ID.get(specialty.form)?.name ?? specialty.form} starts at ${Math.round(FORM_TRANSFER_SHARE * 100)}% of Form I (+${specialty.xp.toFixed(1)} XP, outside the pace limit)`);
   if (Object.keys(transfer).length) {
@@ -782,6 +795,7 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
       ...(Object.keys(banked).length ? { banked } : {}),
       practiceHours: r.practiceHours,
       ...(Object.keys(d119).length ? { transfer: d119 } : {}),
+      ...(Object.keys(ramp).length ? { ramp } : {}),
       ...(specialty ? { specialty } : {}),
       // D-126: forms started by self-study become self-taught; a taught session ends that.
       ...(selfStudyStart.length ? { selfTaughtStarted: selfStudyStart } : {}),

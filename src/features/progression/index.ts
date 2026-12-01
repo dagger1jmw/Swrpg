@@ -4,6 +4,8 @@
 // and milestoneBeatAcknowledged and never sets a number.
 import { addToStore, storedHours } from '../../engine/paceStore';
 import { z } from 'zod';
+import { rampOf } from '../../engine/forms';
+import { FORM_TRANSFER_HOURS } from '../../data/progression.config';
 import { DISTRACTED, OVERTRAINING, PASSION_DAYS, STATE_STRENGTH, CENTERED_MEDITATION_HOURS, EMOTION_TO_STATE, FATIGUE_WILLPOWER, type StateOfMind } from '../../data/progression.config';
 import { SKILL_BY_ID, CATEGORY_RULES, PHYSICAL_STATS } from '../../data/skills';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
@@ -229,6 +231,8 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         practiceHours: record,
         /** Fundamentals transfer to forms started by this session (D-119): outside the pace window. */
         transfer: record.optional(),
+        /** The fundamentals ramps this session moved (m9-playtest2 item 3, D-636): target, hours and XP given after it. */
+        ramp: z.record(z.string(), z.object({ target: z.number().min(0), hours: z.number().min(0), given: z.number().min(0) })).optional(),
         /** The Padawan specialty transfer (D-460): the main form up to 0.75 x Form I's XP, once; outside the pace window. */
         specialty: z.object({ form: z.string(), xp: z.number().min(0) }).optional(),
         /** Forms this session started by self-study (D-126). */
@@ -267,12 +271,20 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         // D-119: the transfer lands first, once per form, and never enters the pace window.
         const transfer = (e['transfer'] as Record<string, number> | undefined) ?? {};
         const formsStarted = [...slice.formsStarted];
+        // m9-playtest2 item 3 (D-636): the transfer arrives over the form's first hours; a started form takes it only while its ramp runs.
+        const rampIn = (e['ramp'] as Record<string, { target: number; hours: number; given: number }> | undefined) ?? {};
+        const formRamp: Record<string, { target: number; hours: number; given: number }> = { ...(slice.formRamp ?? {}) };
         for (const [id, x] of Object.entries(transfer)) {
           if (SKILL_BY_ID.get(id)?.kind !== 'form') return { reject: `transfer to ${id}: lightsaber forms only` };
-          if (formsStarted.includes(id)) return { reject: `transfer to ${id}: already started` };
+          if (formsStarted.includes(id) && !rampOf(slice, id)) return { reject: `transfer to ${id}: already started` };
           const prev = skills[id] ?? { xp: 0, rust: 0, lastPracticedDay: null };
           skills[id] = { ...prev, xp: prev.xp + x };
-          formsStarted.push(id);
+          if (!formsStarted.includes(id)) formsStarted.push(id);
+        }
+        // A finished ramp is kept at its full hours (the skip card reports it; rampOf reads it as done).
+        for (const [id, r] of Object.entries(rampIn)) {
+          if (SKILL_BY_ID.get(id)?.kind !== 'form') return { reject: `ramp on ${id}: lightsaber forms only` };
+          formRamp[id] = { ...r, hours: Math.min(FORM_TRANSFER_HOURS, r.hours) };
         }
         for (const id of e['primaries'] as string[]) if (SKILL_BY_ID.get(id)?.kind === 'form' && !formsStarted.includes(id)) formsStarted.push(id);
         // D-460: the Padawan specialty transfer lands after the D-119 transfer, once in a life.
@@ -317,7 +329,7 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         const ins = e['insight'] as { culture: string; hours: number } | undefined;
         const insight = ins ? { ...(slice.insight ?? {}), [ins.culture]: (slice.insight?.[ins.culture] ?? 0) + ins.hours } : slice.insight;
         return {
-          slice: { ...slice, skills, tierBeatsPending: beats, nextSeq: seq, paceWindow, today, stateOfMind, willpowerToday, formsStarted, selfTaught, bank, E, ...(specialtyTransfer ? { specialtyTransfer } : {}), ...(styles ? { styles } : {}), ...(insight ? { insight } : {}) },
+          slice: { ...slice, skills, tierBeatsPending: beats, nextSeq: seq, paceWindow, today, stateOfMind, willpowerToday, formsStarted, ...(Object.keys(formRamp).length || slice.formRamp ? { formRamp } : {}), selfTaught, bank, E, ...(specialtyTransfer ? { specialtyTransfer } : {}), ...(styles ? { styles } : {}), ...(insight ? { insight } : {}) },
           emit,
           notes,
         };

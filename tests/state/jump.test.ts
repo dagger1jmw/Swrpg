@@ -109,7 +109,8 @@ describe('world events (D-136)', () => {
       const last = r.state.world.log.at(-1)!;
       expect(last.significant).toBe(true);
       // The stop's reason is the kind's; the event's summary is the code's content (who, why, where: m9-playtest-fixes A6, D-595).
-      expect(r.interrupted.reason).toMatch(/summoned|arrives with urgent news|Trouble breaks out nearby|changes$/);
+      // m9-playtest2 item 1d (D-634): the stop line is the event's coded content ("... summons you to ...", "Kalo arrives with news ...").
+      expect(r.interrupted.reason).toMatch(/summons you|arrives with|Trouble breaks out nearby|changes$/);
       expect(last.summary.length).toBeGreaterThan(0);
       expect(r.state.clock.now.second).toBe(s0.routines.active.wakeSecond);
       expect(r.state.world.log.slice(0, -1).every((e) => !e.significant)).toBe(true);

@@ -67,7 +67,8 @@ describe('m9-fix-trials: the Initiate Trials match readiness', () => {
   it('an opening-day attempt cannot happen: the Trials open only with the Forms II-VI competence', async () => {
     let s = skipToAge((await jared('ft-open')).state, 9.9);
     // Day by day across the 10th birthday: whenever the block is lifted, the competence is there, and before that the attempt is refused.
-    for (let i = 0; i < 60 && selectTrialBlock(s, 'initiate') !== null; i++) {
+    // m9-playtest2 item 3 (D-636): the fundamentals arrive over each form's first 20 hours, so the competence takes months of survey.
+    for (let i = 0; i < 400 && selectTrialBlock(s, 'initiate') !== null; i++) {
       const r = player(s, [{ type: 'trialAttempted', trial: 'initiate' }]);
       expect(r.rejected.length).toBe(1);
       if (selectExactAge(s) >= 10) expect(selectTrialBlock(s, 'initiate')).toMatch(/Forms II-VI/);
@@ -77,10 +78,11 @@ describe('m9-fix-trials: the Initiate Trials match readiness', () => {
     const r = player(s, [{ type: 'trialAttempted', trial: 'initiate' }]);
     expect(r.rejected).toEqual([]);
     expect(r.applied.flatMap((a) => a.notes).join(' ')).not.toMatch(/Forms II-VI at 18\+: [0-3] of/);
-  }, 120_000);
+  }, 300_000);
 
   it('a failure waits about four months, shown as a date; three failures before 13 still allow a fourth try', async () => {
-    const s0 = skipToAge((await jared('ft-retake')).state, 10.3);
+    // m9-playtest2 item 3 (D-636): the Trials open about 10.45 for this character (the survey's fundamentals take real hours).
+    const s0 = skipToAge((await jared('ft-retake')).state, 10.7);
     expect(selectTrialBlock(s0, 'initiate')).toBeNull();
     const day = s0.clock.now.day;
     const failed = { ...s0, ranks: { ...s0.ranks, trials: { initiate: { passed: false, fails: 1, lastDay: day } } } };

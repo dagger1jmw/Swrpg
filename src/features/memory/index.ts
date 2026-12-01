@@ -2,6 +2,8 @@
 // signals and the review queue. Policy and retrieval are pure code in src/memory/ (D-17).
 import { COLD_STORE } from '../../data/entities.config';
 import { z } from 'zod';
+import { rankClaimContradiction } from '../ranks/selectors';
+import { inventedRelative } from '../traits/selectors';
 import { MEMORY_LIMITS } from '../../data/memory.config';
 import { normalizeAlias } from '../../engine/aliases';
 import type { GameState } from '../../state/gameState';
@@ -63,6 +65,11 @@ export const memoryFeature: FeatureModule<MemorySlice, GameState> = {
       handle: (slice, e, ctx) => {
         const text = String(e['fact']).trim();
         const aboutRef = String(e['aboutRef']);
+        // m9-playtest2 item 1c (D-634): the narrator's fact about the character never records a rank, master or posting the state lacks.
+        const wrong = ctx.source === 'ai' && (aboutRef === 'pc' || aboutRef === 'player') ? rankClaimContradiction(text, ctx.state) : null;
+        if (wrong) return { reject: `factLearned refused: it contradicts the state (${wrong})` };
+        const relative = ctx.source === 'ai' && (aboutRef === 'pc' || aboutRef === 'player') ? inventedRelative(text, ctx.state) : null;
+        if (relative) return { reject: `factLearned refused: "${relative}": a Temple-raised character has no family on record (m9-playtest2 item 14)` };
         if (slice.facts.some((f) => f.aboutRef === aboutRef && f.text === text)) return { slice, notes: ['the same fact is already recorded'] };
         const fact = {
           id: `fact:${slice.nextSeq}`,

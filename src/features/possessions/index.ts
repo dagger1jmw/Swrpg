@@ -5,7 +5,7 @@
 // a backpack if one is carried, then the hands. Everything is visible from anywhere; only what is with the character can be used.
 import { z } from 'zod';
 import { PRICE_BY_ID, resolvePriceId } from '../../data/economyPrices';
-import { LOADOUT_BY_ARCHETYPE } from '../../data/weapons';
+import { loadoutFor, TRAINING_SABER_RANKS } from '../../data/weapons';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, HandleResult, InitCtx } from '../../state/types';
 import { possessionsSliceSchema, type Item, type ItemPlace, type ItemSize, type PossessionsSlice } from './possessions';
@@ -14,7 +14,7 @@ type R = HandleResult<PossessionsSlice>;
 
 /** Size tags by catalog row (the equipment design: small, medium a pistol, large a rifle, bulky a heavy weapon; worn). */
 const SIZE: Readonly<Record<string, ItemSize>> = {
-  holdout: 'small', comlink: 'small', medpac: 'small', glowrod: 'small', breathMask: 'small', datapad: 'small', binders: 'small', powerPack: 'small', vibroknife: 'small', fragGrenade: 'small', concussionGrenade: 'small', thermalDetonator: 'small', antidote: 'small', lightsaber: 'small', spice: 'small', forgedPapers: 'small', cyberImplant: 'small',
+  holdout: 'small', comlink: 'small', medpac: 'small', glowrod: 'small', breathMask: 'small', datapad: 'small', binders: 'small', powerPack: 'small', vibroknife: 'small', fragGrenade: 'small', concussionGrenade: 'small', thermalDetonator: 'small', antidote: 'small', lightsaber: 'small', trainingSaber: 'small', spice: 'small', forgedPapers: 'small', cyberImplant: 'small',
   pistol: 'medium', heavyPistol: 'medium', slugPistol: 'medium', disruptorPistol: 'medium', sonicPistol: 'medium', ionBlaster: 'medium', stunBaton: 'medium', vibroblade: 'medium', macrobinoculars: 'medium', toolKit: 'medium', fineBottle: 'medium', prostheticHand: 'medium',
   carbine: 'large', rifle: 'large', heavyRifle: 'large', sniper: 'large', slugRifle: 'large', disruptorRifle: 'large', sonicRifle: 'large', scattergun: 'large', bowcaster: 'large', vibrosword: 'large', sword: 'large', quarterstaff: 'large', forcePike: 'large', electrostaff: 'large', vibroAx: 'large', lightRepeater: 'large', stunNetLauncher: 'large', prosthetic: 'large',
   heavyRepeater: 'bulky', flamethrower: 'bulky', bactaTank: 'bulky',
@@ -61,14 +61,27 @@ export function carrySlots(items: readonly Item[]): SlotView[] {
 export const usableItems = (items: readonly Item[]): Item[] => items.filter((i) => i.where.kind === 'carried');
 
 /** The start kit from the loadout (the weapons stub) and a comlink; a Jedi's or a soldier's kit is issued. */
-function startKit(ctx: { start: { day: number }; character: InitCtx['character'] }): PossessionsSlice {
-  const lo = LOADOUT_BY_ARCHETYPE[ctx.character.archetype ?? ''];
+function startKit(ctx: { start: { day: number }; character: InitCtx['character']; rank?: string | undefined }): PossessionsSlice {
+  // By rank (m9-playtest2 item 7, D-640): an Initiate or a Sith acolyte has a training saber, never a lightsaber; the one they build
+  // is their only one.
+  const lo = loadoutFor(ctx.character.archetype ?? '', ctx.rank ?? null);
   const issued = ctx.character.path === 'jedi' || ctx.character.path === 'sith';
-  const weapon: Readonly<Record<string, string>> = { lightsaber: 'lightsaber', blasterPistol: 'pistol', blasterRifle: 'rifle', heavy: 'heavyRifle', melee: 'vibroblade', slugPistol: 'slugPistol', slugRifle: 'slugRifle', scatterGun: 'scattergun' };
+  const weapon: Readonly<Record<string, string>> = { lightsaber: 'lightsaber', trainingSaber: 'trainingSaber', blasterPistol: 'pistol', blasterRifle: 'rifle', heavy: 'heavyRifle', melee: 'vibroblade', slugPistol: 'slugPistol', slugRifle: 'slugRifle', scatterGun: 'scattergun' };
   const armour: Readonly<Record<string, string>> = { light: 'armorLight', medium: 'armorMedium', heavy: 'armorHeavy' };
   const ids = ['clothes', 'utilityBelt', 'comlink', ...(lo && weapon[lo.weapon] ? [weapon[lo.weapon]!] : []), ...(lo && armour[lo.armor] ? [armour[lo.armor]!] : [])];
-  const items: Item[] = ids.map((priceId, n) => ({ id: `item-${n + 1}`, priceId, name: PRICE_BY_ID.get(priceId)?.name.replace(/\s*\(.*\)$/, '') ?? priceId, size: itemSizeOf(priceId) ?? 'small', where: { kind: 'carried' }, issued: issued || ['soldier', 'officer', 'navalOfficer'].includes(ctx.character.archetype ?? ''), day: ctx.start.day }));
+  const items: Item[] = ids.map((priceId, n) => ({ id: `item-${n + 1}`, priceId, name: priceId === 'trainingSaber' ? 'training saber' : (PRICE_BY_ID.get(priceId)?.name.replace(/\s*\(.*\)$/, '') ?? priceId), size: itemSizeOf(priceId) ?? 'small', where: { kind: 'carried' }, issued: issued || ['soldier', 'officer', 'navalOfficer'].includes(ctx.character.archetype ?? ''), day: ctx.start.day }));
   return { items, nextId: items.length + 1 };
+}
+
+/** A student's issued plain lightsaber swapped for a training saber (item 7, old saves); any other slice unchanged. */
+export function withoutStudentSaber(slice: PossessionsSlice, rank: string | null): PossessionsSlice {
+  if (rank === null || !TRAINING_SABER_RANKS.includes(rank)) return slice;
+  const plain = slice.items.filter((i) => i.priceId === 'lightsaber' && !i.lightsaber && i.issued);
+  if (!plain.length) return slice;
+  const kept = slice.items.filter((i) => !plain.includes(i));
+  const has = kept.some((i) => i.priceId === 'trainingSaber');
+  const saber: Item = { ...plain[0]!, priceId: 'trainingSaber', name: 'training saber' };
+  return { ...slice, items: has ? kept : [...kept, saber] };
 }
 
 /** A place named in plain words, as the narrator's "item:" words put it. */
@@ -90,12 +103,15 @@ function addItem(slice: PossessionsSlice, priceId: string, issued: boolean, day:
 
 export const possessionsFeature: FeatureModule<PossessionsSlice, GameState> = {
   id: 'possessions',
-  version: 1,
-  initialState: (ctx) => startKit(ctx),
+  version: 2,
+  // m9-playtest2 item 7 (D-640): an issued plain lightsaber an Initiate or acolyte was given at the start is taken away (a training saber
+  // instead); the built lightsaber (with its crystal) stays.
+  migrations: { 2: (old, state) => withoutStudentSaber(old as PossessionsSlice, ((state?.['ranks'] ?? {}) as { rank?: string }).rank ?? null) },
+  initialState: (ctx) => startKit({ start: ctx.start, character: ctx.character, rank: ctx.rank }),
   emptyState: (raw) => {
     const c = (raw['character'] ?? {}) as InitCtx['character'];
     const day = ((raw['clock'] ?? { now: { day: 0 } }) as { now: { day: number } }).now.day;
-    return startKit({ start: { day }, character: c });
+    return startKit({ start: { day }, character: c, rank: ((raw['ranks'] ?? {}) as { rank?: string }).rank });
   },
   stateSchema: possessionsSliceSchema,
   events: {
@@ -118,8 +134,10 @@ export const possessionsFeature: FeatureModule<PossessionsSlice, GameState> = {
       handle: (slice, e, ctx): R => {
         const day = ctx.state.clock.now.day;
         const design = e['design'] as { style: string; material: string; length: string; emitter: string };
+        // The built lightsaber is the character's only one (item 7): a plain issued lightsaber goes.
+        const kept = slice.items.filter((i) => !(i.priceId === 'lightsaber' && !i.lightsaber));
         const item = { id: `item:${slice.nextId}`, priceId: 'lightsaber', name: `lightsaber (${String(e['colour'])}, ${design.style} hilt)`.slice(0, 60), size: 'small' as const, where: { kind: 'carried' as const }, issued: false, day, lightsaber: { crystalId: String(e['crystalId']), crystalName: String(e['crystalName']), colour: String(e['colour']), design } };
-        return { slice: { items: [...slice.items, item], nextId: slice.nextId + 1 }, notes: [`the character's own lightsaber: ${item.name}`] };
+        return { slice: { items: [...kept, item], nextId: slice.nextId + 1 }, notes: [`the character's own lightsaber: ${item.name}`] };
       },
     },
     /** Engine (the economy's trade): an item sold; a carried one first. */

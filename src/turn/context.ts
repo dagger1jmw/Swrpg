@@ -46,6 +46,10 @@ import { pendingScenario } from './devScenario';
 import { selectFatigue } from '../features/health/selectors';
 import { selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
 import { selectCovertEscalation, selectRankName, selectTrialsHeldUntil } from '../features/ranks/selectors';
+import { rankStateLine } from '../features/ranks/selectors';
+import { selectFamilyLine } from '../features/traits/selectors';
+import { REGISTRY } from '../state/registry';
+import { selectDutyLine } from '../features/duty/selectors';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 
@@ -354,6 +358,8 @@ export function stateBlock(
     ...(withWorld ? selectTacticLines(state) : []),
     // Starting traits (M8 item 16): the character's and the present NPCs', each with its narrator note.
     ...selectTraitLines(state, selectPresentNpcIds(state)),
+    // A Temple-raised character's family (m9-playtest2 item 14, D-647).
+    ...(selectFamilyLine(state) ? [selectFamilyLine(state)!] : []),
     ...boardSceneLines(state, bby, namedCanonIds(state, focus, playerText, bby)),
     ...holocronLines(state, placeNames, playerText),
     `Time: ${formatClock(now.second)} (${timeOfDayLabel(now.second)})`,
@@ -361,6 +367,9 @@ export function stateBlock(
     `Present: ${present.length ? present.join(', ') : 'nobody recorded'}`,
     `Pacing: ${selectPacingLevel(state)}`,
     ...storyFlowLines(state),
+    // Every feature's own narrator lines (m9-playtest2, D-648: no code read FeatureModule.promptSection, so DUTY, RANK, HOME DAY,
+    // MISSION, SUMMONS, THE GATHERING, THE MASTER and the rest never reached the narrator). Generic, so a new feature's lines go too.
+    ...featurePromptLines(state),
     `Scene mood: ${mood.length ? mood.join(', ') : 'not set'}`,
     ...(opts.validSkills !== false ? [`VALID SKILLS: ${SKILL_IDS.join(', ')}`] : []),
     'VALID IDS (use only these, or temp keys you create in this reply):',
@@ -476,6 +485,16 @@ export function historyMessages(records: readonly TurnRecord[], capTokens = CONT
  * Story flow for the narrator (architecture §8): settling-in, staleness (the choices must then include a
  * forward jump tied to a story hook, D-18), thread deadlines (D-135) and world events to tell (D-136).
  */
+/**
+ * The features' promptSection lines (D-648), in registry order. Three features' lines are already written above by this file and are
+ * skipped here: the traits (selectTraitLines and the FAMILY line), progression (beatsLines) and the world's rolled events, hand-offs
+ * and captivity news (storyFlowLines); the world's own section now holds only the summons.
+ */
+const PROMPT_SECTIONS_WRITTEN_HERE: ReadonlySet<string> = new Set(['traits', 'progression']);
+export function featurePromptLines(state: GameState): string[] {
+  return REGISTRY.flatMap((f) => (PROMPT_SECTIONS_WRITTEN_HERE.has(f.id) || !f.promptSection ? [] : (f.promptSection(state) ?? '').split('\n').filter(Boolean)));
+}
+
 function storyFlowLines(state: GameState): string[] {
   const lines: string[] = [];
   const settling = selectSettlingIn(state);
@@ -704,6 +723,8 @@ export function resolvedBlock(draft: TurnDraft, correction: readonly string[] = 
   // A fate the player chose for a beaten opponent (pass 5 issue 13: Kill was told as an escape from an old captivity).
   for (const a of draft.applied) for (const n of a.notes) if (n.startsWith(FATE_ACT_NOTE)) lines.push(`Fate chosen: the player character ${n.slice(FATE_ACT_NOTE.length)}, the beaten opponent of the fight just ended, here and now. Narrate exactly this act and its moment: no other fight, escape or rescue happens, and nobody else is harmed or appears.`);
   for (const n of draft.notices) lines.push(`Notice: ${n}`);
+  // A played trial (m9-playtest2 item 5, D-638): the code's result; the narration plays the scene to it.
+  if (draft.scene) lines.push(`THE TRIAL (the code's; play this scene: the test itself, then its result exactly as given, never changed): ${draft.scene.line}`);
   // Healing is only the care the engine applied (D-197): no bacta, healer or medicine beyond this line.
   if (draft.jump || draft.intent?.actionType === 'heal' || draft.intent?.healing || careApplied(draft).length) lines.push(careLine(draft, year));
   return lines.join('\n');
@@ -876,7 +897,7 @@ export function partsFor(state: GameState, draft: TurnDraft, input: TurnInput): 
 
 /** The player's own words for this turn (scanned for names; D-85). */
 export function playerTextOf(input: TurnInput): string {
-  return input.kind === 'typed' || input.kind === 'dev' ? input.text : input.kind === 'choice' ? input.choice.label : input.kind === 'action' || input.kind === 'beat' || input.kind === 'battle' ? input.label : input.premise;
+  return input.kind === 'typed' || input.kind === 'dev' ? input.text : input.kind === 'choice' ? input.choice.label : input.kind === 'action' || input.kind === 'beat' || input.kind === 'battle' || input.kind === 'scene' ? input.label : input.premise;
 }
 
 /**
@@ -969,6 +990,8 @@ export function buildSummaryRequest(state: GameState, chapter: Chapter, records:
   const cards = memoryItems(state, null).filter((i) => i.kind !== 'fact' && i.kind !== 'chapter' && tags.has(i.id));
   const facts = memoryItems(state, null).filter((i) => i.kind === 'fact' && i.turn >= chapter.turnRange[0] && i.turn <= chapter.turnRange[1]);
   const head = [
+    // m9-playtest2 item 1c (D-634): the state's rank, master and duty; the summary never records one it does not hold.
+    rankStateLine(state, selectRankName(state), selectDutyLine(state)),
     `ARC (previous)\n${arc ? arc.text : 'none (this is the first chapter)'}`,
     `CHAPTER: turns ${chapter.turnRange[0]}-${chapter.turnRange[1]}, ${formatDate(chapter.dayRange[0])} to ${formatDate(chapter.dayRange[1])} (closed: ${chapter.closeReason})`,
     `PEOPLE, PLACES AND THREADS\n${cards.length ? cards.map((c) => `- ${c.text}`).join('\n') : 'none recorded'}`,

@@ -208,6 +208,12 @@ export const SYNERGY: Record<SynergyRelation, { coef: number; ceiling: number }>
  */
 export const FORM_TRANSFER_SHARE = 0.75;
 /**
+ * The transfer takes real practice (Jared, 30 Nov 2026; m9-playtest2 item 3, D-636): it is spread over the first this many hours
+ * trained in the new form, each hour moving the form 1/20 of the way to the transfer's target (fixed at its first session). Every
+ * new form at every rank, for the player and NPCs (the closed form ramps it by the phase's hours in the form). Invented, to tune.
+ */
+export const FORM_TRANSFER_HOURS = 20;
+/**
  * Niman (Form VI) transfers from the AVERAGE of the Form I, III, IV and V levels, not the highest form
  * (D-121). Each entry is one form; Form V is the higher of its variants Shien and Djem So.
  */
@@ -312,6 +318,13 @@ export const NATURAL_WILLPOWER: readonly (readonly [number, number])[] = [
 // ---- Closed form (npc-generation §1, D-43, D-105) ----
 /** A_ref = A(technique, 4, 20): the Average reaches 41 in 16 years from age 4. */
 export const CLOSED_FORM = { referenceLevel: 41, refStart: 4, refEnd: 20, warFactor: 0.3 } as const;
+/**
+ * The closed form's fundamentals ramp (m9-playtest2 item 3, D-636): a form's transfer arrives over its first FORM_TRANSFER_HOURS of
+ * the phase's hours in it, at TRAINING_DAYS_PER_YEAR training days a year. The Initiate survey's hours per form are its share of the
+ * curriculum's saber block (`initiateSaberHours` a day, the Initiate row's 2 h saber block, D-459); a Padawan's or Knight's are the
+ * form plan's hours. Invented, to tune.
+ */
+export const CLOSED_FORM_RAMP = { initiateSaberHours: 2 } as const;
 
 // ---- Combat XP (combat-xp.md §1-2, D-55; built in M4 for the scripted lifetime fights, D-127) ----
 export const COMBAT_STAKES = ['spar', 'skirmish', 'serious', 'lethal'] as const;

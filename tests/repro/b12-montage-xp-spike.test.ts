@@ -20,7 +20,9 @@ describe('B12 (log only): the montage XP spike is the one-time fundamentals tran
     const shiiCho = s.progression.skills['shiiCho']!.xp;
     const pv = previewRoutine(REGISTRY, s, { priorities: [{ skillId: 'ataru', weight: 3 }], effort: 'push', daysPerWeek: 6, wakeSecond: 6 * 3600, sleepHours: 8, lockedBlocks: [], masterRef: null, fillSource: null });
     const ataru = pv.weeklyXp.find((x) => x.skillId === 'ataru')!.xp;
-    expect(ataru).toBeGreaterThan(FORM_TRANSFER_SHARE * shiiCho);
-    expect(ataru).toBeLessThan(FORM_TRANSFER_SHARE * shiiCho * 1.03);
+    // m9-playtest2 item 3 (D-636): the transfer now arrives over the form's first 20 hours, so the week projects only that week's
+    // hours of it (1/20 an hour), never the whole transfer.
+    expect(ataru).toBeGreaterThan((FORM_TRANSFER_SHARE * shiiCho) / 20);
+    expect(ataru).toBeLessThan(FORM_TRANSFER_SHARE * shiiCho * 0.75);
   });
 });

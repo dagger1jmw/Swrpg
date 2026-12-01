@@ -7,7 +7,6 @@ import { TALENT_ROLL_ORDERS } from '../../data/npcGen.config';
 import { factionAtWar, sithSideAt } from '../../data/wars';
 import { KNIGHT_TRIALS, RANK_BY_ID, ranksForPath } from '../../data/rankMinimums';
 import { COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, TRIALS, type TrialId } from '../../data/ranks.config';
-import { INITIATE_TRIALS } from '../../data/rankMinimums';
 import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { FORM_IDS, SKILL_BY_ID, TALENT_DOMAINS } from '../../data/skills';
 import { ageFromTraining, speciesDef, trainingAge } from '../../data/species';
@@ -308,9 +307,9 @@ export function selectAheadYears(s: GameState): number | null {
 }
 
 /**
- * Days for "Skip until the Trials open" (m9-playtest-fixes A9, D-599): to the Trials' minimum age when age is what blocks them,
- * else a year (the skip stops on the day they open, with the notice), never past the Council of Reassignment's age. Null when they
- * are open, passed, or not this character's.
+ * Days for "Skip until the Trials open" (m9-playtest-fixes A9, D-599; m9-playtest2 item 4, D-637): to the Council of Reassignment's
+ * age, the bound; the skip stops on the day every requirement is met, with the notice. Null when they are open, passed, or not this
+ * character's.
  */
 export function selectDaysUntilTrialsOpen(s: GameState): number | null {
   if (s.ranks.rank !== 'initiate' || s.ranks.corps !== null || selectHasFlag(s, 'initiateTrialsPassed')) return null;
@@ -318,10 +317,11 @@ export function selectDaysUntilTrialsOpen(s: GameState): number | null {
   // The gates are training ages; the skip's days are calendar days (ageFromTraining converts back, D-603).
   const species = speciesDef(s.character.speciesId);
   const age = selectExactAge(s);
-  const t = selectTrainingAge(s);
   const toCorps = Math.max(1, Math.floor((ageFromTraining(species, SELECTION.maxAge) - age) * DAYS_PER_YEAR));
-  const toAge = t < INITIATE_TRIALS.minAge ? Math.ceil((ageFromTraining(species, INITIATE_TRIALS.minAge) - age) * DAYS_PER_YEAR) + 1 : DAYS_PER_YEAR;
-  return Math.min(toAge, toCorps);
+  // m9-playtest2 item 4 (D-637): the skip runs until every requirement is met, not a fixed span: it stops on the Trials notice (the
+  // ranks feature's interruption), so its end is only the bound, the Service Corps age. A second press after any other stop goes on
+  // the same way.
+  return toCorps;
 }
 
 /** The Initiate Trials' basic competence in Forms II-VI now (D-459; shown with the Trials, A9 D-599), or null. */
@@ -333,3 +333,5 @@ export function selectInitiateCompetence(s: GameState): { met: number; need: num
 export { selectionChance } from './rules';
 /** The lightsaber build's check (D-614), rolled by the Padawan path: the Initiate Trials' Force Control check alone. */
 export { buildTrial, rollTrial } from './rules';
+/** Rank claims in written memory (m9-playtest2 item 1c, D-634). */
+export { rankClaimContradiction, rankStateLine } from './claims';

@@ -18,7 +18,13 @@ export type TurnInput =
   /** A dev sandbox command (D-180; dev mode, test campaigns only): handled in code, no AI call. */
   | { kind: 'dev'; text: string }
   /** A ship battle's turn or round from the tactics menu (m8-ship-battles, D-517): skips the intent call; quiet turns make no call. */
-  | { kind: 'battle'; label: string; orders?: BattleOrdersInput; auto?: boolean; repairs?: boolean; ground?: GroundInput };
+  | { kind: 'battle'; label: string; orders?: BattleOrdersInput; auto?: boolean; repairs?: boolean; ground?: GroundInput }
+  /**
+   * A played scene from the Rank card (m9-playtest2 item 5, D-638): a trial attempt or the lightsaber build. The player's events are
+   * checked and applied by the engine as the turn's resolution (its rolls in the engine log), a short scene's time passes, and the
+   * narrator tells it from the THE TRIAL line. No intent call.
+   */
+  | { kind: 'scene'; label: string; events: readonly unknown[]; minutes: number };
 
 /** A ground command input (m8-ground, D-522): a phase's orders, let it play out or take back; in the planning scene, scout, begin
  * (with the plan as set on the map) or stand down. */
@@ -96,5 +102,6 @@ export function describeInput(input: TurnInput): string {
   if (input.kind === 'beat') return input.label;
   if (input.kind === 'dev') return input.text;
   if (input.kind === 'battle') return input.label;
+  if (input.kind === 'scene') return input.label;
   return input.premise ? `(Opening) ${input.premise}` : '(Opening)';
 }

@@ -92,6 +92,9 @@ function retryAfter(body: unknown): number | undefined {
 export function quotaScopeOf(body: unknown): QuotaScope {
   const details = (body as { error?: { details?: { violations?: { quotaId?: string; quotaMetric?: string }[] }[] } })?.error?.details ?? [];
   const ids = details.flatMap((d) => d.violations ?? []).map((v) => `${v.quotaId ?? ''} ${v.quotaMetric ?? ''}`);
+  // m9-playtest2 item 2 (D-635): a reply whose message alone names the day's quota counts too ("...requests per day...").
+  const message = (body as { error?: { message?: string } } | null)?.error?.message ?? '';
+  if (!ids.length && /per\s*day|perday|daily/i.test(message)) return 'day';
   if (ids.some((id) => /per\s*day|perday|daily/i.test(id))) return 'day';
   if (ids.some((id) => /per\s*minute|perminute/i.test(id))) return 'minute';
   return 'unknown';

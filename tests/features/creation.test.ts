@@ -154,9 +154,14 @@ describe('form plans and the fundamentals transfer (D-118, D-119)', () => {
   });
 
   it('every form the Initiate survey starts begins at 0.75 x the highest form at that moment (D-119, D-459: Shii-Cho at 10)', () => {
-    // Just past the survey's start the new forms have had almost no training: transfer only.
-    const c = computeCreation(jedi(10.01, 'initiate'));
-    for (const f of ['makashi', 'soresu', 'ataru', 'shien', 'djemSo']) expect(c.startingXp[f]!, f).toBeGreaterThan(0.74 * c.startingXp['shiiCho']!);
+    // D-636: the transfer arrives over each form's first 20 hours of the survey (about 0.67 years at 0.1 h a day): just past the
+    // survey's start the forms hold almost none of it; a year in, all of it (plus their survey training).
+    const early = computeCreation(jedi(10.01, 'initiate'));
+    for (const f of ['makashi', 'soresu', 'ataru', 'shien', 'djemSo']) expect(early.startingXp[f]!, f).toBeLessThan(0.05 * early.startingXp['shiiCho']!);
+    // The target is fixed at the form's start: 0.75 x Shii-Cho at 10.
+    const c = computeCreation(jedi(11, 'initiate'));
+    const at10 = computeCreation(jedi(10.0, 'initiate')).startingXp['shiiCho']!;
+    for (const f of ['makashi', 'soresu', 'ataru']) expect(c.startingXp[f]!, f).toBeGreaterThan(0.75 * at10);
     // The Padawan plan's forms were started by the survey; at 12 the main form gets the specialty transfer (D-460): 0.75 x
     // Form I, and the second form keeps its survey XP.
     const p = computeCreation(jedi(12.01, 'padawan', { padawanPlan: { soresu: 2, makashi: 1 } }));

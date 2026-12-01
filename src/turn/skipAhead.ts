@@ -48,9 +48,18 @@ export function resumeSkipChoice(s: GameState): (Choice & { spanDays: number }) 
  * The code's choice to answer its own summons (m9-playtest-fixes A6, D-595): a summons rolled in the last day, with its answer,
  * plays the scene (the narrator gets the summons line from the world feature's SUMMONS line).
  */
+/** The engine's summons this choice's words answer (m9-playtest2 item 1a, D-634), unanswered, or null. */
+export function summonsAnswered(s: GameState, text: string | undefined): { id: string; summary: string } | null {
+  if (!text) return null;
+  const today = s.clock.now.day;
+  const ev = [...s.world.log].reverse().find((e) => e.kind === 'summons' && e.answer === text.trim() && e.answeredTurn === undefined && e.day >= today - 1);
+  return ev ? { id: ev.id, summary: ev.summary } : null;
+}
+
 export function summonsAnswerChoice(s: GameState): Choice | null {
   const today = s.clock.now.day;
-  const ev = [...s.world.log].reverse().find((e) => e.kind === 'summons' && e.answer && e.day >= today - 1);
+  // Answered (m9-playtest2 item 1a, D-634): the scene was played, the choice is gone.
+  const ev = [...s.world.log].reverse().find((e) => e.kind === 'summons' && e.answer && e.answeredTurn === undefined && e.day >= today - 1);
   if (!ev) return null;
   const who = ev.refs.find((r) => r.startsWith('npc:'));
   return { label: ev.answer!, intent: { actionType: 'move', ...(who ? { targetRef: who } : {}) }, pacingHint: 'scene' };

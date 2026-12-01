@@ -40,8 +40,11 @@ export function renderJumpReport(r: MontageReport): HTMLElement {
     el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: ${r.fromLabel} → ${r.toLabel}` }), el('span', { class: 'rel', text: `${r.daysCompleted} of ${r.requestedDays} days` })]),
     r.interrupted ? el('div', { class: 'outcome interrupt', text: `Stopped early on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
     el('div', { text: `${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${one(r.hoursTrained)} hours of training${r.breakthroughs ? `, ${r.breakthroughs} breakthroughs` : ''}` }),
-    ...r.skills.slice(0, 10).map((s) => el('div', { text: `${s.name} +${one(s.xp)} XP${s.levelAfter !== s.levelBefore ? ` · level ${s.levelBefore} → ${s.levelAfter}` : ''}`, class: s.levelAfter !== s.levelBefore ? 'outcome' : '' })),
-    r.willpowerXp ? el('div', { class: 'hint', text: `Willpower +${one(r.willpowerXp)} XP (all sources)` }) : null,
+    // Willpower once (m9-playtest2 item 14): its skill line is the all-sources total.
+    ...r.skills.slice(0, 10).map((s) => el('div', { text: `${s.name} +${one(s.skillId === 'willpower' && r.willpowerXp ? r.willpowerXp : s.xp)} XP${s.skillId === 'willpower' ? ' (all sources)' : ''}${s.levelAfter !== s.levelBefore ? ` · level ${s.levelBefore} → ${s.levelAfter}` : ''}`, class: s.levelAfter !== s.levelBefore ? 'outcome' : '' })),
+    r.willpowerXp && !r.skills.slice(0, 10).some((s) => s.skillId === 'willpower') ? el('div', { class: 'hint', text: `Willpower +${one(r.willpowerXp)} XP (all sources)` }) : null,
+    // A new form's fundamentals over its first hours (m9-playtest2 item 3, D-636).
+    ...(r.fundamentals ?? []).map((f) => el('div', { class: 'hint', text: `${f.name}: fundamentals ${one(f.hours)} of ${f.of} h, +${f.xp.toLocaleString('en-US')} XP so far` })),
     r.rust.cleared.length ? el('div', { class: 'hint', text: `Rust cleared: ${r.rust.cleared.map((x) => name(x.skillId)).join(', ')}` }) : null,
     r.rust.gained.length ? el('div', { class: 'hint', text: `Getting rusty: ${r.rust.gained.map((x) => `${name(x.skillId)} ${Math.round(x.to * 1000) / 10}%`).join(', ')}` }) : null,
     ...r.relationships.map((x) => el('div', { class: 'hint', text: `${x.name}: ${one(x.from)} → ${one(x.to)}` })),

@@ -27,7 +27,8 @@ export interface RoutineEditorProps {
   deleteTemplate(id: string): void;
   resolveSuggestion(accept: boolean): void;
   /** Saves the draft (if changed) and starts a montage or time skip of `days`. */
-  startJump(span: JumpSpan): void;
+  /** `label`: the skip's own name ("Skip until the Trials open", m9-playtest2 item 4). */
+  startJump(span: JumpSpan, label?: string): void;
 }
 
 const WEIGHTS: [number, string][] = [
@@ -146,7 +147,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
           ]),
         ])
       : null,
-    el('p', { class: 'hint', text: 'Order requirements for your rank are scheduled first and never trimmed; the rest of the daily budget follows your priorities.' }),
+    el('p', { class: 'hint', text: "Order requirements for your rank are scheduled first; the rest of the daily budget follows your priorities. A young Initiate's saber class takes the free hour back while no priorities are set (or only Form I)." }),
   ]);
 
   // Priorities
@@ -236,7 +237,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
             ...pv.typicalDay.map((it) =>
               el('div', { class: `day-line${it.kind === 'rest' ? ' muted' : ''}`, text: `${it.start}  ${it.label}${it.skillId ? ` (${SKILL_BY_ID.get(it.skillId)?.name ?? it.skillId})` : ''} · ${it.hours} h${it.source ? ` · ${it.source}` : ''}${it.fixed ? (it.locked ? ' · locked' : ' · Order') : ''}` }),
             ),
-            el('div', { class: 'k', text: `Projected XP in a week (${pv.trainingDaysPerWeek} training days)` }),
+            el('div', { class: 'k', text: `Projected XP in a week (${pv.weekNote ?? `${pv.trainingDaysPerWeek} training days`})` }),
             ...pv.weeklyXp.slice(0, 10).map((x) => el('div', { class: 'day-line', text: `${x.name} +${x.xp}` })),
             el('div', { class: 'k', text: 'Tiredness through the day (physical / mental)' }),
             el('div', { class: 'curve' }, pv.curve.map((c) => el('span', { class: 'bar', attrs: { title: `${c.hour} h: ${c.fp.toFixed(2)} / ${c.fm.toFixed(2)}`, style: `height:${Math.min(100, Math.round(Math.max(c.fp, c.fm) * 100))}%` } }))),
@@ -255,7 +256,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
       [
         ...JUMPS.map(([span, label]) => el('button', { class: 'small', text: label, on: { click: () => p.startJump(span) } })),
         // A9 (D-599): to the day the Initiate Trials open (the skip stops there with the notice).
-        ...(trialsDays !== null ? [el('button', { class: 'small', text: 'Skip until the Trials open', on: { click: () => p.startJump({ amount: trialsDays, unit: 'days' }) } })] : []),
+        ...(trialsDays !== null ? [el('button', { class: 'small', text: 'Skip until the Trials open', on: { click: () => p.startJump({ amount: trialsDays, unit: 'days' }, 'Skip until the Trials open') } })] : []),
       ],
     ),
     el('div', { class: 'train-row' }, [custom, el('span', { text: 'days' }), el('button', { class: 'small', text: 'Start', on: { click: () => p.startJump({ amount: Math.max(1, Math.min(3680, Math.round(Number(custom.value) || 1))), unit: 'days' }) } })]),

@@ -31,10 +31,20 @@ function partyNames(s: GameState, m: Mission): string[] {
   return [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter((x): x is string => !!x).map((id) => s.npcs.byId[id]?.name ?? id);
 }
 
+/**
+ * Days off duty for the card (m9-playtest2 item 10, D-644): from the last mission's end, the last arrival at the home base, or the
+ * day the rank began (a rank with missions), whichever is latest; never from the campaign's start alone.
+ */
+export function selectOffDutyDays(s: GameState): number {
+  const d = s.duty;
+  const from = Math.max(d.since, d.homeArrived ?? d.since, s.ranks.since ?? d.since);
+  return Math.max(0, s.clock.now.day - from);
+}
+
 /** The duty status in words (the side panel). */
 export function selectDutyLine(s: GameState): string {
   const d = s.duty;
-  const n = Math.max(0, s.clock.now.day - d.since);
+  const n = d.status === 'mission' ? Math.max(0, s.clock.now.day - d.since) : selectOffDutyDays(s);
   if (d.status === 'mission' && d.mission) return `On a mission: ${d.mission.title.replace(/^Mission: /, '')} (${stageWords(d.mission)}; ${days(n)})`;
   if (d.posting && d.leave) return `On leave from ${d.posting.front} until ${days(Math.max(0, d.leave.untilDay - s.clock.now.day))} from now`;
   // Posted but not there yet (m9-release A6): the order stands, the trip is the player's to take.

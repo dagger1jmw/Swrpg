@@ -35,6 +35,22 @@ export function selectMasterReason(s: GameState): string | null {
   return last?.reason && s.clock.now.day - last.day <= 31 ? last.reason : null;
 }
 
+/**
+ * The master meeting the narrator must play (m9-playtest2 item 6, D-639): a new master (chosen within the month) whose meeting no
+ * narration has told yet: their id, name and the line. Null otherwise.
+ */
+export function selectMasterMeeting(s: GameState): { id: string; name: string; line: string } | null {
+  const id = s.ranks.masterId;
+  if (!id || (s.ranks.rank !== 'padawan' && s.ranks.rank !== 'apprentice') || s.padawanPath?.masterMet === id) return null;
+  const since = s.ranks.since;
+  if (since === null || since === undefined || s.clock.now.day - since > 31) return null;
+  const npc = s.npcs.byId[id];
+  if (!npc) return null;
+  const title = s.ranks.rank === 'apprentice' ? 'apprentice' : 'Padawan';
+  const reason = selectMasterReason(s);
+  return { id, name: npc.name, line: `${npc.name} has chosen you as their ${title}; tell this scene now and play the meeting${reason ? ` (${reason})` : ''}.` };
+}
+
 /** The last tournament's reason line, for the panel (kept); a selection with no master shows what the masters saw (D-610). */
 export const selectLastMasterReason = (s: GameState): string | null => selectTournaments(s).filter((t) => t.reason).at(-1)?.reason ?? null;
 /** What the masters saw of the character's temper at the last selection that chose no one (D-610), for the Rank card. */

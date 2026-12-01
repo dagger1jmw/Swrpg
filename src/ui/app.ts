@@ -564,7 +564,7 @@ export class App {
     this.render();
   }
 
-  private async startJump(span: JumpSpan): Promise<void> {
+  private async startJump(span: JumpSpan, named?: string): Promise<void> {
     if (!this.session || !this.routineDraft) return;
     if (JSON.stringify(this.routineDraft) !== JSON.stringify(this.session.state.routines.active)) {
       await this.playerEvents([{ type: 'routineSet', routine: this.routineDraft }]);
@@ -574,7 +574,7 @@ export class App {
     const level = spanToSeconds(span) > 120 * 86_400 ? 'timeSkip' : 'montage';
     const words = `${span.amount} ${span.amount === 1 ? span.unit.slice(0, -1) : span.unit}`;
     this.modal = null;
-    const label = `${level === 'montage' ? 'Montage' : 'Time skip'}: ${words} on the routine`;
+    const label = named ?? `${level === 'montage' ? 'Montage' : 'Time skip'}: ${words} on the routine`;
     void this.runTurn({
       kind: 'action',
       label,
@@ -602,7 +602,7 @@ export class App {
         loadTemplate: (id) => void this.routineEvents([{ type: 'routineTemplateLoaded', templateId: id }], true),
         deleteTemplate: (id) => void this.routineEvents([{ type: 'routineTemplateDeleted', templateId: id }], false),
         resolveSuggestion: (accept) => void this.routineEvents([{ type: 'routineSuggestionResolved', accept }], true),
-        startJump: (span) => void this.startJump(span),
+        startJump: (span, label) => void this.startJump(span, label),
       }),
     ];
   }
@@ -651,7 +651,8 @@ export class App {
     const models = [...new Set([...KNOWN_MODELS, narrativeModel])];
     const remainingLabel = (m: string): string => {
       const s = summarizeUsage(this.usage, m, this.settings.limits[m] ?? {}, ms);
-      const count = s.remainingToday !== null ? `${s.remainingToday} left` : `${s.requestsToday} used`;
+      // m9-playtest2 item 2 (D-635): the API's own daily limit (shared by every device on the key) wins over this browser's count.
+      const count = this.router.isExhausted?.(m) ? 'limit reached' : s.remainingToday !== null ? `${s.remainingToday} left` : `${s.requestsToday} used`;
       return `${m}${m === FALLBACK_NARRATIVE_MODEL ? ' (fallback)' : ''} · ${count}`;
     };
     const picker = el(
@@ -689,7 +690,10 @@ export class App {
 
     const left: (HTMLElement | null)[] = state
       ? (() => {
-          const now = selectNow(state);
+          // While a jump plays back day by day, the header shows the day on screen, never the skip's end (m9-playtest2 item 14).
+          const pb = this.playback;
+          const pbDay = pb && pb.shown < pb.report.days.length ? (pb.report.days[Math.max(0, pb.shown - 1)]?.day ?? pb.report.fromDay) : null;
+          const now = pbDay !== null ? { day: pbDay, second: 6 * 3600 } : selectNow(state);
           const loc = selectCurrentLocation(state);
           return [
             el('strong', { class: 'tb-time', text: `${formatClock(now.second)} ${timeOfDayLabel(now.second)}` }),

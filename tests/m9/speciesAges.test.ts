@@ -43,12 +43,14 @@ describe('m9-fix-species-ages: rank ages read the training age', () => {
     expect(selectAgeWords(s)).toMatch(/^age 8\d, still a child by Hutt reckoning$/);
   }, 60_000);
 
-  it('the skip to the Trials lands on the calendar day of the training age 10, for a Hutt', async () => {
+  // m9-playtest2 item 4 (D-637): the skip's bound is the Council of Reassignment's training age (13), in the species' calendar days;
+  // the skip itself stops on the Trials notice.
+  it('the skip to the Trials is bounded by the calendar day of the training age 13, for a Hutt', async () => {
     const s = await initiate('hutt', 8, 'hutt2');
     const days = selectDaysUntilTrialsOpen(s)!;
-    const at = atAge(s, selectExactAge(s) + days / DAYS_PER_YEAR);
-    expect(selectTrainingAge(at)).toBeGreaterThanOrEqual(10);
-    expect(selectTrainingAge(atAge(s, selectExactAge(s) + (days - 2) / DAYS_PER_YEAR))).toBeLessThan(10);
+    const at = atAge(s, selectExactAge(s) + (days + 2) / DAYS_PER_YEAR);
+    expect(selectTrainingAge(at)).toBeGreaterThanOrEqual(13);
+    expect(selectTrainingAge(atAge(s, selectExactAge(s) + (days - 2) / DAYS_PER_YEAR))).toBeLessThan(13);
     // Many calendar years, not three.
     expect(days / DAYS_PER_YEAR).toBeGreaterThan(20);
   }, 60_000);

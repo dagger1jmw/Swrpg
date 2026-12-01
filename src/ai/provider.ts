@@ -1,7 +1,8 @@
 // ModelProvider interface (architecture §6). Adapters: gemini (fetch) and fixture (tests).
 import type { ZodType } from 'zod';
 
-export type CallType = 'intent' | 'narrative' | 'summary' | 'ooc';
+/** guard (m9-playtest2 item 1b, D-634): the rank guard's Flash-Lite yes/no check of a narration. */
+export type CallType = 'intent' | 'narrative' | 'summary' | 'ooc' | 'guard';
 
 export interface Message {
   role: 'user' | 'model';

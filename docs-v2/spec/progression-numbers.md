@@ -167,6 +167,12 @@ Fundamentals transfer: a lightsaber form's first session (as the session's prima
   never trained can be started with a teacher present (its basics drill unlocks for "known or with a
   teacher"). Character creation applies the same transfer for every form in the Padawan and Knight+
   plans, at the start of that phase.
+  Amended by m9-playtest2 item 3 (D-636, Jared, 30 Nov 2026): the transfer takes real practice. Its target (the 0.75 share
+  worked out at the form's first session, fixed) arrives over the first 20 hours trained in the form (FORM_TRANSFER_HOURS,
+  invented, to tune), 1/20 of it each hour; the total is unchanged and it stays outside the pace limit. Every new form at every
+  rank, for the player (progression.formRamp) and NPCs (the closed form ramps it by the phase's hours a day in the form,
+  CLOSED_FORM_RAMP). A teacher gate that reads the level after the transfer (D-173) reads the whole ramp's target. The skip card
+  shows the ramp ("Makashi: fundamentals 12 of 20 h, +2,540 XP so far"); the routine preview's week counts only that week's hours.
 Niman (Form VI, D-121): its transfer is measured against the AVERAGE of the Form I, III, IV and V
   levels (Shii-Cho, Soresu, Ataru, and Form V = the higher of Shien and Djem So; an untrained form
   counts as 0), not the highest form; the 0.75 share applies to that average's XP.

@@ -342,6 +342,8 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
     recorded: active.sparring !== null,
     skillId: duel.a.skillId,
     day: selectNow(s).day,
+    // The turn it ended in (m9-playtest2 item 14): the finished spar's buttons are offered on the next turn only.
+    endedTurn: s.meta.turn,
     locationId: s.locations.currentId,
     duel,
     session: active.session ?? null,

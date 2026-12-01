@@ -4,7 +4,7 @@
 // reached. The router picks the first model in the list that is not exhausted; after the Pacific
 // midnight reset the first model is used again. Per-minute 429s never cause a fallback. One API
 // key only. Pure functions plus a small stateful router; wall-clock time is injected.
-import type { ModelLimits } from './models.config';
+import { DEFAULT_MODEL_LISTS, type ModelLimits } from './models.config';
 import { AiError, type CallType } from './provider';
 import { pacificDate, summarizeUsage, type UsageLog } from './usage';
 
@@ -63,11 +63,17 @@ export function isDailyQuotaError(e: unknown): boolean {
   return e instanceof AiError && e.kind === 'rateLimit' && e.quotaScope === 'day';
 }
 
-const CALL_LABELS: Record<CallType, string> = { narrative: '', intent: 'Intent: ', summary: 'Summary: ', ooc: 'OOC: ' };
+/** A model's short name for the player (m9-playtest2 item 2): Flash, Flash-Lite, or the id. */
+export const modelWord = (m: string): string => (/flash-lite/i.test(m) ? 'Flash-Lite' : /flash/i.test(m) ? 'Flash' : m);
+/** Short names, or the real ids where two models of the list share one (D-96: "Flash" named both 3.6 and 3.8). */
+const modelsWord = (ms: readonly string[], list: readonly string[]): string => ms.map((m) => wordIn(m, list)).join(' and ');
+const wordIn = (m: string, list: readonly string[]): string => (list.filter((x) => modelWord(x) === modelWord(m)).length > 1 ? m : modelWord(m));
+
+const CALL_LABELS: Record<CallType, string> = { narrative: '', intent: 'Intent: ', summary: 'Summary: ', ooc: 'OOC: ', guard: 'Guard: ' };
 
 /** Header notices, one per call type that is currently on a fallback model. */
 export function fallbackNotices(
-  lists: Readonly<Record<CallType, readonly string[]>>,
+  lists: Readonly<Partial<Record<CallType, readonly string[]>>>,
   quota: QuotaState,
   usage: UsageLog,
   limits: Readonly<Record<string, ModelLimits>>,
@@ -76,14 +82,15 @@ export function fallbackNotices(
   const out: string[] = [];
   for (const callType of Object.keys(lists) as CallType[]) {
     const list = lists[callType];
-    if (!list.length) continue;
+    if (!list?.length) continue;
     const c = chooseModel(list, quota, usage, limits, nowMs);
     const prefix = CALL_LABELS[callType];
     if (c.allExhausted && list.length > 0 && c.skipped.length > 0) {
-      out.push(`${prefix}${c.skipped.map((s) => s.model).join(', ')} daily limit reached and no fallback left; requests may fail until reset`);
+      out.push(`${prefix}${modelsWord(c.skipped.map((s) => s.model), list)}'s daily limit is used up (all devices share it) and no model is left; requests may fail until the reset (Pacific midnight)`);
     } else if (c.model !== c.primary) {
       // Real model IDs: "Flash" named both 3.6-flash and 3.8-flash (D-96).
-      out.push(`${prefix}${c.skipped.map((s) => s.model).join(', ')} daily limit reached; using ${c.model} until reset`);
+      // m9-playtest2 item 2 (D-635): the key's quota is shared with every device; the counter here is this browser's only.
+      out.push(`${prefix}${modelsWord(c.skipped.map((s) => s.model), list)}'s daily limit is used up (all devices share it); using ${wordIn(c.model, list)}`);
     }
   }
   return out;
@@ -126,11 +133,16 @@ export interface ModelRouter {
   /** The next usable model after this one in the call type's order (D-240). Absent on older routers. */
   next?(callType: CallType, after: string, premium?: boolean): string | null;
   markExhausted(model: string): void;
+  /** A model that answered again (m9-playtest2 item 2): its exhausted mark is cleared. Absent on older routers. */
+  clearExhausted?(model: string): void;
+  /** Whether a model is marked exhausted today (the header's "limit reached"). Absent on older routers. */
+  isExhausted?(model: string): boolean;
   notices(): string[];
 }
 
 export interface RouterDeps {
-  getLists(): Readonly<Record<CallType, readonly string[]>>;
+  /** A call type missing from the lists (the guard, in settings saved before it) uses DEFAULT_MODEL_LISTS. */
+  getLists(): Readonly<Partial<Record<CallType, readonly string[]>>>;
   getLimits(): Readonly<Record<string, ModelLimits>>;
   getUsage(): UsageLog;
   getQuota(): QuotaState;
@@ -141,10 +153,18 @@ export interface RouterDeps {
 }
 
 export function createModelRouter(d: RouterDeps): ModelRouter {
+  const listOf = (callType: CallType): readonly string[] => d.getLists()[callType] ?? DEFAULT_MODEL_LISTS[callType];
   return {
-    choose: (callType, premium = false) => chooseModel(routedList(d.getLists()[callType], callType, premium, d.getRouting?.()), d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
-    next: (callType, after, premium = false) => nextModelAfter(routedList(d.getLists()[callType], callType, premium, d.getRouting?.()), after, d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
+    choose: (callType, premium = false) => chooseModel(routedList(listOf(callType), callType, premium, d.getRouting?.()), d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
+    next: (callType, after, premium = false) => nextModelAfter(routedList(listOf(callType), callType, premium, d.getRouting?.()), after, d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
     markExhausted: (model) => d.setQuota(markExhausted(d.getQuota(), model, d.now())),
+    clearExhausted: (model) => {
+      const q = d.getQuota();
+      if (q[model] === undefined) return;
+      const { [model]: _gone, ...rest } = q;
+      d.setQuota(rest);
+    },
+    isExhausted: (model) => isExhaustedToday(d.getQuota(), model, d.now()),
     notices: () => fallbackNotices(d.getLists(), d.getQuota(), d.getUsage(), d.getLimits(), d.now()),
   };
 }

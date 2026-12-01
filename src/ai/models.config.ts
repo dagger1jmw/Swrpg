@@ -13,6 +13,8 @@ export const DEFAULT_MODEL_LISTS: Record<CallType, readonly string[]> = {
   intent: ['gemini-3.5-flash-lite'],
   summary: ['gemini-3.5-flash-lite'],
   ooc: ['gemini-3.5-flash-lite'],
+  // The rank guard (m9-playtest2 item 1b, D-634): a cheap yes/no check; settings saved before it use this list.
+  guard: ['gemini-3.5-flash-lite'],
 }
 
 /**
@@ -58,6 +60,7 @@ export const CALL_SETTINGS: Record<CallType, CallSettings> = {
   narrative: { temperature: 0.9, maxOutputTokens: 1000, thinking: { level: 'low' } },
   summary: { temperature: 0.3, maxOutputTokens: 1500, thinking: { level: 'low' } },
   ooc: { temperature: 0.5, maxOutputTokens: 1000, thinking: { level: 'low' } },
+  guard: { temperature: 0, maxOutputTokens: 300, thinking: { level: 'low' } },
 };
 
 /* The JSON overhead on top of the narrative cap (D-58's flat 300) is sized per turn since opt-1 E: src/turn/outputBudget.ts. */

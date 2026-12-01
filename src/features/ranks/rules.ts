@@ -1,6 +1,7 @@
 // Rank rules (ranks.md §1-5, flag-registry.md §2-3; M7 §15, D-424). Pure: no DOM, no network, no state access; the
 // selectors feed them. Every promotion is a story event the player plays: code checks the requirements, rolls the
 // checks and applies the result; the AI only proposes.
+import { SKILL_BY_ID } from '../../data/skills';
 import { COVERT_ESCALATION, COVERT_LEARNING, ORDER_POWER_RULES, TRIALS_HOLD, type CovertEscalationFlag } from '../../data/orderPowerRules';
 import { DAYS_PER_YEAR, formatDate } from '../../engine/calendar';
 import { formExistsAt } from '../../data/initiateCurriculum';
@@ -21,7 +22,7 @@ export const NO_RECORD: TrialRecord = { passed: false, fails: 0, lastDay: null }
 export function unmetMinimums(mins: Readonly<Record<string, number>>, levelOf: (key: string) => number): string[] {
   return Object.entries(mins)
     .filter(([k, min]) => levelOf(k) < min)
-    .map(([k, min]) => `${k === '$main' ? 'main specialty' : k === '$highestForm' ? 'highest form' : k} ${levelOf(k).toFixed(1)} < ${min}`);
+    .map(([k, min]) => `${k === '$main' ? 'main specialty' : k === '$highestForm' ? 'highest form' : (SKILL_BY_ID.get(k)?.name ?? k)} ${levelOf(k).toFixed(1)} < ${min}`); // names, never ids (m9-playtest2 item 14)
 }
 
 /** The share of a population below a composite (0-1), the skill percentile of standing (D-66). */
@@ -126,7 +127,7 @@ export function trialBlock(
   // D-454: held back after the 3rd covert discovery (a year each), lifting on its own.
   if (c.heldUntil != null && today < c.heldUntil) return `the Knight Trials are held back after covert study was discovered (${c.heldUntil - today} days left)`;
   if (c.padawanYears < KNIGHT_TRIALS.padawanYears) return `${KNIGHT_TRIALS.padawanYears} years as a Padawan first (${c.padawanYears.toFixed(1)} so far)`;
-  if (!c.masterApproval) return "the master's approval is needed (masterApproval)";
+  if (!c.masterApproval) return "the master's approval is needed";
   if (c.unmetKnight.length) return `unmet Knight minimums: ${c.unmetKnight.join(', ')}`;
   return null;
 }

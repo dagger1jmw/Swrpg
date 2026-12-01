@@ -214,3 +214,5 @@ export {
   traitStartMoney,
 } from './rules';
 export type { QuizAnswer, QuizInput, QuizPlan, TraitChoice, TraitContext, TraitHolding } from './rules';
+/** A Temple-raised character's family (m9-playtest2 item 14, D-647). */
+export { inventedRelative, selectFamilyLine, selectRecordedRelatives, selectTempleRaised } from './family';

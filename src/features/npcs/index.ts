@@ -1,6 +1,7 @@
 // npcs feature (architecture §2, M2: identity only; generation inputs and health arrive in M5).
 // New NPCs enter only through npcIntroduced (AI) or a player's review-queue resolution.
 import { z } from 'zod';
+import { inventedRelative } from '../traits/selectors';
 import { STYLE_BY_ID } from '../../data/martialStyles';
 import { COLD_STORE, FACTIONS, LIMITS, MAX_AGE_APPROX, NPC_AI_STATES, NPC_ROLES, SPECIES } from '../../data/entities.config';
 import { mintId, normalizeAlias, uniqueAliasMatch } from '../../engine/aliases';
@@ -138,6 +139,11 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
           const name = String(e['name']).trim().toLowerCase();
           const duels = [ctx.state.combat.active?.duel, (ctx.state.combat.last as { duel?: unknown } | null)?.duel] as ({ opponents?: { name: string; minion: boolean }[] } | undefined)[];
           if (duels.some((d) => d?.opponents?.some((o) => o.minion && o.name.toLowerCase() === name))) return { reject: `"${String(e['name'])}" is a minion of the fight, not a person: not introduced as an NPC` };
+        }
+        // A Temple-raised character's relatives are only the recorded ones (m9-playtest2 item 14, D-647).
+        if (ctx.source === 'ai') {
+          const rel = inventedRelative(`${String(e['description'] ?? '')} ${String(e['relation'] ?? '')}`, ctx.state);
+          if (rel) return { reject: `"${String(e['name'])}" as "${rel}": a Temple-raised character has no family on record; never introduce one as fact` };
         }
         const r = introduce(slice, e, ctx.state);
         const notes = r.existing ? [`"${String(e['name'])}" matched existing ${r.id} by exact alias; not created again`] : r.note ? [r.note] : [];

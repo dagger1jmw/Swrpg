@@ -26,13 +26,13 @@ export interface WorldEventKind {
 export const WORLD_EVENT_KINDS: readonly WorldEventKind[] = [
   // Minor: noted in the report and narrated as a highlight; the jump goes on.
   { id: 'message', significant: false, weight: 3, summary: 'A message arrives' },
-  { id: 'rumor', significant: false, weight: 2, summary: 'Rumors reach the character' },
+  { id: 'rumor', significant: false, weight: 2, summary: 'Rumors reach you' },
   { id: 'galaxyNews', significant: false, weight: 2, summary: 'News of the wider galaxy arrives' },
   { id: 'duty', significant: false, weight: 2, paths: ['jedi', 'sith'], summary: 'An assigned duty takes up a day' },
   { id: 'encounter', significant: false, weight: 3, needs: 'npc', summary: 'A brief encounter with {npc}' },
   { id: 'teacherRemark', significant: false, weight: 2, needs: 'npc', summary: '{npc} remarks on the training' },
   // Significant: the jump stops and the story zooms to a moment.
-  { id: 'summons', significant: true, weight: 3, paths: ['jedi', 'sith'], summary: 'The character is summoned' },
+  { id: 'summons', significant: true, weight: 3, paths: ['jedi', 'sith'], summary: 'You are summoned' },
   // 'missionOffer' (a mission is offered) retired by opt-2 D: missions come from duty's daily roll alone (features/duty).
   { id: 'visitor', significant: true, weight: 3, needs: 'npc', summary: '{npc} arrives with urgent news' },
   { id: 'trouble', significant: true, weight: 2, summary: 'Trouble breaks out nearby' },

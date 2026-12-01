@@ -157,6 +157,8 @@ export const padawanPathSliceSchema = z.object({
   joining: joiningSchema.nullable().optional(),
   /** The Service Corps encounter (D-612), the last one. Absent: none. */
   corps: corpsEncounterSchema.nullable().optional(),
+  /** The master whose meeting the narration has told (m9-playtest2 item 6, D-639): THE MASTER line runs until it is. Absent: none. */
+  masterMet: z.string().nullable().optional(),
 });
 export type PadawanPathSlice = z.infer<typeof padawanPathSliceSchema>;
 

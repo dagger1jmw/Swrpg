@@ -1,6 +1,6 @@
 // Closed-form skill level (npc-generation §1, D-43, D-105): measured phase paces and the exact
 // age-factor integral, on the training age (D-474: real years; a Human's is its age). Mirrors docs-v2/calc/npc-closed-form.mjs. Pure.
-import { CAREER_YOUTH_TO, CLOSED_FORM, CURVE_EXP, PACE_CAP } from '../data/progression.config';
+import { CAREER_YOUTH_TO, CLOSED_FORM, CLOSED_FORM_RAMP, CURVE_EXP, FORM_TRANSFER_HOURS, PACE_CAP, TRAINING_DAYS_PER_YEAR } from '../data/progression.config';
 import type { AgeRow } from '../data/skills';
 import { ageFactor, ageIntegral } from './ageFactor';
 import { transferXp } from './forms';
@@ -149,14 +149,20 @@ export function formXps(i: FormLevelsInput): Record<string, number> {
   const years = i.years ?? HUMAN_YEARS;
   const xp: Record<string, number> = {};
   const started = new Set<string>();
-  const start = (forms: string[]): void => {
+  // m9-playtest2 item 3 (D-636): each transfer arrives over the form's first FORM_TRANSFER_HOURS in the phase (linear in time at the
+  // phase's hours a day in the form); the part not yet arrived at the evaluated age is taken off at the end.
+  const ramps: { f: string; t: number; a0: number; years: number }[] = [];
+  const start = (forms: string[], at: number, hoursADay: (f: string) => number): void => {
     // Every form of the phase transfers from the XP as it stands at the phase start (Niman: the
     // average of Forms I, III, IV and V, D-121).
     const snapshot = { ...xp };
     for (const f of forms) {
       if (started.has(f)) continue;
       started.add(f);
-      xp[f] = (snapshot[f] ?? 0) + transferXp(f, (x) => snapshot[x] ?? 0, i.transferShare, i.k);
+      const t = transferXp(f, (x) => snapshot[x] ?? 0, i.transferShare, i.k);
+      xp[f] = (snapshot[f] ?? 0) + t;
+      const h = hoursADay(f);
+      if (t > 0 && h > 0) ramps.push({ f, t, a0: at, years: FORM_TRANSFER_HOURS / (h * TRAINING_DAYS_PER_YEAR) });
     }
   };
   const add = (f: string, pace: number, a: number, b: number): number => {
@@ -178,24 +184,24 @@ export function formXps(i: FormLevelsInput): Record<string, number> {
       const g = Math.max(a, cur.gateAge);
       const sv = Math.max(g, cur.surveyAge);
       if (Math.min(b, sv) > g) {
-        start(['shiiCho']);
+        start(['shiiCho'], g, () => 0);
         paceNow = { shiiCho: add('shiiCho', iniPace, g, Math.min(b, sv)) };
       }
       if (b > sv) {
-        if (!started.has('shiiCho')) start(['shiiCho']);
-        for (const f of cur.order) start([f]);
+        if (!started.has('shiiCho')) start(['shiiCho'], sv, () => 0);
+        for (const f of cur.order) start([f], sv, (x) => (cur.shares[x] ?? 0) * CLOSED_FORM_RAMP.initiateSaberHours);
         paceNow = {};
         for (const [f, w] of Object.entries(cur.shares)) paceNow[f] = add(f, iniPace * w, sv, b);
       }
     } else if (b > a) {
-      start(['shiiCho']);
+      start(['shiiCho'], a, () => 0);
       paceNow = { shiiCho: add('shiiCho', iniPace, a, b) };
     }
     const pa = Math.max(i.startAge, i.padawanAge);
     const pb = Math.min(i.age, i.knightAge);
     if (pb > pa) {
       const split = planSplit(i.padawanPlan);
-      start(Object.keys(split));
+      start(Object.keys(split), pa, (f) => i.padawanPlan[f] ?? 0);
       // The Padawan specialty transfer (D-460): with the curriculum, the plan's main form starts at max(its XP, the
       // transfer share x Form I's XP) at the Padawan start.
       const main = Object.keys(split)[0];
@@ -208,11 +214,15 @@ export function formXps(i: FormLevelsInput): Record<string, number> {
   const ka = i.onePhase ? i.startAge : Math.max(i.startAge, i.knightAge);
   if (i.age > ka) {
     const split = planSplit(i.knightPlan);
-    start(Object.keys(split));
+    start(Object.keys(split), ka, (f) => i.knightPlan[f] ?? 0);
     const pool = Math.max(0, (i.formPaces.knight?.fill ?? 0) + (i.knightPoolDelta ?? 0));
     paceNow = {};
     for (const [f, w] of Object.entries(split)) paceNow[f] = add(f, pool * w.fill, ka, i.age);
   }
   for (const [f, p] of Object.entries(paceNow)) xp[f] = (xp[f] ?? 0) + R * CLOSED_FORM.warFactor * (i.warYears ?? 0) * p * years.factor('technique', i.age);
+  for (const r of ramps) {
+    const done = Math.min(1, Math.max(0, (i.age - r.a0) / r.years));
+    if (done < 1) xp[r.f] = Math.max(0, (xp[r.f] ?? 0) - r.t * (1 - done));
+  }
   return xp;
 }
