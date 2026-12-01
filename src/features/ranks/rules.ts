@@ -151,6 +151,9 @@ export interface TrialRoll extends BasicRoll {
   success: boolean;
 }
 
+/** A total meets a DC as the card shows them, to one decimal (m9-playtest5b item 1): equal passes. */
+export const meetsShown = (total: number, dc: number): boolean => Math.round(total * 10) >= Math.round(dc * 10);
+
 /**
  * A trial's checks (ranks.md §1). `levelOf` gives the effective level of a skill (the Flesh trial's fatigue is applied by
  * the caller); the Spirit trial's DC is 10 + dark pressure / 5 + 4.
@@ -165,7 +168,8 @@ export function rollTrial(rng: RngState, def: TrialDef, levelOf: (skill: string)
     const [roll, next] = basicRoll(r, level, shaped && shaped.bonus > 0 ? [{ source: 'readiness', value: shaped.bonus }] : []);
     r = next;
     const dc = shaped ? shaped.dc : def.id === 'spirit' ? 10 + darkPressure / 5 + 4 : dcForRating(chk.rating);
-    rolls.push({ ...roll, skill: chk.skill, dc, success: roll.natural !== 'nat1' && roll.total >= dc });
+    // A roll equal to the target passes, at the precision the card shows (m9-playtest5b item 1: "7.4 against 7.4" was 7.36 < 7.4).
+    rolls.push({ ...roll, skill: chk.skill, dc, success: roll.natural !== 'nat1' && meetsShown(roll.total, dc) });
   }
   const comp = def.competence ? competenceOf(def.competence, levelOf, year) : undefined;
   return { passed: rolls.filter((x) => x.success).length >= def.need && (comp ? comp.met >= comp.need : true), rolls, rng: r, ...(comp ? { competence: comp } : {}) };

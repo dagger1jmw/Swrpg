@@ -1,6 +1,6 @@
 // Duty selectors (opt-2 D; spec/duty.md): the side panel's duty and fitness lines, the narrator's state line, a home day's
 // people and places, and the "Resume the skip" choice. Read-only.
-import { APPROACHES, LEADS, type ApproachId } from '../../data/missions.config';
+import { APPROACHES, LEADS, STAGE_RULES, type ApproachId } from '../../data/missions.config';
 import type { GameState } from '../../state/gameState';
 import type { Mission } from './duty';
 import { selectWounds } from '../health/selectors';
@@ -74,7 +74,11 @@ export interface MissionCard {
   stages: { label: string; status: string }[];
   complications: string[];
   party: string[];
-  daysAway: number;
+  /**
+   * When the mission is (m9-playtest5b item 6: the card counted the days since the assignment): before setting out, the days left to
+   * set out ("sets out within 5 days"); then where it stands (on the way, on site, coming home).
+   */
+  when: string;
   deadline: string | null;
   /** The mission's command grant (m9-jedi-command, D-618): the forces under the character for this mission only. */
   command: string | null;
@@ -90,6 +94,16 @@ function roleCard(s: GameState): string | null {
   if (r.kind === 'attached') return `attached to ${r.officer ?? 'a commander'}${r.unit ? ` (${r.unit})` : ''}${r.charge ? `; your charge: ${r.charge.what}` : r.takenBack ? `; charge taken back (${r.takenBack.why})` : ''}`;
   return `alongside ${r.unit ?? 'no military unit'}${r.officer ? ` (${r.officer} commands)` : ''}`;
 }
+/** The Mission card's time line (m9-playtest5b item 6): days until the mission, never days elapsed. */
+export function missionWhen(m: Pick<Mission, 'phase' | 'setOut' | 'assignedDay' | 'outcome'>, today: number): string {
+  if (m.phase === 'outbound' && m.setOut !== true) {
+    const left = Math.max(0, STAGE_RULES.setOutDays - (today - m.assignedDay));
+    return left === 0 ? 'set out today' : `set out within ${days(left)}`;
+  }
+  if (m.phase === 'outbound') return 'on the way';
+  if (m.phase === 'onSite') return m.outcome === null ? 'on site' : 'done here';
+  return 'coming home';
+}
 export function selectMissionCard(s: GameState): MissionCard | null {
   const m = s.duty.mission;
   if (s.duty.status !== 'mission' || !m) return null;
@@ -101,7 +115,7 @@ export function selectMissionCard(s: GameState): MissionCard | null {
     stages: m.stages.map((st) => ({ label: st.kind === 'travel' && st.world ? `${st.label} (${st.world})` : st.label, status: st.status })),
     complications: [...m.complications],
     party: partyNames(s, m),
-    daysAway: Math.max(0, today - m.assignedDay),
+    when: missionWhen(m, today),
     deadline: m.deadlineDay !== null ? (m.deadlineDay >= today ? `${days(m.deadlineDay - today)} left` : 'passed') : null,
     command: m.command ? `${m.command.forces}${m.command.title ? ` (as ${m.command.title})` : ''}, for this mission only` : null,
     role: roleCard(s),
@@ -196,8 +210,9 @@ export function selectHomeDayLine(s: GameState): string | null {
 }
 
 /** Re-exports for the world feature and the turn (features read each other through selectors). */
-export { mapWorldName, sameNamed, selectAtHome, selectCompanionIds, selectCurrentWorld, selectDutySide, selectHomeBase, selectMasterPresent, selectNpcAway, selectNpcHere, selectSides, selectWithIds, selectWorldOf, touchesCharacter } from './home';
+export { mapWorldName, sameNamed, selectAtHome, selectCompanionIds, selectCurrentWorld, selectDutySide, selectHomeBase, selectMasterPresent, selectMasterTeacherHere, selectNpcAway, selectNpcHere, selectSides, selectWithIds, selectWorldOf, touchesCharacter } from './home';
 /** The mission rules the turn reads (m9-missions B; features read each other, and the turn reads them, through selectors). */
-export { allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, fitWorldToType, frontsFor, missionBase, warFrontWorld, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
+export { allyBonus, masterSceneHelp, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, fitWorldToType, frontsFor, missionBase, warFrontWorld, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';
 export type { Mission, MissionCommand, MissionRole } from './duty';
+export { battleWorldAllowed, narratorBattleRefusal } from './fronts';

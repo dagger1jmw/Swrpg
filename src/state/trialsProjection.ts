@@ -26,9 +26,19 @@ export interface TrialsProjection {
 
 const STEP_DAYS = 7;
 
+/**
+ * Whether the projection applies: an Initiate whose Trials have never been attempted. Not once passed (m9-playtest4 item 5), and not
+ * after a failed attempt or between the tests (the build under way; m9-playtest5b item 1): the Rank card has no "Working out..." line.
+ */
+export function trialsProjectionApplies(s: GameState): boolean {
+  const rec = s.ranks.trials['initiate'];
+  if (s.ranks.rank !== 'initiate' || s.ranks.corps !== null || rec?.passed || selectHasFlag(s, 'initiateTrialsPassed')) return false;
+  return (rec?.fails ?? 0) === 0 && s.padawanPath?.gathering.status !== 'trialBuild';
+}
+
 /** The projection for an Initiate whose Trials are not yet open, else null. */
 export function projectInitiateTrials(registry: Registry<GameState>, initial: GameState, routine: Routine): TrialsProjection | null {
-  if (initial.ranks.rank !== 'initiate' || initial.ranks.corps !== null || selectHasFlag(initial, 'initiateTrialsPassed')) return null;
+  if (!trialsProjectionApplies(initial)) return null;
   if (selectTrialBlock(initial, 'initiate') === null) return null;
   const set = applyEvents(registry, initial, [{ type: 'routineSet', routine }], { source: 'player' });
   if (set.rejected.length) return null;

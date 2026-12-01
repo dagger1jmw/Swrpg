@@ -9,7 +9,7 @@
 //     fixed and locked blocks are never trimmed.
 // Automatic adjustments (§6): an overtraining streak of 2+ makes the day a recovery day; an absent
 // teacher's block becomes solo. Injuries and the drill ceiling arrive with M5.
-import { selectAtHome, selectNpcHere } from '../duty/selectors';
+import { selectAtHome, selectMasterTeacherHere, selectNpcHere } from '../duty/selectors';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY, isPhysicalActivity, type ActivityDef, type Intensity } from '../../data/activities';
 import { archetypeDef, focusShares, mainShareOf, sharesFromWeights } from '../../data/archetypes';
 import { PROGRAMME_BY_ID } from '../../data/trainingProgrammes';
@@ -117,6 +117,40 @@ function planFor(s: GameState, row: 'initiate' | 'padawan' | 'knight'): Record<s
   if (c.mainFormId) out[c.mainFormId] = 2;
   if (c.secondFormId) out[c.secondFormId] = 1;
   return Object.keys(out).length ? out : { shiiCho: 1 };
+}
+
+/** The plan's forms (largest first) that a block starting `offset` hours into the plan trains for `hours` (D-118). */
+function planSlice(plan: readonly [string, number][], offset0: number, hours: number): [string, number][] {
+  const out: [string, number][] = [];
+  let offset = offset0;
+  let left = hours;
+  for (const [form, h] of plan) {
+    const take = Math.max(0, Math.min(h - offset, left));
+    offset = Math.max(0, offset - h);
+    if (take <= 0) continue;
+    out.push([form, take]);
+    left -= take;
+    if (left <= 1e-9) break;
+  }
+  return out;
+}
+
+/**
+ * The form plan as the day trains it at the character's age (m9-playtest5b item 2): the master session and the solo hour with their
+ * hours now (D-431: the solo hour is 0.5 h to 17), each form's hours with whom. The Rank card shows it, so a plan's "1 h" never reads
+ * as more than the day gives. Empty outside the Padawan / apprentice rows.
+ */
+export function selectPlanToday(s: GameState): { form: string; hours: number; with: 'master' | 'solo' }[] {
+  if (requirementRow(s) !== 'padawan') return [];
+  const age = selectTrainingAge(s);
+  const plan = sortedPlan(planFor(s, 'padawan'));
+  const out: { form: string; hours: number; with: 'master' | 'solo' }[] = [];
+  for (const req of ORDER_REQUIREMENTS[orderRowKey(s)] ?? []) {
+    if (req.primary !== '$planMaster' && req.primary !== '$planSolo') continue;
+    const h = blockHours(req, age);
+    for (const [form, take] of planSlice(plan, req.primary === '$planMaster' ? 0 : PADAWAN_MASTER_HOURS, h)) out.push({ form, hours: take, with: req.primary === '$planMaster' ? 'master' : 'solo' });
+  }
+  return out;
 }
 
 /**
@@ -344,16 +378,9 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     }
     if (req.primary === '$planMaster' || req.primary === '$planSolo') {
       // The plan's forms by hours, largest first: the first 2 h with the master, the rest solo (D-118).
-      let offset = req.primary === '$planMaster' ? 0 : PADAWAN_MASTER_HOURS;
-      let left = req.hours;
-      for (const [form, h] of plan) {
-        const take = Math.max(0, Math.min(h - offset, left));
-        offset = Math.max(0, offset - h);
-        if (take <= 0) continue;
+      for (const [form, take] of planSlice(plan, req.primary === '$planMaster' ? 0 : PADAWAN_MASTER_HOURS, req.hours)) {
         const activityId = req.activityId === '$formBasics' ? (DEFAULT_ACTIVITY[form] ?? 'shiiChoBasics') : req.activityId;
         add({ activityId, skillId: form, hours: take, source, intensity, fixed: true, locked: false, fill: false });
-        left -= take;
-        if (left <= 1e-9) break;
       }
       used += req.hours;
       continue;
@@ -373,7 +400,8 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
       continue;
     }
     const skillId = lockedBlockSkill(s, act, lb.skillId);
-    const source = availableSource(lb.source ?? { kind: 'solo' }, s, notes, act.name);
+    // A locked block with no teacher named trains with the master when the master is here (m9-playtest5b item 2), else alone.
+    const source = availableSource(lb.source ?? (selectMasterTeacherHere(s) ? sourceFor('master', routine, s, notes) : { kind: 'solo' }), s, notes, act.name);
     locked.push({ kind: 'train', activityId: act.id, skillId, hours: lb.hours, planned: lb.hours, source, intensity: lb.intensity ?? 'standard', fixed: true, locked: true, fill: false, startSecond: lb.startSecond });
     used += lb.hours;
   }

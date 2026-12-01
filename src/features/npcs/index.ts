@@ -93,7 +93,7 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
   // Sith command) is among the top of the field.
   const culture = commandCultureAt(faction ?? 'unknown', role ?? 'other', -year);
   const draw = culture ? commandDraw(id, culture) : null;
-  const speciesId = draw && !words.trim() && (inferred.species === 'other' || inferred.species === 'unknown') ? draw.species : inferred.species;
+  const speciesId = draw?.species && !words.trim() && (inferred.species === 'other' || inferred.species === 'unknown') ? draw.species : inferred.species;
   const sex = sexAtIntroduction(id, name, speciesId, String(e['description'] ?? ''), typeof e['sex'] === 'string' ? e['sex'] : undefined, draw?.sex);
   const standout = culture !== null && rareInCommand(culture, sex, speciesId);
   const npc: Npc = {

@@ -7,6 +7,12 @@
 
 /** Under this training age a Padawan serves only alongside the master (m9-playtest5 item 11, Jared): no grant, no charge. */
 export const YOUNG_PADAWAN_AGE = 16;
+/**
+ * The Clone Wars exception (m9-playtest5 ruling d, Jared, 1 Dec 2026): a Padawan holding Jedi Commander rank may lead troops from this
+ * training age (species-scaled), when the master is attached to the same force. Under it, or outside the Clone Wars, the under-16
+ * alongside-only rule stands. Ahsoka Tano is the example (The Clone Wars, secondary canon: a Commander at 14).
+ */
+export const CLONE_WARS_COMMANDER_AGE = 14;
 
 /** The Clone Wars' years (data/wars.ts cloneWars: 22-19 BBY), the only years the Order holds Grand Army ranks. */
 export const CLONE_WARS_WAR_ID = 'cloneWars';

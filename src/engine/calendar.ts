@@ -148,6 +148,16 @@ export function timeOfDayLabel(second: number): string {
   return label;
 }
 
+/** The daylight at an hour (m9-playtest5b item 5; a standard day, invented bands): what the narrator's light must match. */
+export function lightAt(second: number): string {
+  const h = (second / 3600) % 24;
+  if (h < 5 || h >= 21) return 'dark outside';
+  if (h < 7) return 'first light';
+  if (h < 17.5) return 'daylight';
+  if (h < 19.5) return 'dusk';
+  return 'dark falling';
+}
+
 export function formatClock(second: number): string {
   const h = Math.floor(second / 3600);
   const m = Math.floor((second % 3600) / 60);

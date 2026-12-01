@@ -10,6 +10,7 @@ import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { createInitialState } from '../../src/state/registryTools';
+import { frontWorld } from '../support/fronts';
 
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' | 'player' | 'dev' = 'ai') => applyEvents(REGISTRY, s, events, { source });
 function jedi(year: number): GameState {
@@ -22,7 +23,7 @@ function jedi(year: number): GameState {
     character: { name: 'Kael', birthDay: day - 30 * 368, path: 'jedi', archetype: 'jediGuardian', mainFormId: 'soresu', trainingStartAge: 4 },
     rank: 'knight',
   });
-  return ev(s, [{ type: 'locationIntroduced', name: 'Coruscant', kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }]).state;
+  return ev(s, [{ type: 'locationIntroduced', name: frontWorld(year), kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }]).state;
 }
 const fleet = (s: GameState, ships: string) => ev(s, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships }]);
 const flies = (id: string, year: number) => hangarAt(shipClass(id), year).map((h) => h.classId);
@@ -36,22 +37,24 @@ describe('the Mark VI Supremacy-class starfighter', () => {
     expect(c.invented).toEqual(expect.arrayContaining(['dates', 'shields', 'hull', 'length']));
   });
   it('a 3,661 BBY Sith carrier launches Mark VIs', () => {
-    for (const id of ['interdictorCruiser', 'centurion', 'harrower', 'terminus']) expect(flies(id, -3661)).toContain('supremacy');
-    const b = selectActiveBattle(fleet(jedi(-3661), 'enemy: two Sith Interdictor cruisers; allies: four Thranta corvettes').state)!;
+    // The Interdictor and the Centurion end at 3,950 (m9-playtest5 ruling e, D-688): the Great Galactic War's carriers are its own.
+    for (const id of ['harrower', 'terminus']) expect(flies(id, -3661)).toContain('supremacy');
+    const b = selectActiveBattle(fleet(jedi(-3661), 'enemy: two Sith Harrower dreadnoughts; allies: four Thranta corvettes').state)!;
     expect(b.fleet!.b.wings.map((w) => w.classId)).toContain('supremacy');
   });
   it('none before 3,681 or after 3,600; the Sith fighter to 3,956, the gap between them empty', () => {
     for (const id of ['interdictorCruiser', 'centurion']) {
       expect(flies(id, -3956)).toEqual(['sithFighter']);
       expect(flies(id, -3955)).toEqual([]);
-      expect(flies(id, -3682)).toEqual([]);
-      expect(flies(id, -3681)).toEqual(['supremacy']);
-      expect(flies(id, -3610)).toEqual(['supremacy']);
-      expect(flies(id, -3600)).toEqual(['supremacy']);
+      // Out of service after 3,950, their last attestation (m9-playtest5 ruling e, D-688).
+      expect(shipInService(shipClass(id), -3950)).toBe(true);
+      expect(shipInService(shipClass(id), -3949)).toBe(false);
+      expect(shipInService(shipClass(id), -3661)).toBe(false);
     }
     // A 3,610 BBY Sith carrier launches Mark VIs (m9-fix-ships3b); none after 3,600 (the Harrower serves to 3,596).
-    for (const id of ['interdictorCruiser', 'centurion', 'harrower', 'terminus']) expect(flies(id, -3610)).toContain('supremacy');
-    const b = selectActiveBattle(fleet(jedi(-3610), 'enemy: two Sith Interdictor cruisers; allies: four Thranta corvettes').state)!;
+    for (const id of ['harrower', 'terminus']) expect(flies(id, -3610)).toContain('supremacy');
+    // No front in 3,610 BBY: a narrator's fleet battle is refused there (m9-playtest5 ruling f), so the engine opens this one.
+    const b = selectActiveBattle(ev(jedi(-3610), [{ type: 'shipBattleProposed', what: 'enemy: two Sith Harrower dreadnoughts; allies: four Thranta corvettes' }], 'engine').state)!;
     expect(b.fleet!.b.wings.map((w) => w.classId)).toContain('supremacy');
     expect(flies('harrower', -3599)).toEqual([]);
     expect(shipInService(shipClass('supremacy'), -3599)).toBe(false);

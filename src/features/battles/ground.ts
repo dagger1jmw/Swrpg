@@ -2,7 +2,7 @@
 // the planning scene (the map and its key, scouting, the plan), the battle phase by phase on the engine's sector rolls
 // (engine/groundBattle.ts, D-505), plan changes by command-post contact, contingencies, the player's own fight, battle
 // meditation and its loss, and the end. The feature's index reads the state into these inputs and raises the events.
-import { FIT, SECOND_IN_COMMAND_TACTICS, keepsCommand, mayStayAtPost, outOfFight, stayAtPostLabel, type CommanderCondition } from './command';
+import { FIT, SECOND_IN_COMMAND_TACTICS, addLogLines, keepsCommand, mayStayAtPost, outOfFight, stayAtPostLabel, type CommanderCondition } from './command';
 import { GROUND_UNITS, PHASE_HOURS, PLAN_LABEL, PLAN_BEATS, type Plan } from '../../data/ground.config';
 import {
   ACTION_LABEL,
@@ -255,6 +255,18 @@ export function featuresFromWords(text: string): { feature: Feature; note: strin
       return f ? [{ feature: f, note: p.slice(0, 60) }] : [];
     })
     .slice(0, 12);
+}
+
+/** Words that point off the map (m9-playtest5b item 4; invented list): a note carrying one is left out of the terrain key. */
+const OFF_MAP = /\b(?:north|south|east|west|northern|southern|eastern|western|beyond|behind|distant|far|horizon|outside|past|away|surrounding|around)\b/i;
+
+/**
+ * A square's note as the terrain key shows it (m9-playtest5b item 4): the key names only squares on the map, so a note that points
+ * elsewhere ("a ridge to the north") is left out, and a source's working words in brackets ("invented", "lore: ...") are dropped.
+ */
+export function mapNote(note: string): string {
+  const n = note.replace(/\s*\((?:[^)]*\b(?:invented|lore|reading)\b[^)]*)\)/gi, '').trim();
+  return !n || OFF_MAP.test(n) ? '' : n;
 }
 
 /**
@@ -601,10 +613,11 @@ export function drawMap(p: GroundPlanning, g: GroundState | null, title: string)
   lines.push('Units: i infantry  d droids  a armour  g guns  v air  t anti-armour  x anti-air (yours, with count); r enemy; HQ your post; T theirs; * objective; + held; x lost');
   lines.push('Terrain:');
   const byFeature = new Map<string, string[]>();
-  for (const sq of m.seen ?? m.scouted) {
+  for (const sq of (m.seen ?? m.scouted).filter((x) => m.squares[x] !== undefined)) {
     const s = m.squares[sq]!;
     if (s.feature === 'open' && !s.note) continue;
-    const k = `${FEATURE_DEF[s.feature].key}${s.note ? ` (${s.note})` : ''}${s.invented ? ', invented' : ''}`;
+    const note = mapNote(s.note);
+    const k = `${FEATURE_DEF[s.feature].key}${note ? ` (${note})` : ''}`;
     byFeature.set(k, [...(byFeature.get(k) ?? []), sq]);
   }
   for (const [k, sqs] of byFeature) lines.push(`  ${sqs.join(' ')}  ${k}`);
@@ -763,13 +776,13 @@ export function handGroundCommand(g: GroundState): { ground: GroundState; lines:
   const me = g.planning.me.name;
   const sectors = g.battle.sectors.map((s) => (s.square === sq && s.a.leader?.name === me ? { ...s, a: { ...s.a, leader: null } } : s));
   const line = g.planning.role === 'commander' ? `You are out of the fight. Command passes to ${to.name}.` : `You are out of the fight. ${to.name.charAt(0).toUpperCase()}${to.name.slice(1)} take your sector.`;
-  return { ground: { ...g, handedTo: to, playerSector: null, battle: { ...g.battle, sectors }, log: [...g.log, line].slice(-40) }, lines: [line] };
+  return { ground: { ...g, handedTo: to, playerSector: null, battle: { ...g.battle, sectors }, log: addLogLines(g.log, [line], 40) }, lines: [line] };
 }
 
 /** The player's choice (m8-audit A4): stay at the post while out of the fight. Command (or the sector) is theirs again. */
 export function stayAtPost(g: GroundState): { ground: GroundState; lines: string[] } {
   const line = g.planning.role === 'commander' ? 'You stay at your post. You keep command, and no one carries you from the field.' : 'You stay at your post. You hold your sector, and no one carries you from the field.';
-  return { ground: { ...g, handedTo: null, stayAtPost: true, log: [...g.log, line].slice(-40) }, lines: [line] };
+  return { ground: { ...g, handedTo: null, stayAtPost: true, log: addLogLines(g.log, [line], 40) }, lines: [line] };
 }
 
 /** Medical help can reach the player on the field: our side still has troops standing (their medics). */
@@ -966,14 +979,14 @@ export function stepGround(g0: GroundState, orders: GroundOrders, ctx: GroundCtx
   if (orders.withdraw) {
     lines.push('The order goes out: withdraw from the field.');
     g = { ...g, end: { winner: 'enemy', reason: 'withdrawn' } };
-    return { ground: { ...g, log: [...g.log, ...lines].slice(-40) }, lines, big: [...big, 'The force withdraws from the field.'], seconds: 0, handoff: null };
+    return { ground: { ...g, log: addLogLines(g.log, lines, 40) }, lines, big: [...big, 'The force withdraws from the field.'], seconds: 0, handoff: null };
   }
   if (orders.fightInPerson && g.playerSector && !g.fight?.fightId) {
     const s = g.battle.sectors.find((x) => x.square === g.playerSector);
     const foe = s?.b.units.find(standing);
     if (s && foe) {
       lines.push(`You go in yourself at ${s.square}, against the ${foe.name}.`);
-      return { ground: { ...g, fight: { fightId: 'pending', result: null, offered: true }, log: [...g.log, ...lines].slice(-40) }, lines, big: [`The player fights in person at ${s.square}.`], seconds: 0, handoff: { kind: unitDef(foe.unit).kind ?? 'trooper', count: 4 } };
+      return { ground: { ...g, fight: { fightId: 'pending', result: null, offered: true }, log: addLogLines(g.log, lines, 40) }, lines, big: [`The player fights in person at ${s.square}.`], seconds: 0, handoff: { kind: unitDef(foe.unit).kind ?? 'trooper', count: 4 } };
     }
   }
   if (orders.fallBack && g.playerSector) g = fallBack(g, g.playerSector, lines);
@@ -1084,7 +1097,7 @@ export function stepGround(g0: GroundState, orders: GroundOrders, ctx: GroundCtx
   g = endCheck(g);
   if (g.end) big.push(`The battle ends: ${g.end.winner === 'player' ? 'victory' : g.end.winner === 'enemy' ? 'defeat' : 'neither side carries the field'} (${GROUND_END_WORDS[g.end.reason] ?? 'it is over'}).`);
   const map = drawMap(g.planning, g, `BATTLE · ${g.planning.site} · phase ${g.battle.phase}`);
-  return { ground: { ...g, map, log: [...g.log, ...lines].slice(-40) }, lines, big, seconds: PHASE_HOURS * 3600, handoff: null };
+  return { ground: { ...g, map, log: addLogLines(g.log, lines, 40) }, lines, big, seconds: PHASE_HOURS * 3600, handoff: null };
 }
 
 /** Why a ground battle ended, in words (m8-fixes C1: no code on screen). */

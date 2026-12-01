@@ -312,4 +312,6 @@ export const narrationParagraphs = (exchanges: number): number => Math.max(1, Ma
  * The prose output budget a passage needs (M5 final check): a long passage's asked paragraphs at
  * NARRATION_LENGTH.tokensPerParagraph, else 0. The caller takes the larger of this and the pacing cap.
  */
+/** The exchanges a passage is told at (m9-playtest5b item 5): a finished spar session's are all its bouts', else the passage's own. */
+export const toldExchanges = (c: { narrate: readonly unknown[]; ended?: unknown; session?: { exchanges?: number } | null }): number => (c.ended && c.session ? Math.max(c.narrate.length, c.session.exchanges ?? 0) : c.narrate.length);
 export const longPassageProseTokens = (exchanges: number): number => (exchanges >= NARRATION_LENGTH.highlightsFrom ? narrationParagraphs(exchanges) * NARRATION_LENGTH.tokensPerParagraph : 0);

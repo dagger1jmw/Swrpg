@@ -73,7 +73,7 @@ import { renderRoutineEditor, type JumpSpan } from './routineEditor';
 import { spanToSeconds } from '../ai/schemas/intent';
 import type { Routine } from '../features/routines/selectors';
 import type { MontageReport } from '../state/montageReport';
-import { projectInitiateTrials, type TrialsProjection } from '../state/trialsProjection';
+import { projectInitiateTrials, trialsProjectionApplies, type TrialsProjection } from '../state/trialsProjection';
 import { previewRoutine, type RoutinePreview } from '../state/routinePreview';
 
 /** The duel panel's share of the main column in a fight (iPad layout): remembered per device in localStorage. */
@@ -93,6 +93,27 @@ function writeSplit(kv: KeyValueStore, v: number): void {
     kv.setItem(SPLIT_KEY, v.toFixed(3));
   } catch {
     // Storage blocked (private mode): the split lasts for this page only.
+  }
+}
+
+/**
+ * The side panel open or closed as the player last left it (m9-playtest5b item 6): loading a save (a reload included) keeps it; the
+ * screen's width sets it only until the player chooses. Remembered per device.
+ */
+const PANEL_KEY = 'swrpg-v2:panelOpen';
+function readPanelOpen(kv: KeyValueStore): boolean | null {
+  try {
+    const v = kv.getItem(PANEL_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch {
+    return null;
+  }
+}
+function writePanelOpen(kv: KeyValueStore, open: boolean): void {
+  try {
+    kv.setItem(PANEL_KEY, open ? '1' : '0');
+  } catch {
+    // Storage blocked (private mode): the choice lasts for this page only.
   }
 }
 
@@ -203,7 +224,8 @@ export class App {
   /** The Trials projection for a routine, or 'pending' while it runs; null when none applies. `slot`: the editor's draft or the active routine. */
   private trialsFor(slot: 'draft' | 'active', state: GameState, routine: Routine): TrialsProjection | null | 'pending' {
     // Not after the Trials are passed (m9-playtest4 item 5): nothing to work out, no "Working out..." line.
-    if (state.ranks.rank !== 'initiate' || state.ranks.corps !== null || state.ranks.trials.initiate?.passed) return null;
+    // Nor after a failed attempt or between the tests (m9-playtest5b item 1).
+    if (!trialsProjectionApplies(state)) return null;
     const key = `${state.meta.campaignId}|${state.meta.branchId}|${state.meta.turn}|${JSON.stringify(routine)}`;
     this.trialsLatest.set(slot, key);
     const hit = this.trialsCache.get(key);
@@ -242,7 +264,14 @@ export class App {
       // opt-1 D: Flash for the big moments, unless Settings turned it off.
       getRouting: () => ({ on: this.settings.flashRouting !== false, model: this.settings.premiumModel ?? FLASH_ROUTING.model }),
     });
-    this.panelOpen = !window.matchMedia(DRAWER_QUERY).matches;
+    this.panelOpen = readPanelOpen(d.kv) ?? !window.matchMedia(DRAWER_QUERY).matches;
+  }
+
+  /** The player opens or closes the side panel (m9-playtest5b item 6): remembered. */
+  private setPanel(open: boolean): void {
+    this.panelOpen = open;
+    writePanelOpen(this.d.kv, open);
+    this.render();
   }
 
   async start(): Promise<void> {
@@ -644,7 +673,7 @@ export class App {
     root.className = `shell${this.panelOpen ? ' panel-open' : ''}`;
     root.append(this.renderTopBar(), this.renderMain());
     if (this.session && this.panelOpen) {
-      root.append(el('div', { class: 'backdrop', on: { click: () => ((this.panelOpen = false), this.render()) } }));
+      root.append(el('div', { class: 'backdrop', on: { click: () => this.setPanel(false) } }));
       root.append(this.renderPanel(this.preview ? { ...this.session, state: this.preview.state } : this.session));
     }
     if (this.modal) root.append(this.renderModal(this.modal));
@@ -747,7 +776,7 @@ export class App {
               class: `icon${this.panelOpen ? ' active' : ''}`,
               text: '▤',
               attrs: { 'aria-label': 'Toggle side panel', title: 'Character, people, places', 'aria-expanded': String(this.panelOpen) },
-              on: { click: () => ((this.panelOpen = !this.panelOpen), this.render()) },
+              on: { click: () => this.setPanel(!this.panelOpen) },
             })
           : null,
         el('button', { class: 'icon', text: '☰', attrs: { 'aria-label': 'Menu', title: 'Settings and campaigns' }, on: { click: () => this.openModal('settings') } }),
@@ -951,7 +980,7 @@ export class App {
       summaryLog: this.summaryLog,
       error: this.panelError,
       setTab: (t) => ((this.panelTab = t), this.render()),
-      close: () => ((this.panelOpen = false), this.render()),
+      close: () => this.setPanel(false),
       playerEvents: (events) => void this.playerEvents(events),
       retrySummaries: () => void this.runSummaries(),
       act: (input) => void this.runTurn(input),

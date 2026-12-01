@@ -8,7 +8,7 @@ import { PROMPTS } from '../ai/prompts';
 import type { CallType, Message } from '../ai/provider';
 import { makeEstimator } from '../ai/tokenRatio';
 import { normalizeAlias, normalizeText } from '../engine/aliases';
-import { dateFromAbsDay, formatClock, formatDate, formatYear, timeOfDayLabel } from '../engine/calendar';
+import { dateFromAbsDay, formatClock, formatDate, formatYear, lightAt, timeOfDayLabel } from '../engine/calendar';
 import { COVERT_ESCALATION, ORDER_POWER_RULES } from '../data/orderPowerRules';
 import { onRecordAt, onRecordFor } from '../data/canonPlacements';
 import { blockadeLines, describeTravel } from './travel';
@@ -31,7 +31,7 @@ import { FATE_ACT_NOTE, NARRATION_LENGTH, STRIKE_AT, SUBDUE_TEXT, type SubdueMod
 import { selectIsDying, selectIsSpent, selectLasting, selectStatusLabel, selectWounds } from '../features/health/selectors';
 import type { CombatDraft } from './combatTurn';
 import { describeHold, duelPace, holdLine, pursuitLine } from './holdFacts';
-import { combatFacts, fightHighlights, narrationParagraphs, weaponText } from './combatFacts';
+import { combatFacts, fightHighlights, narrationParagraphs, toldExchanges, weaponText } from './combatFacts';
 import { partText } from '../engine/duel';
 import { lastingState, type LastingInjury, type LastingState } from '../engine/lasting';
 import type { Wound } from '../engine/wounds';
@@ -363,7 +363,8 @@ export function stateBlock(
     ...(selectFamilyLine(state) ? [selectFamilyLine(state)!] : []),
     ...boardSceneLines(state, bby, namedCanonIds(state, focus, playerText, bby)),
     ...holocronLines(state, placeNames, playerText),
-    `Time: ${formatClock(now.second)} (${timeOfDayLabel(now.second)})`,
+    // The light at this hour (m9-playtest5b item 5: a night scene was told in morning light).
+    `Time: ${formatClock(now.second)} (${timeOfDayLabel(now.second)}; ${lightAt(now.second)}: the light and the hour you describe match it)`,
     `Location: ${chain.length ? chain.map((l) => `${l.name} (${l.id})`).join(', in ') : 'not recorded yet (introduce it with locationIntroduced)'}`,
     `Present (the code's; your companions are only these, with pronouns; nobody from another world comes along unless listed): ${present.length ? present.join(', ') : 'nobody recorded'}`,
     `Pacing: ${selectPacingLevel(state)}`,
@@ -597,17 +598,21 @@ export function describeCombat(c: CombatDraft): string[] {
   lines.push(...facts.lines);
   // A long passage (D-242, D-271; passes 3 and 5: 46 and 51 exchanges told as their aftermath): the highlights that
   // carry the fight's arc, and how long to tell it.
-  if (c.narrate.length >= NARRATION_LENGTH.highlightsFrom) {
+  // A long spar is told as a long spar (m9-playtest5b item 5): a session's end is told at the length of all its bouts, not of the last
+  // stretch of exchanges (a 60-exchange session came back as two sentences).
+  const told = toldExchanges(c);
+  if (told >= NARRATION_LENGTH.highlightsFrom) {
     const key = fightHighlights(c, facts);
     if (key.length) lines.push(`Highlights (tell each one, in order; they are the fight's arc): ${key.join('; ')}.`);
-    const p = narrationParagraphs(c.narrate.length);
+    const p = narrationParagraphs(told);
+    const what = told > c.narrate.length ? `the session's ${told} exchanges (${c.session!.won + c.session!.lost + c.session!.unfinished} bouts)` : `these ${c.narrate.length} exchanges`;
     // M5 final check: "about 4 paragraphs" came back as one paragraph three times. The count, the words and the blank
     // lines are spelled out, and the line overrides the pacing's usual length.
     const [lo, hi] = NARRATION_LENGTH.wordsPerParagraph;
     lines.push(
       p === 1
-        ? `Length: one full paragraph (${lo} to ${hi} words) for these ${c.narrate.length} exchanges. Tell the fight itself first, as it happened, and only then ${c.ended ? 'its end and the aftermath' : 'where it stands now'}.`
-        : `Length: ${p} paragraphs for these ${c.narrate.length} exchanges, separated by blank lines, ${lo} to ${hi} words each (${p * lo} to ${p * hi} words in all); this overrides the pacing's usual length. Not one paragraph: the first ${p - 1} tell the fight itself, as it happened, in order; the last tells ${c.ended ? 'how it was decided and the aftermath' : 'where it stands now'}.`,
+        ? `Length: one full paragraph (${lo} to ${hi} words) for ${what}. Tell the fight itself first, as it happened, and only then ${c.ended ? 'its end and the aftermath' : 'where it stands now'}.`
+        : `Length: ${p} paragraphs for ${what}, separated by blank lines, ${lo} to ${hi} words each (${p * lo} to ${p * hi} words in all); this overrides the pacing's usual length. Not one paragraph: the first ${p - 1} tell the fight itself, as it happened, in order; the last tells ${c.ended ? 'how it was decided and the aftermath' : 'where it stands now'}.`,
     );
   }
   if (facts.steps.length) lines.push(`Steps the player asked for: ${facts.steps.map((s) => `step ${s.index + 1} ${s.label}: ${s.status} (${s.detail})`).join('; ')}.`);
@@ -621,7 +626,8 @@ export function describeCombat(c: CombatDraft): string[] {
   if (c.fighters.some((f) => f.lasting?.text.length)) lines.push('A fighter who cannot stand stays down: no standing up, walking, kicking or being helped to their feet. A missing arm or hand is not used.');
   // Who is still standing (D-237; pass 3: "the surviving Mandalorian" with two warriors up).
   const standing = c.fighters.filter((f) => f.id !== 'pc' && !f.out && !f.engagedElsewhere);
-  if (c.fighters.length > 2) lines.push(`Opponents still standing: ${standing.length}${standing.length ? ` (${standing.map((f) => f.name).join(', ')})` : ''}. Never write "the last", "the surviving" or "the only one left" unless exactly one stands.`);
+  // A group is several bodies (m9-playtest5b item 3): "two of the guards are down", never "the guards is down" or a group's lost arm.
+  if (c.fighters.length > 2) lines.push(`Opponents still standing: ${standing.length}${standing.length ? ` (${standing.map((f) => f.name).join(', ')})` : ''}. Never write "the last", "the surviving" or "the only one left" unless exactly one stands.${c.fighters.some((f) => f.minion) ? ' A group is several bodies: say how many are down ("two of the guards are down"), never "the guards is down"; a wound or a lost limb is one fighter\'s.' : ''}`);
   // Morale (D-256): who broke in this passage, and how; they are out of the fight and are told as such.
   const broke = c.narrate.flatMap((r) => r.notes.filter((n) => /'s morale breaks: /.test(n)).map((n) => `#${r.n} ${n.replace(/'s morale breaks: /, ' ').replace(/, out of the fight$/, '')}`));
   if (broke.length) lines.push(`Morale: ${broke.join('; ')}. Each is out of the fight: tell the surrender or the flight as it happened, no more blows on them.`);
@@ -873,7 +879,7 @@ export function turnRules(state: GameState, draft: TurnDraft, input: TurnInput, 
   const out: [string, string][] = [[`pacing-${draft.pacingLevel}`, PROMPTS.pacing[draft.pacingLevel]]];
   if (combat) {
     out.push(['combat-narration', PROMPTS.combatNarration]);
-    if (draft.combat && !draft.combat.quiet && draft.combat.narrate.length >= NARRATION_LENGTH.highlightsFrom) out.push(['combat-long', PROMPTS.combatLong]);
+    if (draft.combat && !draft.combat.quiet && toldExchanges(draft.combat) >= NARRATION_LENGTH.highlightsFrom) out.push(['combat-long', PROMPTS.combatLong]);
     if (draft.combat?.ended || draft.combat?.session) out.push(['combat-end', PROMPTS.combatEnd]);
     // holdBegun's own test: someone here, no hold yet, not a sparring session.
     if (draft.hold !== undefined || (parts.has('people') && !state.combat.hold && state.combat.active?.session == null)) out.push(['combat-hold', PROMPTS.combatHold]);
@@ -937,7 +943,9 @@ export function buildNarrativeRequest(state: GameState, draft: TurnDraft, input:
   const mode = loreMode(state, input, history, playerText);
   const lore = loreSection(state, referenced, playerText, est, opts.lore ?? LORE_INDEX, mode.brief);
   const resolved = resolvedBlock(draft, opts.correction ?? [], dateFromAbsDay(selectNow(state).day).year);
-  const playerLine = input.kind === 'opening' ? `OPENING${input.premise ? `\nPlayer premise: ${input.premise}` : ''}` : `PLAYER ACTION: ${describeInput(input)}`;
+  // A question the player asks is answered in full this reply (m9-playtest5b item 5: the NPC's answer was left unfinished).
+  const asks = input.kind !== 'opening' && playerText.includes('?');
+  const playerLine = input.kind === 'opening' ? `OPENING${input.premise ? `\nPlayer premise: ${input.premise}` : ''}` : `PLAYER ACTION: ${describeInput(input)}${asks ? '\nThe player asks a question: whoever is asked answers it in full in this reply (what they know, or plainly that they do not know or will not say).' : ''}`;
 
   const scenario = devScenarioBlock(state, input.kind === 'opening' ? (input.scenario ?? null) : pendingScenario(history), input.kind === 'opening');
 

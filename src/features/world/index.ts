@@ -80,6 +80,7 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
   // (m9-playtest2 item 1d, D-634: the live stop line and the card agree).
   if (significant) {
     const c = significantContent(s, pick.id, day, { summary, refs });
+    if (c.none) return { event: null, rng: r, reason: 'a visitor with no news not yet told' };
     return { event: { day, kind: pick.id, significant, refs: [...new Set([...refs, ...c.refs])], summary: c.summary, ...(c.answer ? { answer: c.answer } : {}) }, rng: r, reason: c.summary, ...(c.hazard ? { hazard: c.hazard } : {}) };
   }
   return { event: { day, kind: pick.id, significant, refs, summary }, rng: r };

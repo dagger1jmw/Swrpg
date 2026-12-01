@@ -10,7 +10,7 @@ import { afterBout, newSession, runSession, sessionOutcome, type SparSessionStat
 import { roundStats } from '../../engine/tournamentStats';
 import { hazardOnAll, rollBoutHazards } from '../../engine/terrainHazard';
 import { BODY_PARTS, WEAPON_KINDS, type BodyPart, type HazardType, type WeaponKind } from '../../data/health.config';
-import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear } from '../../data/npcGen.config';
+import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindPlural } from '../../data/npcGen.config';
 import { dateFromAbsDay, toAbsSecond } from '../../engine/calendar';
 import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
 import { COMBAT_STAKES, type CombatOutcome, type CombatStakes } from '../../data/progression.config';
@@ -18,6 +18,7 @@ import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.co
 import { FORM_IDS } from '../../data/skills';
 import { TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../../data/terrain';
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
+import { groupAsMinions, isGroupNpc } from './groups';
 import { FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
 import { cannotDuel, cannotStandText, disengageContest, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { rollMinionGrade } from '../../engine/npcGen';
@@ -55,9 +56,26 @@ const absNow = (s: GameState): number => s.clock.now.day * 86_400 + s.clock.now.
 const npcRefKinds = { opponentRef: ['npc'], opponentRefs: ['npc'], engagedElsewhereRefs: ['npc'], wantAliveRefs: ['npc'], npcRef: ['npc'] } as const;
 
 /** Starts a fight from a pending combatStarted or a fight intent (deferred events resolve at the next step b, D-29). */
-function startFight(s: GameState, spec: PendingFight, fightId: string): { active: ActiveFight; rng: RngState; notes: string[]; emit: GameEvent[] } {
+function startFight(s: GameState, spec0: PendingFight, fightId: string): { active: ActiveFight; rng: RngState; notes: string[]; emit: GameEvent[] } {
   let rng = s.meta.rngState;
   const notes: string[] = [];
+  // A group entry is several bodies (m9-playtest5b item 3): fought as a minion group, never one fighter.
+  const groupIds = spec0.opponentRefs.filter((id) => { const n = selectNpc(s, id); return n != null && isGroupNpc(n); });
+  const spec: PendingFight = groupIds.length
+    ? {
+        ...spec0,
+        opponentRefs: spec0.opponentRefs.filter((id) => !groupIds.includes(id)),
+        minionGroups: [
+          ...spec0.minionGroups,
+          ...groupIds.map((id) => {
+            const n = selectNpc(s, id)!;
+            const g = groupAsMinions(n);
+            notes.push(`${n.name} is a group: fought as ${g.count} ${minionKindPlural(g.kind)} (m9-playtest5b item 3)`);
+            return { kind: g.kind, count: g.count, ...((spec0.wantAlive ?? []).includes(id) ? { wantAlive: true } : {}) };
+          }),
+        ],
+      }
+    : spec0;
   const emit: GameEvent[] = [];
   const opponents: Fighter[] = [];
   const meta: ActiveFight['meta'] = { pc: { npcId: null, minionKind: null, rank: selectRank(s) } };
@@ -532,7 +550,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         if (slice.active) return { reject: 'a fight is already in progress' };
         // A ship battle (D-517): the battles feature checks the words against the dated classes and builds it, or refuses.
         const ships = typeof e['ships'] === 'string' ? e['ships'].trim() : '';
-        if (ships) return { slice, emit: [{ type: 'shipBattleProposed', what: ships }], notes: ['a ship battle proposed (the battles feature checks it)'] };
+        // The narrator's (m9-playtest5 ruling f): the battles feature checks a fleet battle's place against the year's fronts.
+        if (ships) return { slice, emit: [{ type: 'shipBattleProposed', what: ships, ...(ctx.source === 'ai' ? { fromNarrator: true } : {}) }], notes: ['a ship battle proposed (the battles feature checks it)'] };
         const notes: string[] = [];
         // Words the code could not read (opt-1 A1): never refused; the fight uses the default kind or leaves the terrain out, and the
         // word goes to the review queue so the word lists can grow.
@@ -572,6 +591,18 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           wantAlive: ((e['wantAliveRefs'] as string[] | undefined) ?? []).filter((r) => opponentRefs.includes(r)),
         });
         return { slice: { ...slice, pending }, notes: [...notes, 'fight deferred to the next turn (D-29)'], ...(unread.length ? { emit: unread } : {}) };
+      },
+    },
+    /**
+     * Engine: a narrator's fight waiting for this turn is set aside (m9-playtest5b item 3): the player's turn opens the mission stage's
+     * own fight or battle, which runs first; a narrator-started fight never runs ahead of it in the same turn.
+     */
+    pendingFightSetAside: {
+      schema: z.object({ type: z.literal('pendingFightSetAside'), why: z.string().max(200) }),
+      sources: ['engine'],
+      handle: (slice, e) => {
+        if (!slice.pending || slice.active) return { reject: 'no fight is waiting' };
+        return { slice: { ...slice, pending: null }, notes: [`the narrator's fight is set aside: ${String(e['why'])}`] };
       },
     },
     /** Engine: begins the pending fight, or a fight intent's fight (step b). */

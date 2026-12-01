@@ -11,7 +11,7 @@ import type { TurnInput, TurnRecord } from '../turn/record';
 import { ACTIVITIES, ACTIVITY_BY_ID, INTENSITIES, type ActivityDef } from '../data/activities';
 import { archetypeDef } from '../data/archetypes';
 import { FORM_IDS, SKILLS, SKILL_BY_ID } from '../data/skills';
-import { selectPlanForms } from '../features/routines/selectors';
+import { selectPlanForms, selectPlanToday } from '../features/routines/selectors';
 import type { TrialsProjection } from '../state/trialsProjection';
 import { trialsLines } from './routineEditor';
 import { PRIME_H } from '../data/ageing.config';
@@ -696,15 +696,19 @@ function formPlanRows(s: GameState, p: { playerEvents(events: GameEvent[]): void
       .join(', ');
   const plan = c.formPlan ? (s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice' || young ? c.formPlan.padawan : c.formPlan.knight) : null;
   const editor = formPlanEditor(PADAWAN_PLAN_HOURS, c.formPlan?.padawan ?? DEFAULT_FORM_PLAN, () => undefined);
+  const today = selectPlanToday(s);
+  const soloNow = today.filter((x) => x.with === 'solo').reduce((a, x) => a + x.hours, 0);
   const box = el('details', {}, [
     el('summary', { text: 'Change the form plan' }),
-    el('div', { class: 'hint', text: `${PADAWAN_PLAN_HOURS} h a day from Padawan: 2 h with the master, 1 h solo; the largest share trains with the master.` }),
+    el('div', { class: 'hint', text: `${PADAWAN_PLAN_HOURS} h a day from Padawan: 2 h with the master, 1 h solo; the largest share trains with the master.${today.length && soloNow < 1 - 1e-9 ? ` At this age the solo hour is ${Math.round(soloNow * 100) / 100} h (the full hour from 18), so the plan's last ${Math.round((1 - soloNow) * 100) / 100} h waits until then.` : ''}` }),
     editor.node,
     el('button', { class: 'small', text: 'Save form plan', on: { click: () => p.playerEvents([{ type: 'formPlanSet', plan: editor.read() }]) } }),
   ]);
   return [
     young ? kv('Training now', s.character.path === 'sith' ? 'the warblade class (Form I)' : 'Shii-Cho; survey of Forms I-VI from 10') : null,
     plan ? kv(young ? 'Form plan (from Padawan)' : 'Form plan', words(plan)) : null,
+    // As the day trains it now (m9-playtest5b item 2): the solo hour is 0.5 h to 17 (D-431).
+    today.length ? kv('Trained daily now', today.map((x) => `${SKILL_BY_ID.get(x.form)?.name ?? x.form} ${Math.round(x.hours * 100) / 100} h ${x.with === 'master' ? 'with the master' : 'solo'}`).join(', ')) : null,
     box,
   ];
 }

@@ -5,7 +5,7 @@ import { CHECK_RULES, DEFAULT_CHECK_SKILL, type ActionType } from '../data/check
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
 import { JUMP_LEVELS, PACING_LEVELS, PACING_RANGES, type JumpLevel, type PacingLevel } from '../data/pacing.config';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../data/activities';
-import { isSkillId } from '../data/skills';
+import { SKILL_BY_ID, isSkillId } from '../data/skills';
 import { spanToSeconds, type Intent, type RequestedSpan } from '../ai/schemas/intent';
 import { addCalendarMonths } from '../engine/calendar';
 import { efficiency } from '../engine/fatigue';
@@ -16,6 +16,7 @@ import type { RngState } from '../engine/rng';
 import { selectFatigue, selectIsDying, selectIsSpent, selectLastingPenalty, selectWoundPenalty, selectWounds } from '../features/health/selectors';
 import { npcInsideForce, npcOwnForceTraits, selectNpc, selectNpcLevel } from '../features/npcs/selectors';
 import { selectLevelExact } from '../features/progression/selectors';
+import { masterSceneHelp, selectMasterTeacherHere } from '../features/duty/selectors';
 import { STABILIZE_DIFFICULTY } from '../data/health.config';
 import type { DuelState } from '../engine/duel';
 import { combatActionFromBeat, combatActionFromIntent, combatDraft, combatWordsAction, reconcileCombatPayload, saysSpeech, targetFromText, type CombatDraft } from './combatTurn';
@@ -261,6 +262,13 @@ function trialNext(s: GameState): string[] {
   return [];
 }
 
+/** The skill a "Use the Force" check rolls (m9-playtest5b item 3): the named Force ability when it is one, else Force Control. */
+export function forceUseSkill(ability: string | undefined): string {
+  return ability && SKILL_BY_ID.get(ability)?.kind === 'forceAbility' ? ability : 'forceControl';
+}
+
+/** The player's own words ask for rest (m9-playtest5b item 2; invented list): rest, a day off, recovering, taking it easy. */
+export const REST_WORDS = /\b(?:rest(?:s|ing|ed)?|relax(?:es|ing)?|days?\s+off|time\s+off|recuperat\w*|recover(?:s|ing|y)?|tak(?:e|es|ing)\s+it\s+easy|lie\s+low|unwind(?:s|ing)?|do(?:es)?\s+nothing)\b/i;
 /** Reading a message handed over takes minutes (item 12; invented). */
 const READING_SECONDS = 10 * 60;
 /** Words that read something handed to the character (item 12; invented list). */
@@ -419,6 +427,14 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   let started = false;
   // The fight's start notes (terrain accidents of the first bout, D-184) reach the narration with the exchanges.
   const startNotes: string[] = [];
+  // The mission stage's fight comes first (m9-playtest5b item 3): when the player's turn opens the stage's own fight or battle, a
+  // narrator-started fight waiting for this turn is set aside, never run ahead of it.
+  if (state.combat.pending && !state.combat.active && intent && state.duty.mission) {
+    const cleared: GameState = { ...state, combat: { ...state.combat, pending: null } };
+    const probe = tryMissionStage(registry, cleared, intent, opts.mission ?? null);
+    const opens = probe && (probe.state.combat.active !== null || probe.state.battles.active !== null || probe.state.battles.planning !== null || probe.state.battles.ground !== null);
+    if (opens) report.push(...apply([{ type: 'pendingFightSetAside', why: "the mission stage's own fight runs this turn" }]).flatMap((a) => a.notes));
+  }
   if (state.combat.pending && !state.combat.active) {
     startNotes.push(...apply([{ type: 'fightBegun', fromPending: true }]).flatMap((a) => a.notes));
     started = state.combat.active !== null;
@@ -558,7 +574,10 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     const reading = readsHandedText(intent, opts.text);
     if (reading) report.push('reading a datapad or message: a few minutes, no training (m9-playtest2 item 12)');
     // A train / study intent with an activity (or a skill with a default activity) is a session (M3).
-    const trainingReq = reading ? null : trainingRequest(intent);
+    const asked = reading ? null : trainingRequest(intent);
+    // No teacher or partner named while the master is here (m9-playtest5b item 2): the master teaches, never the solo rate.
+    const masterHere = asked && !asked.teacherId && !asked.partnerId ? selectMasterTeacherHere(state) : null;
+    const trainingReq = asked && masterHere ? (masterHere.id ? { ...asked, teacherId: masterHere.id } : { ...asked, source: { kind: 'master' as const } }) : asked;
     // A span of days with no activity named follows the routine (a montage or /skip): nothing to report there (issue 20).
     if ((intent.actionType === 'train' || intent.actionType === 'study') && !trainingReq && !intent.requestedSpan) report.push('no activity or skill named: nothing trained');
 
@@ -667,8 +686,11 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       // Rest and care over days (D-199): the care period starts first, and the days are rest and recovery, not training.
       // A skip tagged "rest" by a character with nothing to recover from runs the routine like any montage (m9-playtest-fixes
       // A11, D-597): the same "Skip ahead" label trained 14 days or none by the tag alone.
+      // m9-playtest5b item 2: days the player asks to rest are rest days, wounded or not ("rest for two days" logged training hours).
+      // The tag alone still does not make a rest (D-597): the player's own words say rest, or the character has a wound to recover.
       const recovering = selectWounds(state).some((w) => w.healProgress < 1) || selectIsDying(state);
-      const resting = (intent.actionType === 'rest' && recovering) || intent.actionType === 'heal' || intent.actionType === 'sleep' || intent.healing !== undefined;
+      const saysRest = opts.text === undefined || REST_WORDS.test(opts.text);
+      const resting = (intent.actionType === 'rest' && (recovering || saysRest)) || intent.actionType === 'heal' || intent.actionType === 'sleep' || intent.healing !== undefined;
       // Care over the jump (medicine.md, D-511): the events, the surgery roll and the bill come from the care plan.
       if ((intent.actionType === 'heal' || intent.healing) && (selectWounds(state).length || state.health.lasting.length) && !selectIsDying(state)) {
         const plan = carePlan(state, intent.healing ?? { source: 'admit' }, jumpSpan.seconds / 3600, { dying: false });
@@ -768,11 +790,14 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       const ruleNote = CHECK_RULES[intent.actionType].note;
       if (ruleNote) notes.push(ruleNote);
       // A5 (D-593): the action type's own skill when the intent names none (dialogue Charisma, investigate Investigation).
-      const skillId = intent.skillId ?? DEFAULT_CHECK_SKILL[intent.actionType] ?? null;
+      // "Use the Force" always rolls the same skill (m9-playtest5b item 3): the Force ability named, else Force Control, never the
+      // intent call's passing skill word (it gave Force Sense one turn, nothing (level 0) the next).
+      const skillId = intent.actionType === 'forceUse' ? forceUseSkill(intent.forceAbility) : (intent.skillId ?? DEFAULT_CHECK_SKILL[intent.actionType] ?? null);
       // M3: real skill levels, rust and e(f_phys) (the D-56 stubs are gone); an unknown skill rolls at level 0.
       const validSkill = skillId !== null && isSkillId(skillId);
       if (skillId !== null && !validSkill) notes.push(`unknown skill ${skillId}: level 0`);
       const traitMod = selectCheckTraitMod(state, { skillId: validSkill ? skillId : null, ...(intent.situation ? { situation: intent.situation } : {}), npcTargets });
+      const masterHelp = masterSceneHelp(state, [...intent.targets, ...intent.references], opts.text);
       const [card, next] = check(state.meta.rngState, {
         label: ACTION_LABELS[intent.actionType],
         skillId,
@@ -785,7 +810,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
           fatigueEfficiency: efficiency(selectFatigue(state).p),
         },
         // Starting traits (M8 item 16): +-1-2 in the trait's situation and with the kinds of NPC it names, +-2 in all.
-        modifiers: traitMod.total ? [{ source: traitMod.label, value: traitMod.total }] : [],
+        // The master's help on every roll he is in (m9-playtest5b item 3): +2.
+        modifiers: [...(traitMod.total ? [{ source: traitMod.label, value: traitMod.total }] : []), ...(masterHelp ? [{ source: `help from ${masterHelp.who}`, value: masterHelp.value }] : [])],
         difficulty,
         notes,
       });

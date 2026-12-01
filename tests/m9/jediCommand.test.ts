@@ -3,7 +3,7 @@
 // personal career apart from the Order's ranks.
 import { describe, expect, it } from 'vitest';
 import { MISSION_TYPES } from '../../src/data/missions.config';
-import { absDayFromDate } from '../../src/engine/calendar';
+import { absDayFromDate, dateFromAbsDay } from '../../src/engine/calendar';
 import { seedRng } from '../../src/engine/rng';
 import { canonJediCommandAt, inCloneWars, jediCommandBasis, missionRoleFor, npcMayCommand, selectGrandArmyTitle, selectJediCommandLine, storyHandoverAllowed } from '../../src/features/battles/jediCommand';
 import { playerMayPlanGround, selectActiveBattle, selectGroundPlanning } from '../../src/features/battles/selectors';
@@ -14,6 +14,7 @@ import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { createInitialState } from '../../src/state/registryTools';
 import { withGrant } from '../support/schemaSituations';
+import { frontWorld } from '../support/fronts';
 
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' | 'player' | 'dev' = 'ai') => applyEvents(REGISTRY, s, events, { source });
 
@@ -27,13 +28,17 @@ function jedi(year: number, rank = 'knight'): GameState {
     character: { name: 'Kael', birthDay: day - 30 * 368, path: 'jedi', archetype: 'jediGuardian', mainFormId: 'soresu', trainingStartAge: 4 },
     rank,
   });
-  return ev(s, [{ type: 'locationIntroduced', name: 'Coruscant', kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }]).state;
+  return ev(s, [{ type: 'locationIntroduced', name: frontWorld(year), kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }]).state;
 }
 const fleet = (s: GameState, ships: string) => ev(s, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships }]);
 /** Tactics enough for a commission's entry minimum (XP, as the missions tests set it). */
 const tactician = (s: GameState): GameState => ({ ...s, progression: { ...s.progression, skills: { ...s.progression.skills, tactics: { ...(s.progression.skills['tactics'] ?? {}), xp: 3000 } } } }) as GameState;
 const PLAN = { type: 'groundBattlePlanned', site: 'the Aldera plains', enemy: 'five Sith infantry, armour, artillery', ours: 'four troops, armour, artillery' };
-const role = (s: GameState, over: object = {}): string | undefined => selectGroundPlanning(ev(s, [{ ...PLAN, ...over }]).state)?.role;
+// A year with no front (500 BBY, 10 ABY) opens no narrator battle (m9-playtest5 ruling f): the role is read from the engine's.
+const role = (s: GameState, over: object = {}): string | undefined => {
+  const year = dateFromAbsDay(s.clock.now.day).year;
+  return selectGroundPlanning(ev(s, [{ ...PLAN, ...over }], frontWorld(year) === 'Coruscant' ? 'engine' : 'ai').state)?.role;
+};
 
 describe('outside the Clone Wars a Jedi holds no military rank', () => {
   it('a Knight in 3,661 BBY cannot plan a ground battle without a grant, can with a mission grant, and loses it at the mission end', () => {

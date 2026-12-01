@@ -104,7 +104,7 @@ export const AVERAGE: LifeProfile = {
  * Obi-Wan: focused, no talent, push, 315 days, Padawan at 13, Knight at 25 (D-40). Focus: the Initiate
  * fill on Shii-Cho with Temple instructors at intense intensity; the Padawan plan keeps Shii-Cho as the
  * solo form; the Knight fill favors Soresu. Peacetime sparring keeps combat under 10%; the Clone Wars at
- * ages 35-38 (Legends: born 57 BBY, war 22-19 BBY; D-123) give 20-30%.
+ * ages 35-38 (Legends: born 57 BBY, war 22-19 BBY; D-123) give 20-31% (31% for D-676's injury rule: D-684).
  */
 export const OBIWAN: LifeProfile = {
   archetype: 'jediGuardian',

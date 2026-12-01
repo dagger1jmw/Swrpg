@@ -326,7 +326,7 @@ export interface CombatDraft {
   quietLine: string | null;
   ended: { outcome: string; reason: string; playerFate: string | null; captors?: { group: string; kind: string | null; standing: number; names: string[] }; hold?: FightSummary['hold'] } | null;
   /** A sparring session (D-168): bouts won, lost and unfinished, how it ended, and any real injury. */
-  session: { won: number; lost: number; unfinished: number; ended: string | null; injuries: string[] } | null;
+  session: { won: number; lost: number; unfinished: number; ended: string | null; injuries: string[]; exchanges?: number } | null;
   advantage: number;
   fighters: CombatFighterView[];
   notes: string[];
@@ -429,7 +429,7 @@ export function combatDraft(before: GameState, after: GameState, started: boolea
     quietLine: narrated ? null : beat === 'noEffect' ? noEffectLine(notes) : quietLineFor(beat, duel, records),
     ended: endedNow ? { outcome: last!.outcome, reason: last!.reason, playerFate: last!.playerFate, ...(last!.captors ? { captors: last!.captors } : {}), ...(last!.hold ? { hold: last!.hold } : {}) } : null,
     session: sess
-      ? { won: sess.bouts.filter((b) => b.winner === 'A').length, lost: sess.bouts.filter((b) => b.winner === 'B').length, unfinished: sess.bouts.filter((b) => b.winner === null).length, ended: sess.ended, injuries }
+      ? { won: sess.bouts.filter((b) => b.winner === 'A').length, lost: sess.bouts.filter((b) => b.winner === 'B').length, unfinished: sess.bouts.filter((b) => b.winner === null).length, ended: sess.ended, injuries, exchanges: sess.bouts.reduce((a, b) => a + b.exchanges, 0) }
       : null,
     advantage: duel.advantage,
     fighters: [view(duel.a), ...duel.opponents.map(view)],

@@ -24,12 +24,12 @@ import { SUMMARY_RETRIES_PER_CLOSE } from '../data/memory.config';
 import { PACING_OUTPUT_CAPS } from '../data/pacing.config';
 import { normalizeAlias } from '../engine/aliases';
 import { dateFromAbsDay } from '../engine/calendar';
-import { checkNarration, combatSummary, hintsAtMission, masterSentence, namesIn, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
+import { checkNarration, combatSummary, hintsAtMission, masterSentence, namesIn, repeatLogLines, rewordable, settleNarration, type MissionScope, type NarrationIssue } from './narrationCheck';
 import { cutSentences, RANK_GUARD_SYSTEM, rankGuardCorrection, rankGuardMessages, rankGuardReason, rankGuardSchema, type RankGuardReply } from './rankGuard';
 import { selectMasterMeeting, selectRiteFacts } from '../features/padawanPath/selectors';
 import { rankClaimContradiction } from '../features/ranks/selectors';
 import { selectNoMissionsRank } from '../features/duty/selectors';
-import { longPassageProseTokens } from './combatFacts';
+import { longPassageProseTokens, toldExchanges } from './combatFacts';
 import { selectWounds } from '../features/health/selectors';
 import { selectNow } from '../features/clock/selectors';
 import { selectOpenReview, selectPendingChapters } from '../features/memory/selectors';
@@ -520,7 +520,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const req = buildNarrativeRequest(resolved, draft, pending.input, session.history, { ...buildOpts(deps, 'narrative', schemas.wire, premium !== null), ...(turnInfo.parts ? { parts: turnInfo.parts } : {}) });
     deps.onRequest?.({ callType: 'narrative', ...req });
     // A long fight passage asks for up to four paragraphs (D-271): its prose budget replaces the pacing cap when larger.
-    const longFight = draft.combat && !draft.combat.quiet ? longPassageProseTokens(draft.combat.narrate.length) : 0;
+    const longFight = draft.combat && !draft.combat.quiet ? longPassageProseTokens(toldExchanges(draft.combat)) : 0;
     // The JSON allowance from what the turn can carry (opt-1 E): an opening or an arrival gets more than D-58's flat 300.
     const budget = Math.max(PACING_OUTPUT_CAPS[draft.pacingLevel], longFight) + jsonAllowance(draft, pending.input, turnInfo.parts ?? new Set()) + THINKING_HEADROOM_TOKENS;
     const first: BaseOptions = { ...callOptions('narrative', req.system, budget), wireSchema: schemas.wire, ...(premium ? { premium } : {}) };
@@ -569,6 +569,8 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, { ...known, gearRecorded: draft.applied.some((a) => a.event.type === 'itemAcquired') || (reply?.events ?? []).some((e) => e.type === 'trade' && e['dir'] !== 'sell') }, previous);
     const kindsOf = (list: readonly NarrationIssue[]): string => list.map((i) => i.kind).join(', ');
     let issues = codeOnly ? [] : recheck(reply.narrative);
+    // Each "repeated" flag with its earlier sentence (m9-playtest5 ruling c), so the next playtest can judge them.
+    modelNotes.push(...repeatLogLines(issues));
     // Engine terms that a swap of words settles (D-236): reworded in code, checked again, no retry call.
     const reworded = rewordable(reply.narrative, issues, recheck);
     if (reworded !== null) {
@@ -593,6 +595,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
       if (second) {
         reply = second;
         issues = recheck(reply.narrative);
+        modelNotes.push(...repeatLogLines(issues).map((l) => l.replace('narration check: ', 'narration check (the retry): ')));
       }
       if (retryFailed && issues.length) {
         // The retry never answered (m9-playtest4 item 6: a 503 on the checker's retry cut correct sentences): the original narration

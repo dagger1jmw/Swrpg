@@ -94,9 +94,14 @@ describe('training turns', () => {
     expect(provider.calls[0]!.messages.at(-1)!.text).toContain('Training refused by the engine');
   });
 
+  // Alone (m9-playtest5b item 2: a Padawan's master teaches a session with no teacher named, never the solo rate): a Knight, no master.
+  const alone = (): Session => {
+    const x = session();
+    return { ...x, state: { ...x.state, ranks: { ...x.state.ranks, rank: 'knight' } } };
+  };
   it('a form never trained can be started by self-study: solo, a lower drill rating, self-taught (D-126)', async () => {
     const { deps } = setup([{ callType: 'narrative', data: narrative() }]);
-    const { session: s1, record } = await playTurn(deps, session(), action({ actionType: 'train', activity: { activityId: 'ataruBasics' } }));
+    const { session: s1, record } = await playTurn(deps, alone(), action({ actionType: 'train', activity: { activityId: 'ataruBasics' } }));
     const t = record.draft.training;
     expect(t?.ok).toBe(true);
     if (!t?.ok) return;
@@ -107,7 +112,7 @@ describe('training turns', () => {
 
   it('a locked activity is still refused (Juyo is not known and has no self-study)', async () => {
     const { deps } = setup([{ callType: 'narrative', data: narrative() }]);
-    const { record } = await playTurn(deps, session(), action({ actionType: 'train', activity: { activityId: 'juyoVaapadBasics' } }));
+    const { record } = await playTurn(deps, alone(), action({ actionType: 'train', activity: { activityId: 'juyoVaapadBasics' } }));
     expect(record.draft.training).toMatchObject({ ok: false });
   });
 

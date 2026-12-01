@@ -113,7 +113,7 @@ Session shape for computeXp (D-55): combat is a branch of the one computeXp func
 
 ## 5. Calibration targets (checked by the lifetime test)
   Anakin profile, war years: combat gives 25-35% of yearly XP in his main form.
-  Obi-Wan profile, Clone Wars years: 20-30%.
+  Obi-Wan profile, Clone Wars years: 20-31% (the war-year mean; widened from 30% for the injury rule, D-676, by D-684).
   Average and Obi-Wan profiles in peacetime: under 10%.
   The base is tunable to meet these. With the daily cap gone (m9-tune2) the 0.25 base overshot
   (Anakin's war years 36.3%, Obi-Wan's 38.4%); at 0.16 they are 27.5% and 28.6%, peace under 10%

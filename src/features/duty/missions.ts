@@ -12,7 +12,7 @@ import type { Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import { selectLevelExact } from '../progression/selectors';
 import { selectNpc, selectNpcLevel } from '../npcs/selectors';
-import { selectAtPlace, selectDutySide } from './home';
+import { selectAtPlace, selectCompanionIds, selectDutySide } from './home';
 import { missionRoleFor } from '../battles/selectors';
 import { emptyRecord, type DutySlice, type Mission, type MissionStage, type Posting } from './duty';
 
@@ -334,11 +334,31 @@ export function approachRating(stage: MissionStage, approach: ApproachId): { rat
   return { rating: stage.rating + stage.harder * STAGE_RULES.harderPerComplication + (fit ? 0 : STAGE_RULES.poorFit), fit };
 }
 
-/** The allies' help on a roll (B7: the master's skills take part as an ally): +2 for each ally better at the skill, at most +4. */
+/**
+ * The allies' help on a roll (B7: the master's skills take part as an ally): +2 for each ally better at the skill, at most +4. The
+ * character's master helps on every roll he is in (m9-playtest5b item 3), whatever his level in the skill.
+ */
 export function allyBonus(s: GameState, m: Mission, skill: string, own: number): { value: number; who: string[] } {
   const ids = [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter((x): x is string => !!x);
-  const who = ids.filter((id) => selectNpcLevel(s, id, skill) > own).map((id) => selectNpc(s, id)?.name ?? id);
+  const master = s.ranks.masterId;
+  const who = ids.filter((id) => id === master || selectNpcLevel(s, id, skill) > own).map((id) => selectNpc(s, id)?.name ?? id);
   return { value: Math.min(STAGE_RULES.allyBonusMax, who.length * STAGE_RULES.allyBonus), who };
+}
+
+/**
+ * The master's help on a scene roll (m9-playtest5b item 3): +2 when the character's master is with them (the code's presence rule) and
+ * takes part in the action: named in it (a target or a reference), or the player's words do it with him ("with my master", his name,
+ * "together", "we"). Null otherwise.
+ */
+export function masterSceneHelp(s: GameState, named: readonly string[], text: string | undefined): { value: number; who: string } | null {
+  const id = s.ranks.masterId;
+  const n = id ? s.npcs.byId[id] : undefined;
+  if (!id || !n || !selectCompanionIds(s).includes(id)) return null;
+  const first = n.name.split(/\s+/)[0] ?? n.name;
+  const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const names = new RegExp(`\\b(?:${[n.name, first, ...n.aliases].map(esc).join('|')})\\b`, 'i');
+  const said = text !== undefined && (names.test(text) || /\b(?:(?:with|beside|alongside|and)\s+(?:my|our|the)\s+master|together|we|us|let's)\b/i.test(text));
+  return named.includes(id) || said ? { value: STAGE_RULES.allyBonus, who: n.name } : null;
 }
 
 /** A fight stage's foes (B7: an ally on the mission holds a share of them). */

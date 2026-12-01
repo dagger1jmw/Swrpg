@@ -184,6 +184,18 @@ export function selectMasterPresent(s: GameState): boolean {
 }
 
 /**
+ * The master who teaches a session with no teacher named (m9-playtest5b item 2): a Padawan's or apprentice's master while with them
+ * (`id` null: the unnamed stub master), else null. So no scene or locked block runs at the solo rate with the master standing there.
+ */
+export function selectMasterTeacherHere(s: GameState): { id: string | null } | null {
+  if (s.ranks.rank !== 'padawan' && s.ranks.rank !== 'apprentice') return null;
+  const id = s.ranks.masterId;
+  const n = id ? s.npcs.byId[id] : undefined;
+  if (id && (!n || n.status !== 'active')) return null;
+  return selectMasterPresent(s) ? { id: n ? id : null } : null;
+}
+
+/**
  * The people the code keeps with the character (m9-playtest4 item 1b): the master while together, and on a mission its party. "With:",
  * People's "here now" and the narrator's Present line start from these, never from whoever was last in a scene.
  */

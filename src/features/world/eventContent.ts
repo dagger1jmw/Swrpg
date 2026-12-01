@@ -20,6 +20,8 @@ export interface EventContent {
   answer: string | null;
   /** NPCs involved. */
   refs: string[];
+  /** Nothing left to bring (m9-playtest5b item 6: every visitor's news already told): no event. Absent = an event. */
+  none?: boolean;
   /** Trouble that hits the character directly (m9-playtest4 item 7): the hazard the code resolves; absent = it passes them by. */
   hazard?: { type: HazardType; severity: 1 | 2 | 3; cause: string };
 }
@@ -115,9 +117,17 @@ export function significantContent(s: GameState, kind: string, day: number, base
     // record by today, else the list's own concrete lines.
     const latest = latestNews(s, day);
     const vague = (x: string): boolean => /news of the (?:galaxy|war)/.test(x);
-    const drawn = pick(NEWS[rank] ?? NEWS['other']!, u);
-    const news = vague(drawn) ? (latest ? `news of the galaxy: ${latest}` : pick((NEWS[rank] ?? NEWS['other']!).filter((x) => !vague(x)), u)) : drawn;
-    return { summary: `${base.summary.replace(/ with urgent news$/, '')} with ${news}`.slice(0, 200), answer: null, refs: base.refs };
+    const list = NEWS[rank] ?? NEWS['other']!;
+    const drawn = pick(list, u);
+    const news = vague(drawn) ? (latest ? `news of the galaxy: ${latest}` : pick(list.filter((x) => !vague(x)), u)) : drawn;
+    // The same news is brought once (m9-playtest5b item 6: three visitors in a row brought the same timeline line): a line an earlier
+    // visitor told is passed over for the next one not yet told; with none left, nobody comes with news (`none`).
+    const told = s.world.log.filter((x) => x.kind === 'visitor').map((x) => x.summary);
+    const fresh = (x: string): boolean => !told.some((t) => t.endsWith(`with ${x}`));
+    const order = [news, ...(latest ? [`news of the galaxy: ${latest}`] : []), ...list.slice(list.indexOf(drawn) + 1), ...list.slice(0, list.indexOf(drawn))].filter((x) => !vague(x) || x.includes(': '));
+    const chosen = order.find(fresh);
+    if (!chosen) return { summary: base.summary, answer: null, refs: base.refs, none: true };
+    return { summary: `${base.summary.replace(/ with urgent news$/, '')} with ${chosen}`.slice(0, 200), answer: null, refs: base.refs };
   }
   if (kind === 'trouble') {
     const atHome = home !== null && selectLocationChain(s, s.locations.currentId).some((l) => l.name === home.name);

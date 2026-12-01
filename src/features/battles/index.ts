@@ -29,7 +29,8 @@ import { nextFloat, type RngState } from '../../engine/rng';
 import { toAbsSecond } from '../../engine/calendar';
 import { battlesSliceSchema, emptyBattles, type BattleRecord, type BattlesSlice, type ShipCondition } from './battles';
 import { boardingFought, buildBattle, commandPassing, commandSize, handShipCommand, isMajor, jediTakesCommand, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
-import { SECOND_IN_COMMAND_TACTICS, mayStayAtPost, outOfFight } from './command';
+import { narratorBattleRefusal } from '../duty/selectors';
+import { SECOND_IN_COMMAND_TACTICS, addLogLines, mayStayAtPost, outOfFight } from './command';
 import { commanderCondition, selectBattleLines } from './selectors';
 import { blockadeById, opposite, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
 import { CONTINGENCY_ACTIONS, CONTINGENCY_TRIGGERS, GROUND_BATTLE_MORALE, GROUND_MAJOR_UNITS, GROUND_SIZE_BY_UNITS, MEN_PER_UNIT } from '../../data/groundCommand.config';
@@ -349,7 +350,7 @@ function groundCommandCheck(g: GroundState, s: GameState, orders: GroundOrders):
   }
   if (g.medicReached || !groundHelpReaches(g)) return { ground: g, lines: [], stop: false, emit: [] };
   const line = cond.dying ? 'The medics reach you and stabilize you; you are carried back to the aid station.' : 'The medics carry you back to the aid station.';
-  return { ground: { ...g, medicReached: true, log: [...g.log, line].slice(-40) }, lines: [line], stop: false, emit: cond.dying ? [{ type: 'woundsStabilized', by: 'a field medic' }] : [] };
+  return { ground: { ...g, medicReached: true, log: addLogLines(g.log, [line], 40) }, lines: [line], stop: false, emit: cond.dying ? [{ type: 'woundsStabilized', by: 'a field medic' }] : [] };
 }
 
 /** The same in a ship battle (m8-audit A4): the first officer takes the fleet; the medical bay takes a dying player next round. */
@@ -523,6 +524,8 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         commanderRef: z.string().optional(),
         /** A customs chase (m8-ship-life): the pursuers may be the player's own side's authorities. */
         chase: z.boolean().optional(),
+        /** Proposed by the narrator (combatStarted's ships; m9-playtest5 ruling f): a fleet battle only on a front or a world event. */
+        fromNarrator: z.boolean().optional(),
       }),
       // Never in the narrative schema itself: the narrator sends combatStarted with `ships`, and the combat feature emits this.
       sources: ['engine', 'dev'],
@@ -536,6 +539,10 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if (!p) return { reject: 'a ship battle needs its enemy (enemy: ...)' };
         if (typeof e['enemyFaction'] === 'string') p.enemyFaction = e['enemyFaction'];
         if (sameSide(p.enemyFaction, mine) && e['chase'] !== true) return { reject: "the enemy is the player's own side" };
+        if (e['fromNarrator'] === true && p.scale === 'fleet') {
+          const refused = narratorBattleRefusal(ctx.state, 'a fleet battle');
+          if (refused) return { reject: refused };
+        }
         return start(slice, setupFromProposal(ctx.state, p, `battle-${slice.seq}`), ctx.state);
       },
     },
@@ -551,7 +558,7 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if (!b || b.kind !== 'fleet' || !b.advisor || b.role !== 'crew' || b.out || b.end) return { reject: 'command is handed only to a Jedi aboard a fleet battle under way' };
         const nb = jediTakesCommand(b, `${b.player.commander.name} handed over command: ${String(e['why'])}`);
         const line = `${b.player.commander.name} hands you command of the fleet (${String(e['why'])}).`;
-        return { slice: { ...slice, active: { ...nb, log: [...nb.log, line].slice(-NARRATION.logKept) }, step: { lines: [line], big: [line], wrap: null, seconds: 0 } }, notes: [line] };
+        return { slice: { ...slice, active: { ...nb, log: addLogLines(nb.log, [line], NARRATION.logKept) }, step: { lines: [line], big: [line], wrap: null, seconds: 0 } }, notes: [line] };
       },
     },
     /** Engine: the force-through approach of a blockade run, as a ship battle (replaces the stopgap piloting check). */
@@ -587,7 +594,7 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
           if (!offer || !b.advisor) return { reject: 'no offer of command is open' };
           if (orders.acceptCommand) return { slice, notes: [`battle: the offer of command taken (${offer.kind})`], emit: [{ type: 'fleetCommandHanded', why: offer.why }] };
           const line = `You decline; ${offer.by} keeps command.`;
-          return { slice: { ...slice, active: { ...b, advisor: { ...b.advisor, offer: null, declined: true }, log: [...b.log, line].slice(-NARRATION.logKept) }, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line] };
+          return { slice: { ...slice, active: { ...b, advisor: { ...b.advisor, offer: null, declined: true }, log: addLogLines(b.log, [line], NARRATION.logKept) }, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line] };
         }
         // Only known tactics can be ordered (m8-ship-life part G).
         if (ctx.source === 'player') for (const t of [orders.manoeuvre, orders.approach, orders.formation]) if (t && !knows(b, t)) return { reject: `${t} is not a tactic the character knows` };
@@ -630,6 +637,11 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         const why = groundBlocked(ctx.state);
         if (why) return { reject: why };
         if (slice.planning) return { reject: 'a planning scene is already open' };
+        // A front-line battle the narrator opens (m9-playtest5 ruling f): only on the year's fronts, or where a world event puts one.
+        if (ctx.source === 'ai') {
+          const refused = narratorBattleRefusal(ctx.state, 'a front-line battle', String(e['site']));
+          if (refused) return { reject: refused };
+        }
         const str = (k: string): string | undefined => (typeof e[k] === 'string' ? (e[k] as string) : undefined);
         const fields: GroundFields = {
           ...(e['defending'] === true ? { defending: true } : {}),

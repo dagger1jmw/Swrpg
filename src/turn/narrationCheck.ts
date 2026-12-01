@@ -23,6 +23,8 @@ export interface NarrationIssue {
   text: string;
   /** The offending sentence. */
   sentence: string;
+  /** A "repeated" flag's earlier sentence it matched, and the word overlap (m9-playtest5 ruling c: logged for the next playtest). */
+  matched?: { sentence: string; overlap: number };
 }
 
 const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -727,8 +729,16 @@ export const REPEAT_MIN_WORDS = 25;
  * did so when RESOLVED was empty). One issue per repeated sentence, so the fallback can drop them; only when most of
  * the reply repeats, never for one recurring phrase.
  */
+/** The log lines of the "repeated" flags (m9-playtest5 ruling c): each flagged sentence and the earlier sentence it matched. */
+export function repeatLogLines(issues: readonly NarrationIssue[]): string[] {
+  return issues
+    .filter((i) => i.kind === 'repeated' && i.matched)
+    .map((i) => `narration check: repeated: "${i.sentence.slice(0, 200)}" matched the previous reply's "${i.matched!.sentence.slice(0, 200)}" (word overlap ${i.matched!.overlap})`);
+}
+
 export function repeatedIssues(narrative: string, previous: string): NarrationIssue[] {
-  const prev = sentencesOf(previous).map(wordsOf).filter((w) => w.length >= 5);
+  const prevSentences = sentencesOf(previous).filter((x) => wordsOf(x).length >= 5);
+  const prev = prevSentences.map(wordsOf);
   const now = sentencesOf(narrative);
   if (!prev.length || !now.length || wordsOf(narrative).length < REPEAT_MIN_WORDS) return [];
   const repeats = now.filter((s) => {
@@ -738,7 +748,14 @@ export function repeatedIssues(narrative: string, previous: string): NarrationIs
   const whole = overlap(wordsOf(narrative), wordsOf(previous));
   if (repeats.length / now.length < REPEAT_SHARE && whole < 0.85) return [];
   const text = 'your narration repeats your previous reply nearly word for word: narrate only what RESOLVED says happened this turn, in new words';
-  return (repeats.length ? repeats : now).map((sentence) => ({ kind: 'repeated' as const, text, sentence }));
+  // The earlier sentence each flagged one matched best (m9-playtest5 ruling c): the pipeline logs both.
+  const best = (sentence: string): { sentence: string; overlap: number } => {
+    const w = wordsOf(sentence);
+    let at = 0;
+    for (let i = 1; i < prev.length; i++) if (overlap(w, prev[i]!) > overlap(w, prev[at]!)) at = i;
+    return { sentence: prevSentences[at]!, overlap: Math.round(overlap(w, prev[at]!) * 100) / 100 };
+  };
+  return (repeats.length ? repeats : now).map((sentence) => ({ kind: 'repeated' as const, text, sentence, matched: best(sentence) }));
 }
 
 function healingIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
@@ -1121,9 +1138,51 @@ export function settleNarration(narrative: string, draft: TurnDraft, issues: rea
   // Paragraphs kept, as in the repair.
   const kept = paragraphsOf(narrative).map((p) => sentencesOf(p).filter((s) => !bad.has(s)).join(' ')).filter(Boolean);
   if (!kept.length && draft.combat) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
+  // The feed never loses a blow (m9-playtest5 ruling b): a cut sentence that held a hit or a kill the fight's cards record, and that
+  // nothing kept still tells, gets the code's line for it appended, as a mission's end is.
+  if (draft.combat && bad.size) {
+    const lines = lostBlows(draft.combat, [...bad], kept.join(' '));
+    if (lines.length) kept.push(lines.join(' '));
+  }
   // A meeting still left out (m9-playtest4 item 2): one short code sentence appended.
   if (master && issues.some((i) => i.kind === 'masterNotTold')) kept.push(masterSentence(master));
   return { narrative: kept.length ? kept.join('\n\n') : 'Time passes as the engine recorded.', how: 'trimmed' };
+}
+
+/** Words that tell a fighter going down for good (ruling b; invented list). */
+const DOWN_WORDS = /\b(?:cut(?:s)? down|falls?|fell|dies|died|dead|kill(?:s|ed)?|slain|slays?|collapses?|drops?|crumples?|goes down|is down|destroy(?:s|ed)?|disabl(?:es|ed)|finish(?:es|ed) off)\b/i;
+
+/**
+ * The code's lines for the blows a cut took out (m9-playtest5 ruling b): each wounding or severing hit, and each fighter down (dead,
+ * dying, incapacitated, destroyed or disabled), that a cut sentence told (the target named, with the wound's place or a down word)
+ * and the kept text no longer tells.
+ */
+export function lostBlows(c: CombatDraft, cut: readonly string[], kept: string): string[] {
+  if (!c.fighters?.length) return [];
+  const facts = combatFacts(c);
+  const pc = c.fighters.find((f) => f.id === 'pc')?.name ?? 'You';
+  const names = (id: string, name: string): RegExp => {
+    const words = id === 'pc' ? ['you', 'your', name] : [name, name.split(/\s+/)[0] ?? name];
+    return new RegExp(`\\b(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+  };
+  const tells = (text: string, who: RegExp, what: RegExp): boolean => sentencesOf(text).some((s) => who.test(s) && what.test(s));
+  const out: string[] = [];
+  for (const h of facts.hits) {
+    if (!h.severity && !h.severed) continue;
+    const where = PART_PROSE[h.part.replace(/^(left|right)/, '').toLowerCase()];
+    if (!where) continue;
+    const who = names(h.targetId, h.targetName);
+    if (!cut.some((s) => who.test(s) && where.test(s)) || tells(kept, who, where)) continue;
+    const striker = h.byPlayer ? pc : (c.fighters.find((f) => f.id === c.narrate.find((r) => r.n === h.n)?.targetId)?.name ?? 'The opponent');
+    out.push(`${striker} hits ${h.targetName}: ${woundWords(h)}.`);
+  }
+  for (const f of c.fighters) {
+    if (!['Dead', 'Dying', 'Incapacitated', 'Destroyed', 'Disabled'].includes(f.status)) continue;
+    const who = names(f.id, f.name);
+    if (!cut.some((s) => who.test(s) && DOWN_WORDS.test(s)) || tells(kept, who, DOWN_WORDS)) continue;
+    out.push(`${f.id === 'pc' ? 'You are' : `${f.name} is`} ${f.status.toLowerCase()}.`);
+  }
+  return out;
 }
 
 /** settleNarration with the plain re-check (no known wounds, no previous reply). */

@@ -252,8 +252,9 @@ main skill and summed to far more training than a day holds (Jedi Guardian 3.9x,
 
 - **Data:** data/factionCulture.ts, one dated list; shares invented, to tune.
 - **Who:** officers, officials and politicians (and Sith Lords in the Sith empires) of a listed faction at the date.
-- **The Galactic Empire and the Imperial Remnant** (19 BBY to 130 ABY): women about 10%, aliens about 3%, the rest Human; a canon Imperial officer with no stated sex is male.
-- **The Sith empires:** 50/50. Old Republic era: Humans 60% and purebloods 40%, aliens about 4%. Before 5000 BBY: purebloods 80% and Humans 20%. The Sith Order after 19 BBY reads as the Old Republic-era Sith Empire (no lore of its own recorded).
+- **The Galactic Empire and the Imperial Remnant** (19 BBY to 129 ABY): women about 10%, aliens about 3%, the rest Human; a canon Imperial officer with no stated sex is male.
+- **The Sith empires:** 50/50. Old Republic era (to 3,600 BBY): Humans 60% and purebloods 40%, aliens about 4%. Before 5000 BBY: purebloods 80% and Humans 20%. The splits stay invented.
+- **Amended by m9-playtest5b (1 Dec 2026; D-689):** the Old Republic-era rule no longer stands in for later Sith factions; a Sith faction with no row keeps the plain rule. Palpatine's Rule of Two (994 BBY to 4 ABY): canon only, no generated Sith Lord (D-320 already makes one a Dark Jedi). Krayt's One Sith (27 ABY on, Sith Lords; also under his Empire, 130-138 ABY): 50/50, species open (the narrator's; Darth Talon a Twi'lek, Darth Nihl a Nagai). The Fel Empire (130 ABY on, officers, officials and politicians): 50/50 (Moff Nyna Calixte, Marasiah Fel), Humans with aliens about 3%, among the top of their field.
 - **Other factions:** the plain rule (50/50, the narrator's species).
 - **At introduction:** the culture fills only what the narrator left open (species with no species word; sex after the name's pool, the narrator's word and the description).
 - **The top of the field:** a rare commander (a woman in Imperial command, an alien in any listed culture) is flagged `standout` and generated with every talent one step higher.

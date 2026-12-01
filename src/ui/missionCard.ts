@@ -11,7 +11,7 @@ export function renderMissionCard(s: GameState): HTMLElement | null {
   const p = selectPostingCard(s);
   if (!m && !p) return null;
   return el('div', { class: 'card mission' }, [
-    el('div', { class: 'card-title' }, [el('strong', { text: m ? 'Mission' : 'Posting' }), el('span', { class: 'rel', text: m ? `${m.daysAway} day${m.daysAway === 1 ? '' : 's'} away` : `${p!.months} months` })]),
+    el('div', { class: 'card-title' }, [el('strong', { text: m ? 'Mission' : 'Posting' }), el('span', { class: 'rel', text: m ? m.when : `${p!.months} months` })]),
     m ? el('div', { class: 'hint hc-row', text: m.title }) : null,
     m ? el('div', { class: 'hint hc-row', text: `Objective: ${m.objective}` }) : null,
     m ? el('div', { class: 'hint hc-row', text: `Now: ${m.stage}` }) : null,

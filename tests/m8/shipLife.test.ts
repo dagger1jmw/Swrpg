@@ -30,7 +30,8 @@ import { planTravel } from '../../src/turn/travel';
 import { GAP, mainSpecialtyRows } from '../support/mainSpecialty';
 
 const day = (bby: number, month = 1, d = 1): number => absDayFromDate({ year: -bby, month, day: d });
-const START = day(3661, 1, 2);
+const START_DAY = day(3661, 1, 2);
+const START = START_DAY;
 /** Only the world's time hook, so the seconds of a battle pass quickly. */
 const FAST: Registry<GameState> = REGISTRY.map((f) => {
   if (f.id === 'world') return f;
@@ -45,8 +46,11 @@ interface Over {
   option?: string;
   faction?: string;
   credits?: number;
+  /** The start's year (BBY), for a class's years: the Defender serves from 3,660 (m9-playtest5 ruling e, D-688). */
+  bby?: number;
 }
 const fresh = (o: Over = {}, reg: Registry<GameState> = FAST): GameState => {
+  const START = o.bby ? day(o.bby, 1, 2) : START_DAY;
   const s = createInitialState<GameState>(reg, {
     campaignId: 'c',
     branchId: 'b',
@@ -188,10 +192,10 @@ describe('ships as data and ownership', () => {
     expect(financed.economy.loans.length).toBe(1);
   });
   it('a ship is issued, salvaged or stolen; stolen ships keep the old transponder and are reported', () => {
-    const jedi = fresh();
+    const jedi = fresh({ bby: 3659 });
     const issued = words(jedi, 'ship: the Order issued her a Defender-class light corvette').state;
     expect(selectShips(issued)[0]).toMatchObject({ classId: 'defender', hold: 'issued', issuer: 'the Jedi Order' });
-    const padawan = fresh({ rank: 'padawan' });
+    const padawan = fresh({ rank: 'padawan', bby: 3659 });
     expect(selectShips(words(padawan, 'ship: issued a Defender-class light corvette').state)).toHaveLength(0);
     const s = fresh({ path: 'career', archetype: 'smuggler' });
     expect(selectShips(words(s, 'ship: salvaged a Dynamic-class freighter from the scrapyard').state)[0]).toMatchObject({ how: 'salvaged', hold: 'owned' });
@@ -200,7 +204,7 @@ describe('ships as data and ownership', () => {
     expect(stolen.formerOwner?.toLowerCase()).toContain('davik');
   });
   it('a Jedi\'s issued ship does not count toward the wealth limit; a ship bought does', () => {
-    const s = fresh({ credits: 0 });
+    const s = fresh({ credits: 0, bby: 3659 });
     const issued = words(s, 'ship: the Order issued a Defender-class light corvette').state;
     expect(issued.economy.possessions).toBe(0);
     expect(issued.flags.set.includes('jediWealth')).toBe(false);

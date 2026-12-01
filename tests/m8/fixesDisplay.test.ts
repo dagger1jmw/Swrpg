@@ -95,8 +95,9 @@ describe('C3: a finished battle\'s panel shows once, then clears; only the runni
 
 describe('C4: the location follows the player into battle and out', () => {
   const here = (s: GameState): string | undefined => (s.locations.currentId ? s.locations.byId[s.locations.currentId]?.name : undefined);
+  // Opened by the engine: the fixture's year has no front at these sites, where a narrator's battle is refused (m9-playtest5 ruling f).
   const plan = (site: string, s0 = meet(base(), [{ name: 'Major Tarsk', role: 'officer', faction: 'republic' }])): GameState =>
-    applyEvents(REGISTRY, s0, [{ type: 'groundBattlePlanned', site, enemy: 'five Sith infantry, armour, artillery', ours: 'four clone infantry, armour, artillery', terrain: 'a ridge' }], { source: 'ai' }).state;
+    applyEvents(REGISTRY, s0, [{ type: 'groundBattlePlanned', site, enemy: 'five Sith infantry, armour, artillery', ours: 'four clone infantry, armour, artillery', terrain: 'a ridge' }], { source: 'engine' }).state;
 
   it('a ground battle moves the player to its site (a map world named there becomes the parent); the narrator cannot move them away mid-battle', () => {
     const s = plan('the Jabiim highlands');

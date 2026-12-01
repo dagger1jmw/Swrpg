@@ -37,3 +37,18 @@ export const stayAtPostLabel = (c: CommanderCondition): { label: string; why: st
  * no named leader of ours is on the field.
  */
 export const SECOND_IN_COMMAND_TACTICS = 40;
+
+/**
+ * A battle log with a step's lines added (m9-playtest5b item 4): a line already told in the same step (a hit's note and the code's
+ * "X is destroyed.", a line both told and big) or the same as the log's last line is not written twice. `keep`: the lines kept.
+ */
+export function addLogLines(log: readonly string[], lines: readonly string[], keep: number): string[] {
+  const out = [...log];
+  const step = new Set<string>();
+  for (const l of lines) {
+    if (step.has(l) || out[out.length - 1] === l) continue;
+    step.add(l);
+    out.push(l);
+  }
+  return out.slice(-keep);
+}

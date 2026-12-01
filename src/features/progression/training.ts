@@ -38,6 +38,7 @@ import { computeTrainingXp, type SessionSplit, type TrainingResult } from '../..
 import { levelExact, tierOf, levelWithNatural, xpForLevel } from '../../engine/curve';
 import { tirednessLabel } from '../../engine/fatigue';
 import { instructionFactor } from '../../engine/instruction';
+import { selectMasterTeacherHere } from '../duty/selectors';
 import { clampCredit, paceCap } from '../../engine/paceClamp';
 import { windowSums } from '../../engine/paceStore';
 import { nextFloat, type RngState } from '../../engine/rng';
@@ -456,10 +457,10 @@ const STUDENT_RANKS: readonly string[] = ['initiate', 'padawan', 'acolyte', 'app
 
 export function selectTrainOptions(s: GameState): TrainOption[] {
   const path = selectPath(s);
-  const master = s.ranks.masterId;
-  const present = (s.pacing?.scene?.presentNpcIds ?? []) as readonly string[];
+  // The master by the code's presence rule (m9-playtest5b item 2), not the narrator's scene list.
+  const master = selectMasterTeacherHere(s);
   const here = selectLocationChain(s, selectCurrentLocationId(s)).map((l) => l.name).join(' ');
-  const source: TrainingSource = master && present.includes(master) ? { kind: 'npc', id: master } : INSTRUCTOR_PLACE.test(here) ? { kind: 'instructor' } : { kind: 'solo' };
+  const source: TrainingSource = master ? (master.id ? { kind: 'npc', id: master.id } : { kind: 'master' }) : INSTRUCTOR_PLACE.test(here) ? { kind: 'instructor' } : { kind: 'solo' };
   const out: TrainOption[] = [];
   for (const a of ACTIVITIES) {
     const pathGate = a.unlock.find((u): u is Extract<Unlock, { kind: 'path' }> => u.kind === 'path');

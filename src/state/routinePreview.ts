@@ -158,7 +158,9 @@ export function previewRoutine(registry: Registry<GameState>, initial: GameState
     ok: true,
     split,
     typicalDay: items,
-    budget: Math.round(typical.budget * 10) / 10,
+    // The hours the day's blocks take inside the budget (m9-playtest5b item 2): the budget interpolates by age (4.96 h at 12.4) and
+    // the fill goes in 0.5 h steps, so "budget 5 h" showed over a 4.5 h day. Over the budget, the budget itself (the warning says so).
+    budget: Math.round((order + giveBack + lockedH > typical.budget + 1e-9 ? typical.budget : order + giveBack + lockedH + free) * 10) / 10,
     projectedEndF: Math.round(typical.projectedEndF * 100) / 100,
     curve,
     weeklyXp,

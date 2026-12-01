@@ -2,7 +2,7 @@
 // combat-scales engines (D-505). One battle at a time: a dogfight (the player flies or crews a fighter or freighter, one enemy
 // at a time, the rest waiting), or a fleet battle (the player commands, flies in it, or serves aboard). The code decides every
 // position, hit and result; the narrator describes the lines built here. Pure; seeded RNG; no DOM.
-import { FIT, keepsCommand, mayStayAtPost, stayAtPostLabel, type CommanderCondition } from './command';
+import { FIT, addLogLines, keepsCommand, mayStayAtPost, stayAtPostLabel, type CommanderCondition } from './command';
 import { autoRunOrders, breakOffRun, runApproach, runTurn, startRun, type AttackRun, type RunApproach, type RunOrders } from '../../engine/attackRun';
 import { autoDogOrders, breakOff, dogfightModifier, dogfightTurn, flown, positionOf, startDogfight, type DogOrders, type Dogfight, type Flyer } from '../../engine/dogfight';
 import { autoFleetOrders, changeFormation, fleetMap, fleetRound, formationMatchup, formationNow, fullStrength, shipStrength, sideStrength, type FleetBattle, type FleetOrders, type FleetSide } from '../../engine/fleetBattle';
@@ -239,7 +239,6 @@ export interface StepResult {
 }
 
 const EARLY = (faction: string): boolean => EARLY_EVACUATION_SIDES.includes(faction);
-const clip = (lines: string[]): string[] => lines.slice(-NARRATION.logKept);
 const emptyTally = (): BattleTally => ({ destroyed: { player: [], enemy: [] }, captured: { player: [], enemy: [] }, evacuated: { player: [], enemy: [] }, fighters: { player: 0, enemy: 0 } });
 
 export interface BattleSetup {
@@ -611,7 +610,7 @@ export const commandPassing = (b: Battle, cond: CommanderCondition): boolean => 
 export function handShipCommand(b: Battle): { battle: Battle; lines: string[] } {
   if (!b.fleet || b.role !== 'commander' || b.command !== 'player') return { battle: b, lines: [] };
   const line = `You are out of the fight. ${b.player.firstOfficer.name} takes command.`;
-  const battle: Battle = { ...b, command: 'firstOfficer', woundedOut: { tactics: b.fleet.a.tactics }, fleet: { ...b.fleet, a: { ...b.fleet.a, tactics: b.player.firstOfficer.tactics } }, log: clip([...b.log, line]) };
+  const battle: Battle = { ...b, command: 'firstOfficer', woundedOut: { tactics: b.fleet.a.tactics }, fleet: { ...b.fleet, a: { ...b.fleet.a, tactics: b.player.firstOfficer.tactics } }, log: addLogLines(b.log, [line], NARRATION.logKept) };
   return { battle, lines: [line] };
 }
 
@@ -619,7 +618,7 @@ export function handShipCommand(b: Battle): { battle: Battle; lines: string[] } 
 export function stayShipPost(b: Battle): { battle: Battle; lines: string[] } {
   const line = 'You stay at your post. You keep command, and no one carries you to the medical bay.';
   const tactics = b.woundedOut?.tactics ?? b.fleet?.a.tactics ?? 0;
-  const battle: Battle = { ...b, command: 'player', woundedOut: null, stayAtPost: true, ...(b.fleet ? { fleet: { ...b.fleet, a: { ...b.fleet.a, tactics } } } : {}), log: clip([...b.log, line]) };
+  const battle: Battle = { ...b, command: 'player', woundedOut: null, stayAtPost: true, ...(b.fleet ? { fleet: { ...b.fleet, a: { ...b.fleet.a, tactics } } } : {}), log: addLogLines(b.log, [line], NARRATION.logKept) };
   return { battle, lines: [line] };
 }
 
@@ -1344,7 +1343,7 @@ export function stepBattle(battle: Battle, orders: BattleOrders, ctx: StepCtx): 
   else if (w.b.run) runStep(w, w.b.auto ? autoOrders(w.b) : orders);
   else if (fliesInFleet(w.b) && !w.b.out) engage(w, w.b.auto ? autoOrders(w.b) : orders);
   else if (w.b.fleet) fleetStep(w, w.b.auto || !commanding(w.b) ? { ...autoOrders(w.b), ...(orders.advise && !w.b.auto ? { advise: orders.advise } : {}) } : orders, ctx);
-  w.b = { ...redraw(w.b), log: clip([...w.b.log, ...w.lines, ...w.big]), seconds: w.b.seconds + w.seconds };
+  w.b = { ...redraw(w.b), log: addLogLines(w.b.log, [...w.lines, ...w.big], NARRATION.logKept), seconds: w.b.seconds + w.seconds };
   return { battle: w.b, lines: w.lines, big: w.big, handoff: w.handoff, hazard: w.hazard, seconds: w.seconds };
 }
 
@@ -1419,7 +1418,7 @@ export function boardingFought(battle: Battle, won: boolean): StepResult {
     // A freighter that beat off its boarders: still disabled; the fight is over, the boarders' ship left with nothing.
     finish(w, 'player', 'brokenOff', `The boarders are dead or gone; ${name} drifts, but it is still yours.`);
   }
-  w.b = { ...redraw(w.b), log: clip([...w.b.log, ...w.big]) };
+  w.b = { ...redraw(w.b), log: addLogLines(w.b.log, w.big, NARRATION.logKept) };
   return { battle: w.b, lines: w.lines, big: w.big, handoff: null, hazard: null, seconds: 0 };
 }
 

@@ -16,7 +16,8 @@ import type { GameState } from '../../state/gameState';
 import type { Mission, MissionCommand, MissionRole } from '../duty/selectors';
 import type { Battle } from './rules';
 import { selectTrainingAge } from '../character/selectors';
-import { YOUNG_PADAWAN_AGE } from '../../data/jediCommand.config';
+import { CLONE_WARS_COMMANDER_AGE, YOUNG_PADAWAN_AGE } from '../../data/jediCommand.config';
+import { selectMasterPresent } from '../duty/selectors';
 
 const yearNow = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
 
@@ -118,9 +119,24 @@ export function missionRoleFor(s: GameState, m: Pick<Mission, 'type'> & { party?
 
 /**
  * A Padawan under YOUNG_PADAWAN_AGE by the species' training age (m9-playtest5 item 11: a 13-year-old was given "charge of a sector of
- * the line"): serves only alongside the master, with no command granted and no charge of their own, in every era.
+ * the line"): serves only alongside the master, with no command granted and no charge of their own. The Clone Wars exception
+ * (m9-playtest5 ruling d): a Jedi Commander from CLONE_WARS_COMMANDER_AGE whose master is attached to the same force (with them, or on
+ * the same mission) leads troops by Grand Army rank.
  */
-export const selectYoungPadawan = (s: GameState): boolean => s.ranks.rank === 'padawan' && selectTrainingAge(s) < YOUNG_PADAWAN_AGE;
+export const selectYoungPadawan = (s: GameState): boolean => {
+  if (s.ranks.rank !== 'padawan') return false;
+  const age = selectTrainingAge(s);
+  if (age >= YOUNG_PADAWAN_AGE) return false;
+  return !(inCloneWars(yearNow(s)) && age >= CLONE_WARS_COMMANDER_AGE && masterAttached(s));
+};
+
+/** The Padawan's master is attached to the same force (ruling d): on the mission with them, else with them (posted together). */
+function masterAttached(s: GameState): boolean {
+  const id = s.ranks.masterId;
+  const m = s.duty.status === 'mission' ? s.duty.mission : null;
+  if (m) return id !== null && m.party.masterId === id;
+  return selectMasterPresent(s);
+}
 const YOUNG_ROLE: MissionRole = { kind: 'alongside', unit: null, officer: 'your master', charge: null, takenBack: null, why: 'a young Padawan serves only at the master’s side: no command and no charge of their own' };
 
 /** The mission's role now: the recorded one, or (a save made before it) read from the assignment. */

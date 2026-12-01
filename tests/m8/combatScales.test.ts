@@ -48,7 +48,10 @@ describe('ships as data (section B)', () => {
   });
   it('one dated list, read for the year (D-438)', () => {
     const at = (year: number): string[] => SHIP_CLASSES.filter((c) => shipInService(c, year)).map((c) => c.id);
-    expect(at(-3661)).toEqual(expect.arrayContaining(['thranta', 'harrower', 'valor', 'defender', 'hammerhead']));
+    expect(at(-3661)).toEqual(expect.arrayContaining(['thranta', 'harrower', 'valor', 'hammerhead']));
+    // The Defender from its first use, c. 3,660 BBY (m9-playtest5 ruling e, D-688).
+    expect(at(-3661)).not.toContain('defender');
+    expect(at(-3660)).toContain('defender');
     expect(at(-3661)).not.toEqual(expect.arrayContaining(['isd1']));
     expect(at(-20)).toEqual(expect.arrayContaining(['venator', 'munificent', 'victory1']));
     expect(at(-20)).not.toContain('executor');

@@ -88,7 +88,8 @@ describe('item 3: command by faction culture (D-667)', () => {
     expect(commandCultureAt('sithEmpire', 'officer', -10)?.id).toBe('galacticEmpire');
     expect(commandCultureAt('sithEmpire', 'officer', 3658)?.id).toBe('sithEmpireOldRepublic');
     expect(commandCultureAt('sithEmpire', 'sithLord', 3658)?.id).toBe('sithEmpireOldRepublic');
-    expect(commandCultureAt('sith', 'sithLord', -130)?.id).toBe('sithEmpireOldRepublic');
+    // The One Sith have their own row (m9-playtest5b item 7): the Old Republic rule no longer stands in for later Sith factions.
+    expect(commandCultureAt('sith', 'sithLord', -130)?.id).toBe('oneSith');
     expect(commandCultureAt('sithEmpire', 'soldier', 0)).toBeNull();
     expect(commandCultureAt('republic', 'officer', 3658)).toBeNull();
     expect(commandCultureAt('jediOrder', 'jediMaster', 0)).toBeNull();
