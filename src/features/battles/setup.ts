@@ -83,9 +83,14 @@ function shortNames(c: ShipClass): string[] {
   if (m) out.add(m[1]!.trim());
   const t = n.match(/^(?:[a-z0-9/-]+\s+)?([a-z0-9-]+(?:\s[a-z0-9-]+)?)$/);
   if (t) out.add(t[1]!);
-  for (const w of n.replace(/-class.*/, '').split(/\s+/)) if (w.length >= 5 && !['class', 'starfighter', 'fighter', 'cruiser', 'frigate', 'destroyer', 'corvette', 'freighter', 'bomber', 'tactical'].includes(w)) out.add(w);
-  return [...out];
+  for (const w of n.replace(/-class.*/, '').split(/\s+/)) if (w.length >= 5 && !['class', 'tactical'].includes(w)) out.add(w);
+  // A kind's plain word is never one class's name (m9-playtest5 item 3: "frigate" from "Lancer-class frigate" named the Lancer, so a
+  // mission's "3 frigates" in 3,656 BBY was refused as out of service and fought as a duel). The full name and the id stay.
+  return [...out].filter((x) => x === n || x === c.id.toLowerCase() || !GENERIC_SHIP_WORDS.has(x));
 }
+
+/** Plain words for a kind of ship: read as the side's class of that kind in service (CLASS_WORDS), never as one class's name. */
+export const GENERIC_SHIP_WORDS: ReadonlySet<string> = new Set([...Object.values(CLASS_WORDS).flat(), 'frigate', 'corvette', 'destroyer', 'cruiser', 'battleship', 'carrier', 'escort', 'warship', 'gunship', 'ship', 'escort frigate', 'light corvette', 'assault ship', 'light destroyer', 'star frigate', 'star dreadnought', 'armed freighter', 'light freighter', 'escort carrier', 'command ship']);
 
 export interface ParsedShips {
   ships: { classId: string; count: number }[];
@@ -137,7 +142,10 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
       continue;
     }
     // A plain word: the side's class of that kind in service.
-    const kind = Object.entries(CLASS_WORDS).find(([, words]) => words.some((w) => chunk.includes(w)))?.[0];
+    // The longest kind word wins ("star destroyer" is a Star Destroyer, not a frigate's "destroyer"; m9-playtest5 item 3).
+    const kind = Object.entries(CLASS_WORDS)
+      .flatMap(([k, words]) => words.filter((w) => chunk.includes(w)).map((w) => ({ k, n: w.length })))
+      .sort((a, b) => b.n - a.n)[0]?.k;
     if (!kind) {
       if (/\b(ship|ships|vessel|craft)\b/.test(chunk)) errors.push(`"${chunk}" names no class or kind of ship`);
       continue;

@@ -181,3 +181,14 @@ The record counts missions, successes, failures, missions cut short and chains; 
 ## 13. Future mission content (not built)
 
 - **Near-level opponents on war missions** (Jared, m9-tune2 item 6: not now): generated or named Sith (or Jedi, for a Sith) of the character's own strength on war missions, so a veteran meets foes that teach. Today a war mission's foes are the era's minions, 25-35 levels below a veteran Knight (m9-tune B).
+
+## 14. m9-playtest5 amendments (Jared, 1 Dec 2026; D-668 to D-683)
+
+- **A mission's end is told the turn it happens** (D-668): the engine applies it before the narration (as before); the code's line ("Mission over: ... is cut short (sent back: a moderate wound); you are now on Coruscant.") goes to the feed and to RESOLVED as MISSION OVER. A narration that leaves it out is retried once (`missionEndUntold`); then the code's line closes it and the narrator's choices (still in the old scene) are dropped.
+- **No locked stage** (D-669): a stage fight that ends unfinished (interrupted by the narrator's alarm, or replaced by another fight) never holds its stage: a fight in its place that is won decides it; otherwise the stage is offered again. Invariant: an open stage on site always has a choice that can resolve it.
+- **Fleet actions** (D-670): the stage's plain words read as the side's classes in service that year (a kind's word, "frigate", is never one class's name); a refused one is proposed again with one corvette a side; it is never fought as a duel and never marked done unfought (refused, the stage waits).
+- **A battle stage lost, or stood down from, closes** (D-672): failed, the mission moves on to the next stage (past the last, it fails). A lost battle is never fought again.
+- **One "sent straight on" in a row** (D-677): a mission that was itself sent on ends at base; then the normal gap.
+- **Young Padawans** (D-677): under 16 by the species' training age a Padawan serves only alongside the master: no command granted, no charge of a sector.
+- **The war's fronts** (D-682): a battle type (a front-line engagement, a fleet action) goes only to a front of the war this year (the posting's base when posted; else a front of the side; with none, an investigation). The war's soldiers fight only on its fronts: elsewhere a mission meets hirelings (thugs). Before the Sacking (3,653 BBY) Coruscant is not a front.
+- **A mission's thread closes with it** (D-681): resolved on a success, failed otherwise; a follow-up keeps the thread, another front or a recall closes the old one. Skip events use only people at the character's location.

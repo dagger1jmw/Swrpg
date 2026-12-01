@@ -5,6 +5,9 @@
 // lead Jedi-only forces (a group of Jedi; the Army of Light, the Order's own army in the Light and Darkness War).
 // Knowing tactics is not holding rank: the tactics rules (ship-life section 10) are unchanged.
 
+/** Under this training age a Padawan serves only alongside the master (m9-playtest5 item 11, Jared): no grant, no charge. */
+export const YOUNG_PADAWAN_AGE = 16;
+
 /** The Clone Wars' years (data/wars.ts cloneWars: 22-19 BBY), the only years the Order holds Grand Army ranks. */
 export const CLONE_WARS_WAR_ID = 'cloneWars';
 

@@ -46,6 +46,8 @@ function setup(steps: FixtureStep[], settings: Partial<Settings> = {}, startMs =
       counted.push(model);
       store.usage = recordRequest(store.usage, model, usage?.inputTokens ?? 0, clock.ms);
     },
+    // m9-playtest5 item 14: the daily limit's one retry waits 10 s; instant here.
+    sleep: async () => {},
   };
   return { provider, storage, deps, counted, clock, store, router };
 }
@@ -247,6 +249,8 @@ describe('daily-quota model fallback (D-80)', () => {
     const { deps, provider, router, clock, store } = setup([
       { callType: 'narrative', model: 'gemini-3.8-flash', data: opening },
       { callType: 'narrative', model: 'gemini-3.8-flash', error: daily },
+      // The one retry after 10 s (m9-playtest5 item 14) answers with the daily limit again.
+      { callType: 'narrative', model: 'gemini-3.8-flash', error: daily },
       { callType: 'narrative', model: 'gemini-3.5-flash-lite', data: plainNarrative() },
       // A different reply on the next turn: a word-for-word repeat would be retried (D-210).
       { callType: 'narrative', model: 'gemini-3.5-flash-lite', data: plainNarrative({ narrative: 'Later the archive falls quiet, and the lamps burn low over the shelves of old datacards.' }) },
@@ -254,8 +258,8 @@ describe('daily-quota model fallback (D-80)', () => {
     const s1 = (await playTurn(deps, await newSession(deps), { kind: 'opening', premise: '' })).session;
     const pending = await prepareTurn(deps, s1, { kind: 'choice', choice: choiceInvestigate });
     const { session: s2, record } = await narrateTurn(deps, s1, pending);
-    expect(provider.calls.map((c) => c.opts.model)).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
-    expect(record.calls.map((c) => c.outcome)).toEqual(['rateLimit:day', 'ok']);
+    expect(provider.calls.map((c) => c.opts.model)).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+    expect(record.calls.map((c) => c.outcome)).toEqual(['rateLimit:day', 'rateLimit:day', 'ok']);
     expect(record.draft.checks).toEqual(pending.resolution.draft.checks);
     expect(record.draft.report.some((r) => r.includes('using fallback gemini-3.5-flash-lite'))).toBe(true);
     expect(router.notices()).toEqual(["Flash's daily limit is used up (all devices share it); using Flash-Lite"]);
@@ -264,7 +268,7 @@ describe('daily-quota model fallback (D-80)', () => {
     // The next turn goes straight to Flash-Lite: no wasted call on Flash.
     await playTurn(deps, s2, { kind: 'choice', choice: choiceInvestigate });
     expect(provider.calls.at(-1)?.opts.model).toBe('gemini-3.5-flash-lite');
-    expect(provider.calls).toHaveLength(4);
+    expect(provider.calls).toHaveLength(5);
 
     // After the Pacific midnight reset (08:00 UTC in November) the first model is used again.
     clock.ms = Date.UTC(2026, 10, 17, 8, 1);
@@ -319,18 +323,22 @@ describe('daily-quota model fallback (D-80)', () => {
     const { deps, provider, router } = setup([
       { callType: 'narrative', data: opening },
       { callType: 'narrative', model: 'gemini-3.8-flash', error: daily },
+      { callType: 'narrative', model: 'gemini-3.8-flash', error: daily },
       { callType: 'narrative', model: 'gemini-3.5-flash-lite', error: daily },
+      { callType: 'narrative', model: 'gemini-3.5-flash-lite', error: daily },
+      { callType: 'intent', model: 'gemini-3.5-flash-lite', error: daily },
       { callType: 'intent', model: 'gemini-3.5-flash-lite', error: daily },
     ]);
     const s1 = (await playTurn(deps, await newSession(deps), { kind: 'opening', premise: '' })).session;
     const err = (await playTurn(deps, s1, { kind: 'choice', choice: choiceInvestigate }).catch((e: unknown) => e)) as TurnError;
     expect(err.stage).toBe('narrate');
-    expect(provider.calls).toHaveLength(3);
+    // Each model tried once, with its one retry after 10 s (m9-playtest5 item 14).
+    expect(provider.calls).toHaveLength(5);
     const none = "'s daily limit is used up (all devices share it) and no model is left; requests may fail until the reset (Pacific midnight)";
     expect(router.notices()).toEqual([`Flash and Flash-Lite${none}`, `Intent: Flash-Lite${none}`, `Summary: Flash-Lite${none}`, `OOC: Flash-Lite${none}`, `Guard: Flash-Lite${none}`]);
     // A single-model list (intent) makes one call and errors; there is only one API key.
     const e2 = (await playTurn(deps, s1, { kind: 'typed', text: 'hi' }).catch((e: unknown) => e)) as TurnError;
     expect(e2.stage).toBe('intent');
-    expect(provider.calls).toHaveLength(4);
+    expect(provider.calls).toHaveLength(7);
   });
 });

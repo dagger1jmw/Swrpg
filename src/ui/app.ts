@@ -24,7 +24,7 @@ import {
   type Settings,
 } from '../ai/settings';
 import { calibrate, type TokenRatios } from '../ai/tokenRatio';
-import { recordRequest, summarizeUsage, type UsageLog } from '../ai/usage';
+import { markLimitReached, recordRequest, summarizeUsage, type UsageLog } from '../ai/usage';
 import { LORE_INDEX } from '../lore';
 import { absDayFromDate, ageInYears, formatClock, formatDate, formatYear, isValidDate, timeOfDayLabel, type CalendarDate } from '../engine/calendar';
 import type { CheckCard } from '../engine/rolls';
@@ -289,6 +289,10 @@ export class App {
       },
       recordCall: (model: string, usage: Usage | null, outcome?: string) => {
         this.usage = recordRequest(this.usage, model, usage?.inputTokens ?? 0, this.d.now(), { truncated: outcome === 'truncated', ...(usage?.cachedTokens ? { cachedTokens: usage.cachedTokens } : {}) });
+        saveUsage(this.d.kv, this.usage);
+      },
+      recordQuotaFull: (model: string) => {
+        this.usage = markLimitReached(this.usage, model, this.settings.limits[model]?.rpd, this.d.now());
         saveUsage(this.d.kv, this.usage);
       },
       getTokenRatios: () => this.tokenRatios,

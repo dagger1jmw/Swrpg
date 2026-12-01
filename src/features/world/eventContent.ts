@@ -5,7 +5,7 @@
 // seed (campaign, day, kind), so the campaign's dice are not moved by it. The lists are invented.
 import { nextFloat, seedRng } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
-import { selectAtHome, selectHomeBase } from '../duty/selectors';
+import { selectAtHome, selectHomeBase, selectNpcHere } from '../duty/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectNpc, selectNpcs } from '../npcs/selectors';
 import { selectTrialBlock } from '../ranks/selectors';
@@ -54,9 +54,10 @@ const pick = <T>(list: readonly T[], u: number): T => list[Math.min(list.length 
 function seniorOf(s: GameState): { id: string | null; name: string } {
   const masterId = s.ranks.masterId;
   if (masterId && selectNpc(s, masterId)?.status === 'active') return { id: masterId, name: selectNpc(s, masterId)!.name };
+  // Someone here (m9-playtest5 item 13): a Master at the Temple never summons the character on another world.
   const order = s.character.path === 'sith' ? 'sith' : 'jediOrder';
   const roles = s.character.path === 'sith' ? ['sithLord'] : ['jediMaster', 'jediKnight'];
-  const known = selectNpcs(s).filter((n) => n.status === 'active' && n.factionId === order && roles.includes(n.role)).sort((a, b) => a.id.localeCompare(b.id));
+  const known = selectNpcs(s).filter((n) => n.status === 'active' && n.factionId === order && roles.includes(n.role) && selectNpcHere(s, n)).sort((a, b) => a.id.localeCompare(b.id));
   if (known.length) return { id: known[0]!.id, name: known[0]!.name };
   const r = s.ranks.rank;
   if (s.character.path === 'sith') return { id: null, name: r === 'acolyte' ? 'an Overseer of the academy' : 'your Lord' };

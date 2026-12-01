@@ -38,7 +38,7 @@ import { tryPlan } from './planning';
 import { resolveHoldTurn, type HoldTurn } from '../features/combat/selectors';
 import { carePlan } from './medicine';
 import { planTravel, runTravelBlockade, shipTrip, watchTravelBlockade, type TravelOutcome } from './travel';
-import { missionAfterTurn, tryMissionStage } from './missionTurn';
+import { missionAfterTurn, missionEndLine, tryMissionStage } from './missionTurn';
 import type { GameEvent, Registry, ResolvedAction } from '../state/types';
 import { decideStakes, saysStrikeForReal } from '../features/combat/selectors';
 import { STRIKE_FOR_REAL } from '../data/allegiances';
@@ -83,6 +83,34 @@ function groundEvents(g: GroundInput): unknown[] {
   }
 }
 
+/** Travel words with a named place (m9-playtest5 item 6; invented list): "board a freighter to Nar Shaddaa", "fly to Taris". */
+const TRAVEL_TO = /\b(?:board(?:s|ed|ing)?\s+(?:a|an|the)\s+(?:[\w'-]+\s+){0,3}?(?:to|for|bound\s+for)|(?:take|takes|took|catch|catches|book|books)\s+(?:a|an|the)\s+(?:shuttle|transport|freighter|liner|ship|passage)\s+(?:to|for)|(?:fly|flies|flew|travel|travels|travelled|traveled|head|heads|headed|set\s+out|sets\s+out|leave|leaves|depart|departs|jump|jumps)\s+(?:back\s+)?(?:to|for))\s+([A-Za-z][\w']*(?:[ -][A-Z][\w']*){0,3})/i;
+
+/** The place the player's words travel to, when it is a name (capitalised), or null. */
+export function travelDestination(text: string): string | null {
+  const m = TRAVEL_TO.exec(text);
+  // The name runs while its words are capitalised ("Ord Mantell and look around" is Ord Mantell).
+  const words = (m?.[1] ?? '').trim().split(/(?=[ -])/);
+  const kept: string[] = [];
+  for (const w of words) {
+    if (kept.length && !/^[ -]?[A-Z]/.test(w)) break;
+    kept.push(w);
+  }
+  const name = kept.length ? kept.join('').trim() : null;
+  return name && /^[A-Z]/.test(name) && !/^(?:The|A|An|My|Your|Our)$/.test(name) ? name : null;
+}
+
+/** A skip's name for "Resume the skip" (item 6): a short summary of the player's words, never the whole sentence. */
+export function shortSkipLabel(text: string): string {
+  const first = text.trim().split(/[.;!?,]|\s+(?:and|then|while|so)\s+/i)[0]!.trim();
+  if (first.length <= 40) return first;
+  const cut = first.slice(0, 40);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 20)).trim()}…`;
+}
+
+/** Actions that never carry a bodily hazard of the player's own making (m9-playtest5 item 9). */
+export const NO_RISK_ACTIONS: readonly string[] = ['dialogue', 'study', 'rest', 'sleep'];
+
 /** Sleep with no stated duration (health spec: 7 h+ is a full night). */
 export const DEFAULT_SLEEP_SECONDS = 8 * 3600;
 
@@ -115,6 +143,8 @@ export interface TurnDraft {
   readonly battle?: BattleDraft;
   /** A played trial scene (m9-playtest2 item 5, D-638): the engine's result line for the narrator; absent otherwise. */
   readonly scene?: { line: string; ok: boolean };
+  /** A mission that ended, failed or was sent straight on this turn (m9-playtest5 item 1): the code's line; absent otherwise. */
+  readonly missionEnd?: { line: string; world: string | null };
   /** The level the narration is written at (the jump's level for a jump). */
   readonly pacingLevel: PacingLevel;
   readonly notices: readonly string[];
@@ -296,6 +326,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     notices.push(...after.notices);
     report.push(...after.report);
     if (after.seconds > 0) timeAdvanced = { seconds: (timeAdvanced?.seconds ?? 0) + after.seconds, requested: (timeAdvanced?.requested ?? 0) + after.seconds, reason: timeAdvanced ? `${timeAdvanced.reason}; the mission` : 'the mission' };
+    // The mission's end this turn (m9-playtest5 item 1): applied before the narration, a result line in the feed and for the narrator.
+    const ended = missionEndLine(initial, state, applied);
+    if (ended) notices.push(ended.line);
     const draft: TurnDraft = Object.freeze({
       intent,
       checks: Object.freeze(checks),
@@ -307,6 +340,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       ...(hold ? { hold } : {}),
       ...(battle ? { battle } : {}),
       ...(scene ? { scene } : {}),
+      ...(ended ? { missionEnd: ended } : {}),
       pacingLevel: narrationLevel ?? selectPacingLevel(state),
       notices: Object.freeze(notices),
       report: Object.freeze(report),
@@ -537,21 +571,33 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     else if (trainingReq) spanSeconds = DEFAULT_TRAINING_HOURS * 3600;
     if (spanSeconds === null && isJumpLevel(intent.requestedPacing)) spanSeconds = DEFAULT_JUMP_DAYS[intent.requestedPacing] * 86_400;
     // Travel between map worlds (M7, D-405): the engine's trip time, or no time when the trip is refused.
-    travel = planTravel(state, intent);
+    // The player's own words say a trip (m9-playtest5 item 6: "board a freighter to Nar Shaddaa" read as a montage at home): it is
+    // travel whatever the intent call made of it.
+    const saidTo = opts.text && intent.actionType !== 'travel' ? travelDestination(opts.text) : null;
+    const tripIntent: Intent = saidTo ? { ...intent, actionType: 'travel', unknownNames: [...intent.unknownNames, saidTo] } : intent;
+    if (saidTo) report.push(`the player's words say a trip to ${saidTo}: read as travel (m9-playtest5 item 6)`);
+    travel = planTravel(state, tripIntent);
     // A trip with no destination on the map (m9-playtest-fixes A8, D-596): a mission's target or a posting's base supplies one;
     // otherwise it is never run as a plain skip of the routine at home: refused, and the player is asked for a map destination.
-    if (intent.actionType === 'travel' && travel === null) {
+    if (tripIntent.actionType === 'travel' && travel === null) {
       const m = state.duty.mission;
       const supplied = m && m.phase === 'outbound' ? m.targetWorld : state.duty.posting && state.duty.posting.arrived === false ? state.duty.posting.base.planet : null;
-      if (supplied) travel = planTravel(state, { ...intent, unknownNames: [...intent.unknownNames, supplied] });
-      if (travel === null && spanSeconds !== null && isJumpLevel(pacingForSpan(spanSeconds, intent.requestedPacing).level)) {
-        report.push('travel refused: no destination on the galaxy map; name the world to travel to (days of travel are never run as a skip at home)');
-        notices.push('Travel needs a destination on the galaxy map: name the world you are going to.');
+      if (supplied) travel = planTravel(state, { ...tripIntent, unknownNames: [...tripIntent.unknownNames, supplied] });
+      if (travel === null) {
+        // Never a skip, whatever span was asked (item 6): the player stays in the scene, and a named place off the map is queued for
+        // review.
+        const named = [...tripIntent.unknownNames].reverse().find((n) => /^[A-Z]/.test(n));
+        if (named) apply([{ type: 'reviewQueued', name: named.slice(0, 80), context: 'travel: not on the galaxy map' }]);
+        report.push(`travel refused: ${named ? `${named} is not on the galaxy map (queued for review)` : 'no destination on the galaxy map'}; days of travel are never run as a skip`);
+        notices.push(named ? `${named} is not on the galaxy map yet (queued for review): you stay where you are. Name a world on the map to travel.` : 'Travel needs a destination on the galaxy map: name the world you are going to.');
         spanSeconds = null;
       }
     }
+    // Leaving a posting without leave (item 6): the absence rule takes over (the master's summons, then the fetch).
+    const p0 = state.duty.posting;
+    if (travel?.ok && p0 && !state.duty.leave && state.duty.status !== 'mission' && p0.arrived !== false && travel.to.toLowerCase() !== p0.base.planet.toLowerCase()) notices.push(`You leave your posting at ${p0.base.name} without leave: your master will send for you.`);
     // Running a blockade (M8 item 4, D-469): the approach is played before the trip's time passes.
-    const attempt = travel && !travel.ok ? runTravelBlockade(state, intent, travel) : null;
+    const attempt = travel && !travel.ok ? runTravelBlockade(state, tripIntent, travel) : null;
     const watch = travel ? null : watchTravelBlockade(state, intent, spanSeconds !== null ? spanSeconds / 3600 : null);
     for (const act of [attempt, watch]) {
       if (!act) continue;
@@ -641,7 +687,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       const stoppedEarly = j.run.interrupted !== undefined && state.clock.now.day < target;
       // The skip's own name, kept for "Resume the skip" (A10, D-598): a named skip ("Skip ahead: the Trials"), never a resume label.
       const resumed = !!opts.text && /^resume the skip/i.test(opts.text.trim());
-      const skipName = resumed ? priorName : opts.text && !/^skip ahead$/i.test(opts.text.trim()) ? opts.text.trim().slice(0, 80) : null;
+      const skipName = resumed ? priorName : opts.text && !/^skip ahead$/i.test(opts.text.trim()) ? shortSkipLabel(opts.text) : null;
       if (stoppedEarly || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly ? target : null, ...(stoppedEarly && skipName ? { label: skipName } : {}) }]);
       jump = { level, report: j.report };
       narrationLevel = level;
@@ -676,7 +722,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     if (wantedLevel && wantedLevel !== selectPacingLevel(state)) apply([{ type: 'pacingSet', level: wantedLevel }]);
 
     // A hazard the player's own action causes (intent.risk): damage by the health rules (D-149).
-    if (intent.risk) apply([{ type: 'hazardResolved', hazard: intent.risk.type, severity: intent.risk.severityHint, cause: `the player's action (${intent.actionType})` }]);
+    // Never from talk (m9-playtest5 item 9: a dialogue action wounded the character): words, study and rest carry no bodily risk.
+    if (intent.risk && !NO_RISK_ACTIONS.includes(intent.actionType)) apply([{ type: 'hazardResolved', hazard: intent.risk.type, severity: intent.risk.severityHint, cause: `the player's action (${intent.actionType})` }]);
+    else if (intent.risk) report.push(`no hazard from a ${intent.actionType} action (m9-playtest5 item 9)`);
     // Healing (health §7, D-150): stabilizing a mortal wound is a check; care and healers apply through health events.
     if (intent.actionType === 'heal' || intent.forceAbility === 'forceHealSelf') {
       const healer = intent.healing?.healerRef && selectNpc(state, intent.healing.healerRef) ? intent.healing.healerRef : null;

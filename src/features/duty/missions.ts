@@ -117,6 +117,36 @@ export function frontsFor(warId: string, side: string, year: number, s?: GameSta
   return FRONTS.filter((f) => f.warId === warId && f.sides.includes(side) && year >= -f.fromBby && year <= -f.toBby && mapWorld(f.world) !== null && (!s || worldOpen(s, f.world)));
 }
 
+/**
+ * Where the side's war is fought this year (m9-playtest5 item 15): the worlds of its fronts for any side (the front list, dated from the
+ * world events). The war's soldiers and fleets fight there only: before the Sacking (3,653 BBY) none at Coruscant, whose underlevels
+ * hold agents and hirelings at most.
+ */
+export function warFrontWorld(s: GameState, world: string | null | undefined): boolean {
+  const war = selectSideWar(s);
+  if (!war || !world) return false;
+  const year = yearOf(s);
+  return FRONTS.some((f) => f.warId === war.id && year >= -f.fromBby && year <= -f.toBby && f.world.toLowerCase() === world.toLowerCase());
+}
+
+/** A mission type with a battle stage (a front-line engagement, a fleet action): fought only on a front (item 15). */
+export const battleType = (t: MissionTypeDef): boolean => t.stages.some((st) => st.kind === 'battle');
+
+/**
+ * The world a mission of this type goes to (item 15): a battle type away from the war's fronts goes to a front instead (the posting's
+ * own base when posted), or, with no front this year, becomes an investigation.
+ */
+export function fitWorldToType(s: GameState, type: MissionTypeDef, world: string, u: number): { type: MissionTypeDef; world: string } {
+  if (!battleType(type) || warFrontWorld(s, world)) return { type, world };
+  const p = s.duty.posting;
+  if (p && !s.duty.leave && warFrontWorld(s, p.base.planet)) return { type, world: p.base.planet };
+  const war = selectSideWar(s);
+  const side = selectDutySide(s);
+  const fronts = war && side ? frontsFor(war.id, side, yearOf(s), s).map((f) => f.world) : [];
+  if (fronts.length) return { type, world: fronts[Math.min(fronts.length - 1, Math.floor(u * fronts.length))]! };
+  return { type: MISSION_TYPES['investigation']!, world };
+}
+
 /** A side's base on a front (m9-tune3 item 5): its own where the front names one, else the front's base. */
 export const frontBaseFor = (f: FrontDef, side: string): string => f.sideBases?.[side] ?? f.base;
 

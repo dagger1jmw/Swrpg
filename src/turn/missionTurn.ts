@@ -11,7 +11,7 @@ import { dateFromAbsDay } from '../engine/calendar';
 import { efficiency } from '../engine/fatigue';
 import { nextFloat, type RngState } from '../engine/rng';
 import { checkRating, type CheckCard } from '../engine/rolls';
-import { allHandsNow, allHandsWorld, allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, pickMissionType, postingFor, selectCurrentWorld, selectDutySide, selectHomeBase, selectSideWar, stageFoeCount, woundVerdict, worldOpen, type Mission } from '../features/duty/selectors';
+import { warFrontWorld, allHandsNow, allHandsWorld, allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, pickMissionType, postingFor, selectCurrentWorld, selectDutySide, selectHomeBase, selectSideWar, stageFoeCount, woundVerdict, worldOpen, type Mission } from '../features/duty/selectors';
 import { selectFatigue, selectIsSpent, selectLastingPenalty, selectWoundPenalty, selectWounds } from '../features/health/selectors';
 import { selectLevelExact, selectPerformance, selectRust } from '../features/progression/selectors';
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
@@ -104,9 +104,13 @@ function enemyKind(s: GameState, m: Mission): string {
   const side = selectDutySide(s);
   const war = selectSideWar(s);
   const year = yearOf(s);
-  const peaceful = !war || ['investigation', 'diplomacy', 'escort', 'manhunt', 'infiltration'].includes(m.type);
+  // The war's soldiers fight only on its fronts this year (m9-playtest5 item 15: Sith troopers in Coruscant's underlevels before the
+  // Sacking): elsewhere a mission meets hirelings, agents' muscle at most.
+  const st = currentStage(m);
+  const where = st?.world ?? m.targetWorld;
+  const peaceful = !war || ['investigation', 'diplomacy', 'escort', 'manhunt', 'infiltration'].includes(m.type) || !warFrontWorld(s, where);
   let want = 'thug';
-  if (!peaceful || m.type === 'frontline') {
+  if (!peaceful) {
     if (side === 'sithEmpire' || side === 'sith') want = 'trooper';
     else if (war?.id === 'cloneWars') want = 'battleDroid';
     else if (war?.id === 'yuuzhanVongWar') want = 'yuuzhanVongWarrior';
@@ -124,8 +128,10 @@ function enemyKind(s: GameState, m: Mission): string {
 export function tryMissionStage(registry: Registry<GameState>, state: GameState, intent: Intent | null, explicit: string | null): MissionStep | null {
   const m = state.duty.mission;
   const stage = currentStage(m);
-  if (!m || !stage || stage.kind === 'travel' || stage.fightId !== null || stage.battleFrom !== null) return null;
+  if (!m || !stage || stage.kind === 'travel' || stage.battleFrom !== null) return null;
   if (state.combat.active || state.battles.active || state.battles.ground || state.battles.planning) return null;
+  // A stage fight that is no longer being fought (m9-playtest5 item 2: interrupted by the narrator) never locks the stage.
+  if (stage.fightId !== null && stageFightLive(state, stage.fightId)) return null;
   const approach = approachFor(stage, intent, explicit, forceUser(state));
   if (approach === null && !(explicit === 'battle' && stage.kind === 'battle') && !(explicit === 'go' && stage.kind !== 'check')) return null;
   const run = runner(registry, state);
@@ -144,7 +150,17 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
     if (stage.battle === 'ship') apply([{ type: 'shipBattleProposed', what: `enemy: ${count} frigates, two corvettes; allies: ${count} frigates, two corvettes${fleetGrant ? '; role: commander' : ''}` }]);
     // A front-line engagement holds a position (its objective): the player's side defends it.
     else apply([{ type: 'groundBattlePlanned', site: m.targetWorld, enemy: `${count} ${foe === 'battleDroid' ? 'B1s' : 'troops'}, artillery`, ours: '6 troops, armour, artillery', ...(m.type === 'frontline' ? { defending: true } : {}) }]);
-    const opened = run.out.state.battles.planning !== null || run.out.state.battles.active !== null || run.out.state.battles.ground !== null;
+    const isOpen = (): boolean => run.out.state.battles.planning !== null || run.out.state.battles.active !== null || run.out.state.battles.ground !== null;
+    // A fleet action stays a ship battle (m9-playtest5 item 3): refused, it is proposed again with the plainest in-service kind (one
+    // corvette a side); it is never fought as a duel and never marked done unfought.
+    if (stage.battle === 'ship' && !isOpen()) apply([{ type: 'shipBattleProposed', what: `enemy: ${count} corvettes; allies: ${count} corvettes${fleetGrant ? '; role: commander' : ''}` }]);
+    const opened = isOpen();
+    if (!opened && stage.battle === 'ship') {
+      const why = run.out.rejected.map((r) => r.reason).join('; ') || 'refused';
+      run.out.report.push(`mission: the fleet action could not be opened (${why}); the stage waits`);
+      run.out.notices.push(`The fleet action could not be joined now (${why}).`);
+      return run.out;
+    }
     if (!opened) {
       // The battle could not be opened (the code's checks refused it): it is fought in the line instead, as a fight.
       run.out.report.push(`mission: the battle could not be opened (${run.out.rejected.map((r) => r.reason).join('; ') || 'refused'}); fought in the line`);
@@ -226,6 +242,11 @@ function startFight(run: ReturnType<typeof runner>, m: Mission, stage: NonNullab
   return run.out;
 }
 
+/** A stage's fight is still being fought: a fight is under way or about to begin (its own, or one in its place). */
+export function stageFightLive(s: GameState, _fightId: string): boolean {
+  return s.combat.active !== null || s.combat.pending !== null;
+}
+
 const WORLDS = [...PLANETS, ...MENTION_ONLY];
 const isMapWorld = (name: string | null | undefined): name is string => !!name && WORLDS.some((p) => p.name.toLowerCase() === name.toLowerCase());
 
@@ -256,9 +277,17 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
   }
   const m0 = out.state.duty.mission;
   const stage = currentStage(m0);
-  // A fight stage's fight is over (B3: the combat engine's result stands).
-  if (m0 && stage?.fightId && !out.state.combat.active && out.state.combat.last?.id === stage.fightId) {
-    const o = out.state.combat.last.outcome;
+  // A fight stage's fight is over (B3: the combat engine's result stands). m9-playtest5 item 2: interrupted (the narrator's alarm, an
+  // outside event), the stage is offered again; a substitute fight fought after it decides it as the stage's own would have.
+  const last = out.state.combat.last;
+  if (m0 && stage?.fightId && !out.state.combat.active && last && (last.id !== stage.fightId || last.outcome === 'interrupted')) {
+    if (last.id !== stage.fightId && last.outcome === 'won') apply([{ type: 'missionStageResolved', success: true, why: 'the fight was won (a fight in place of the stage fight)' }]);
+    else {
+      apply([{ type: 'missionStageStarted', fightId: null, battleFrom: null }]);
+      out.report.push(`mission: ${stage.label}: the stage fight ended unfinished (${last.id === stage.fightId ? 'interrupted' : `a later fight ${last.outcome}`}); the stage is offered again`);
+    }
+  } else if (m0 && stage?.fightId && !out.state.combat.active && last?.id === stage.fightId) {
+    const o = last.outcome;
     if (o === 'won') apply([{ type: 'missionStageResolved', success: true, why: 'the fight was won' }]);
     else {
       const comp = o === 'fled' ? 'driven back' : o === 'lost' ? 'beaten in the fight' : complicationLine(m0, run.draw());
@@ -271,7 +300,8 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
   if (st2?.battleFrom !== null && st2?.battleFrom !== undefined && b.active === null && b.ground === null && b.planning === null) {
     const rec = b.history.length > st2.battleFrom ? b.history[b.history.length - 1]! : null;
     if (rec?.outcome === 'won') apply([{ type: 'missionStageResolved', success: true, why: `the battle was won (${rec.reason})` }]);
-    else apply([{ type: 'missionStageResolved', success: false, why: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', complication: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', ...(failsMission(out.state.duty.mission!) ? { failMission: true } : {}) }]);
+    // Lost, or stood down from (the battle went on without you): the stage closes; a lost battle is never fought again (item 7).
+    else apply([{ type: 'missionStageResolved', success: false, why: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', complication: rec ? `the battle was ${rec.outcome}` : 'the battle went on without you', ...(failsMission(out.state.duty.mission!) ? { failMission: true } : { close: true }) }]);
   }
   // Wounds (B8): a severe wound or worse ends the character's part (evacuated home, cut short); a moderate one sends them back
   // outside an all-hands situation; a minor one carries on.
@@ -302,7 +332,8 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
   const doneNow = atStart !== null ? atStart.id === m2?.id && atStart.outcome === null : !m0?.outcome;
   // A new Padawan's first work at the master's side ends at base (m9-playtest3 item 1d): no follow-up or chain on top of it; the
   // settling-in comes before the next mission.
-  if (m2 && m2.outcome === 'success' && m2.phase === 'return' && doneNow && selectSettlingIn(out.state) === null) {
+  // At most one "sent straight on" in a row (m9-playtest5 item 11): a mission that was itself sent on ends at base, then the normal gap.
+  if (m2 && m2.outcome === 'success' && m2.phase === 'return' && doneNow && selectSettlingIn(out.state) === null && m2.chainLength < 1) {
     // A lead past the job (m9-release A13): the follow-up on the same thread, for anyone.
     if (m2.followUp) chain(run, 'followUp', m2.followUp.world);
     else {
@@ -318,6 +349,39 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
     if (here && m3.base.planet && here.toLowerCase() === m3.base.planet.toLowerCase()) apply([{ type: 'missionEnded', how: 'back at base', outcome: m3.outcome }]);
   }
   return out;
+}
+
+/**
+ * The code's line for a mission that ended, failed or was sent straight on during the turn (m9-playtest5 item 1), from the state at
+ * the turn's start and after the engine's resolution: the outcome, its reason, where the character is now and what comes next. It is
+ * the feed's result line and the narrator's MISSION OVER line; null when the mission goes on.
+ */
+export function missionEndLine(before: GameState, after: GameState, applied: readonly AppliedEvent[]): { line: string; world: string | null } | null {
+  const mb = before.duty.mission;
+  if (!mb) return null;
+  const ma = after.duty.mission;
+  const name = mb.title.replace(/^Mission: /, '');
+  const whereBefore = (selectCurrentWorld(before) ?? '').toLowerCase();
+  const here = selectCurrentWorld(after);
+  const moved = here !== null && here.toLowerCase() !== whereBefore;
+  const why = [...applied].reverse().find((a) => a.event.type === 'missionOutcome')?.event['why'];
+  const posting = applied.some((a) => a.event.type === 'postingEnded') ? '; your posting has ended' : '';
+  if (ma && ma.id !== mb.id) {
+    const how = [...applied].reverse().find((a) => a.event.type === 'missionChained')?.event['how'];
+    const word = how === 'front' ? 'to another front' : how === 'recall' ? 'on an urgent recall' : 'on a follow-up';
+    return { line: `Mission over: ${name} is done; you are sent straight on ${word}: ${ma.title.replace(/^Mission: /, '')} (${ma.targetWorld}).`, world: null };
+  }
+  if (!ma) {
+    const h = after.duty.history.at(-1);
+    const outcome = h?.id === mb.id ? h.outcome : (mb.outcome ?? 'failure');
+    const word = outcome === 'success' ? 'done' : outcome === 'cutShort' ? `cut short${typeof why === 'string' ? ` (${why})` : ''}` : 'failed';
+    return { line: `Mission over: ${name} is ${word}${moved ? `; you are now on ${here}` : ''}${posting}.`, world: moved ? here : null };
+  }
+  if (mb.outcome === null && ma.outcome !== null) {
+    const word = ma.outcome === 'success' ? 'done' : ma.outcome === 'failure' ? 'failed' : 'cut short';
+    return { line: `Mission ${word}: ${name}${typeof why === 'string' ? ` (${why})` : ''}; head back to ${ma.base.name}.`, world: null };
+  }
+  return null;
 }
 
 /** Sent straight on (B6b): a follow-up on the same thread to the next world, another front, or an urgent recall. */
@@ -372,7 +436,8 @@ export function missionChoices(s: GameState): Choice[] {
     }
     if (m.phase === 'outbound') return [travel(`Set out for ${m.targetWorld} (${MISSION_TYPES[m.type]?.name ?? 'the mission'})`, m.targetWorld)];
     const st = currentStage(m);
-    if (!st || st.fightId || st.battleFrom !== null) return out;
+    // Invariant (m9-playtest5 item 2): an open stage always has a choice that can resolve it; only a fight or battle under way holds it.
+    if (!st || (st.fightId && stageFightLive(s, st.fightId)) || st.battleFrom !== null) return out;
     if (st.kind === 'travel' && st.world) return [travel(`${st.label[0]!.toUpperCase()}${st.label.slice(1)}: travel to ${st.world}`, st.world)];
     if (st.kind === 'fight') return [{ label: `Go in: ${st.label} (a fight)`, intent: { actionType: 'other', missionApproach: 'go' } }];
     if (st.kind === 'battle') return [{ label: `Take your place: ${st.label} (${st.battle === 'ship' ? 'a fleet action' : 'a battle'})`, intent: { actionType: 'other', missionApproach: 'battle' } }];

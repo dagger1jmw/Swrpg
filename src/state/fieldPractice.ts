@@ -79,7 +79,10 @@ export function fieldPractice(registry: Registry<GameState>, initial: GameState)
     const p = resolveTraining(out.state, { activityId: b.activityId, skillId: b.skillId, hours: h, source: b.source, intensity: b.intensity, drillEffort: routine.effort === 'push' ? 'push' : 'standard' });
     if (!p.ok) continue;
     out.state = { ...out.state, meta: { ...out.state.meta, rngState: p.rng } };
-    const r = applyEvents(registry, out.state, p.events, { source: 'engine' });
+    // Practice works around a wound (m9-playtest5 item 9: a mission day's practice made a minor wound worse and sent the character
+    // back): it never marks an injured part as trained.
+    const events = p.events.filter((e) => (e as { type?: string }).type !== 'injuredPartTrained');
+    const r = applyEvents(registry, out.state, events, { source: 'engine' });
     out.state = r.state;
     out.applied.push(...r.applied);
     out.rejected.push(...r.rejected);

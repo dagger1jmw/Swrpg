@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -527,6 +527,15 @@ export interface KnownWounds {
    * before the Ruusan Reformation the crystal's giver (the teaching master, in the Temple; no trek to the crystal world).
    */
   rites?: { selection: boolean; crystalGiver: string | null; crystalSite: string | null } | null;
+  /**
+   * A mission that ended, failed or was sent straight on this turn (m9-playtest5 item 1): the code's line, and the world the character
+   * is on now when the end moved them. The narration must tell it and leave the mission's scene.
+   */
+  missionEnd?: { line: string; world: string | null } | null;
+  /** Days to the character's dated things (m9-playtest5 item 8): the next leave, leave's end, a deadline, a retake; a count to come that matches one is not the skip's. */
+  future?: readonly number[];
+  /** Whether this reply records an item gained (a trade: buy or issue) (m9-playtest5 item 12); undefined: not checked. */
+  gearRecorded?: boolean;
   /** The engine's summons being answered this turn (m9-playtest2 item 1a, D-634): its fixed scene and who calls. */
   summonsScene?: { who: string; line: string } | null;
 }
@@ -792,6 +801,19 @@ export interface MissionScope {
    * the Balmorra front" was the engine's own posting): telling it is never an offer.
    */
   engineOrder?: boolean;
+  /**
+   * The character's existing posting, leave and mission, by their names (m9-playtest5 item 8: "you are posted to the Balmorra front"
+   * and "your next leave" told an order the code gave long ago): a sentence that names one, or speaks of leave while posted, tells
+   * what is, never an offer.
+   */
+  existing?: { names: readonly string[]; posted: boolean };
+}
+
+/** A sentence about what the character already has (item 8): it names the posting, its base or world, or the mission; or leave while posted. */
+function tellsExisting(sentence: string, existing: MissionScope['existing']): boolean {
+  if (!existing) return false;
+  if (existing.posted && /\bleave\b/i.test(sentence)) return true;
+  return existing.names.some((n) => n.length >= 3 && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(sentence));
 }
 
 /**
@@ -826,7 +848,7 @@ function missionIssues(narrative: string, draft: TurnDraft, scope0: MissionScope
   if (scope0.engineOrder || draft.applied.some((a) => a.event.type === 'missionAssigned' || a.event.type === 'postingAssigned')) return [];
   // A played trial scene (D-638) is the code's own summons to it (m9-playtest3 item 3).
   const scope = draft.scene ? { ...scope0, engineSummons: true } : scope0;
-  return sentencesOf(narrative).filter((s) => hintsAtMission(s, scope)).map((sentence) => ({ kind: 'missionOffered' as const, text: scope.noMissions ? NO_MISSIONS_TEXT : MISSION_TEXT, sentence }));
+  return sentencesOf(narrative).filter((s) => hintsAtMission(s, scope) && !tellsExisting(s, scope.existing)).map((sentence) => ({ kind: 'missionOffered' as const, text: scope.noMissions ? NO_MISSIONS_TEXT : MISSION_TEXT, sentence }));
 }
 
 /**
@@ -868,7 +890,11 @@ export function numberFromWords(text: string): number {
 }
 
 /** A jump's narrated day count that differs from the days it completed (m9-playtest-fixes A10, D-598): "thirteen days" for one. */
-function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
+/** A count told as still to come (m9-playtest5 item 8; invented list): "in seven days", "next leave in 155 days", "155 days from now". */
+const FUTURE_BEFORE = /\b(?:in|within|another|next\s+\w+\s+in|due\s+in|until|for\s+the\s+next)\s+(?:about\s+|some\s+|just\s+|only\s+|another\s+)?$/i;
+const FUTURE_AFTER = /^\s*(?:from\s+now|hence|away|left|remain(?:s|ing)?|to\s+go|more\s+to)\b/i;
+
+function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly number[] = []): NarrationIssue[] {
   const report = draft.jump?.report;
   const done = report?.daysCompleted;
   if (done === undefined) return [];
@@ -876,12 +902,18 @@ function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
   // training ... pausing for a day" for a 7-day week; "seventy-nine training days and fourteen days of recovery" for 93).
   const training = report?.trainingDays ?? done;
   const rest = report?.restDays ?? 0;
-  const right = new Set([done, training, rest, training + rest]);
+  // The jump's actual span on the clock (m9-playtest5 item 8: "Three days slip by" on a 3-day jump was flagged when the day log
+  // counted fewer): the time advanced, by day.
+  const jumped = draft.timeAdvanced ? draft.timeAdvanced.seconds / 86_400 : null;
+  const right = new Set([done, training, rest, training + rest, ...(report?.requestedDays !== undefined && !report.interrupted ? [report.requestedDays] : []), ...(jumped !== null ? [Math.floor(jumped), Math.round(jumped), Math.ceil(jumped)] : [])]);
   const text = `the skip completed ${done} day${done === 1 ? '' : 's'} (${training} of training, ${rest} of rest): never narrate a different number of days`;
   const out: NarrationIssue[] = [];
   for (const s of sentencesOf(narrative)) {
     for (const m of s.matchAll(DAY_COUNT)) {
       const n = numberFromWords(m[1]!);
+      // A count still to come that matches a dated event or card (the next leave, a deadline, a mission's days left) is not the skip's.
+      const ahead = FUTURE_BEFORE.test(s.slice(0, m.index)) || FUTURE_AFTER.test(s.slice((m.index ?? 0) + m[0].length));
+      if (ahead && future.some((f) => Math.abs(f - n) <= 1)) continue;
       if (Number.isFinite(n) && n > 0 && !right.has(n)) {
         out.push({ kind: 'dayCountWrong', text, sentence: s });
         break;
@@ -994,6 +1026,33 @@ function riteIssues(narrative: string, rites: KnownWounds['rites']): NarrationIs
   return out;
 }
 
+/**
+ * Gear gained in the prose (m9-playtest5 item 12; invented lists): issued by a quartermaster, handed over, salvaged, looted or picked
+ * up, with a carried thing named. A datapad or a message handed over is reading, not an item.
+ */
+const GEAR_GAINED = /\b(?:issu(?:e|es|ed|ing)\s+(?:you|him|her|them)\b|(?:hands?|handed|gives?|gave|passes|passed|tosses|tossed)\s+you\b|you(?:'ve|\s+have|\s+are|\s+were)?\s+(?:been\s+)?(?:receive[sd]?|issued|salvag(?:e|ed)|pocket(?:ed)?|loot(?:ed)?|pick(?:ed)?\s+up|take|took|claim(?:ed)?|collect(?:ed)?|scaveng(?:e|ed)|pr(?:y|ied)|strip(?:ped)?|grab(?:bed)?|recover(?:ed)?)\b)[^.!?]{0,60}\b(?:blasters?|pistols?|rifles?|carbines?|vibro-?\w+|knife|knives|armou?r|medpacs?|grenades?|detonators?|power\s+cells?|energy\s+cells?|rations|gear|equipment|supplies|spare\s+parts|components|crystals?|lightsabers?|holocrons?|weapons?|scanners?|macrobinoculars|stim(?:pack)?s?|bacta|credits?|kits?)\b/i;
+
+/** Gear the narration gives with no event for it (item 12): only a trade (buy or issue) records an item. */
+function gearIssues(narrative: string, recorded: boolean | undefined): NarrationIssue[] {
+  if (recorded !== false) return [];
+  const text = 'only the code records items: never state that the character is issued, given, bought, salvaged, looted or picks up gear unless you send the trade event for it (dir issue for an issue by a quartermaster or the Order); after a job or a fight nothing is taken';
+  return sentencesOf(narrative).filter((x) => GEAR_GAINED.test(x) && !NEGATED.test(x)).map((sentence) => ({ kind: 'gearGranted' as const, text, sentence }));
+}
+
+/** Words that tell a mission's end (m9-playtest5 item 1; invented list). */
+const MISSION_END_WORDS = /\b(?:mission|assignment|orders?|sent\s+(?:back|home|on)|evacuat\w*|withdraw\w*|recall\w*|pulled\s+out|cut\s+short|fail(?:s|ed|ure)?|over|done|finished|complete[sd]?|heads?\s+back|back\s+(?:at|to|on|in))\b/i;
+
+/**
+ * A mission's end left out (m9-playtest5 item 1: "sent back to Balmorra" and the narration still offered "Examine the secure data
+ * terminal"): when the end moved the character, the world they are on now is named; otherwise the end is told in words. Retried once;
+ * then the code appends its line and drops the narrator's choices (pipeline).
+ */
+function missionEndIssues(narrative: string, end: KnownWounds['missionEnd']): NarrationIssue[] {
+  if (!end) return [];
+  const told = end.world ? namesIn(narrative, end.world) : MISSION_END_WORDS.test(narrative);
+  return told ? [] : [{ kind: 'missionEndUntold', text: `the mission's end is the code's and happened this turn: tell it now (${end.line}) and leave the mission's scene; offer no choice from it`, sentence: '' }];
+}
+
 /** The code's one sentence for a meeting the retry still leaves out (m9-playtest4 item 2). */
 export const masterSentence = (m: MasterMeetingCheck): string => `${m.name.replace(/^(?:(?:Jedi|Grand|High)\s+)*(?:Master|Knight)\s+/i, 'Master ')} has taken you as ${m.possessive} Padawan.`;
 
@@ -1020,11 +1079,13 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...missionIssues(narrative, draft, known.mission ?? {}));
   issues.push(...stageIssues(narrative, known.stageWaiting));
   issues.push(...travelIssues(narrative, draft, known));
-  issues.push(...dayCountIssues(narrative, draft));
+  issues.push(...dayCountIssues(narrative, draft, known.future ?? []));
   issues.push(...spanIssues(narrative, draft));
   issues.push(...masterIssues(narrative, known.masterMeeting));
   issues.push(...riteIssues(narrative, known.rites));
   issues.push(...summonsIssues(narrative, known.summonsScene));
+  issues.push(...missionEndIssues(narrative, known.missionEnd));
+  issues.push(...gearIssues(narrative, known.gearRecorded));
   return issues;
 }
 
@@ -1047,18 +1108,19 @@ export function rewordable(narrative: string, issues: readonly NarrationIssue[],
 
 /**
  * A narration that still has issues, settled in code (D-197, D-209, D-236). Wording repair only swaps terms and never
- * removes a sentence, and its result is checked again; anything the swap cannot make consistent gets the combat summary
- * (never the engine's sentences). Outside a fight the offending sentences (an invented treatment, a repeated line) are
- * removed, as before.
+ * removes a sentence, and its result is checked again; otherwise the offending sentences are removed, in a fight too
+ * (m9-playtest5 item 8), and the rest of the narration stands.
  */
 export function settleNarration(narrative: string, draft: TurnDraft, issues: readonly NarrationIssue[], recheck: Recheck, master: MasterMeetingCheck | null = null): NarrationSettled {
   const reworded = rewordable(narrative, issues, recheck);
   if (reworded !== null) return { narrative: reworded, how: 'reworded' };
-  const combatWrong = issues.some((i) => i.kind !== 'healingNotApplied' && i.kind !== 'missionOffered' && i.kind !== 'stageNarrated' && i.kind !== 'travelNotStored' && i.kind !== 'dayCountWrong' && i.kind !== 'spanWrong' && i.kind !== 'masterNotTold' && i.kind !== 'summonsLeft' && i.kind !== 'rankContradicted' && i.kind !== 'riteWrong' && !(i.kind === 'woundMisplaced' && !draft.combat));
-  if (draft.combat && combatWrong) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
+  // m9-playtest5 item 8 (amends D-209): when both attempts fail only the flagged sentences go and the rest of the narration is shown,
+  // never the code-written summary in its place. A fight's omission with no sentence to cut leaves the narration as it is (the fight's
+  // cards show the exchanges). Only a fight narration whose every sentence was flagged falls back to the summary (nothing is left).
   const bad = new Set(issues.map((i) => i.sentence).filter(Boolean));
   // Paragraphs kept, as in the repair.
   const kept = paragraphsOf(narrative).map((p) => sentencesOf(p).filter((s) => !bad.has(s)).join(' ')).filter(Boolean);
+  if (!kept.length && draft.combat) return { narrative: combatSummary(draft.combat).join(' '), how: 'summary' };
   // A meeting still left out (m9-playtest4 item 2): one short code sentence appended.
   if (master && issues.some((i) => i.kind === 'masterNotTold')) kept.push(masterSentence(master));
   return { narrative: kept.length ? kept.join('\n\n') : 'Time passes as the engine recorded.', how: 'trimmed' };

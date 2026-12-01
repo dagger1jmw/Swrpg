@@ -90,8 +90,12 @@ export function allHandsWorld(s: GameState, net: WorldNetwork = WORLD_NETWORK): 
   return null;
 }
 
-/** A wound counts while it is less than healed enough (duty.config DUTY_INJURY). */
-const unhealed = (w: Wound): boolean => w.healProgress < DUTY_INJURY.healedEnough;
+/**
+ * A wound counts while it is less than healed enough (duty.config DUTY_INJURY); a severe-or-worse wound counts until it has healed
+ * (m9-playtest5 item 10: "Fit for duty" showed, and a mission came, with a severe wound three-quarters healed).
+ */
+const GRAVE: readonly string[] = ['severe', 'critical', 'mortal'];
+const unhealed = (w: Wound): boolean => w.healProgress < (GRAVE.includes(w.severity) ? 1 : DUTY_INJURY.healedEnough);
 
 /**
  * The injury check on an assignment (opt-2 D3): an unhealed wound blocks it; in an all-hands situation a minor wound does not

@@ -454,8 +454,12 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     // Council of Reassignment. Each is a notice and a skip stop, told once.
     let told: string | undefined;
     if (slice.rank === 'initiate' && !slice.corps && !selectHasFlag(s, 'initiateTrialsPassed')) {
-      if (slice.told?.trialsOpen === undefined && selectTrialBlock(s, 'initiate') === null) {
-        told = 'You may now attempt the Initiate Trials';
+      // A failed attempt after the last opening closes them until the retake wait ends: its end is told again (m9-playtest5 item 4: the
+      // notice fired only once, so "Skip until the Trials open" ran past the retake date by months).
+      const lastFail = slice.trials.initiate?.fails ? (slice.trials.initiate.lastDay ?? null) : null;
+      const untold = slice.told?.trialsOpen === undefined || (lastFail !== null && lastFail >= slice.told.trialsOpen);
+      if (untold && selectTrialBlock(s, 'initiate') === null) {
+        told = slice.told?.trialsOpen === undefined ? 'You may now attempt the Initiate Trials' : 'The Initiate Trials are open to you again';
         // The Trials open only when every requirement is met, the Forms II-VI competence included (m9-fix-trials, D-602).
         graduated.push(`${told}: every requirement is met. The Trials are the only way to be chosen as a Padawan (Attempt on the sheet's Rank card).`);
         slice = { ...slice, told: { ...slice.told, trialsOpen: day } };

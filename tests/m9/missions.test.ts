@@ -176,7 +176,8 @@ describe('B5: war intensity and postings', () => {
     const p = posted0.duty.posting!;
     const posted = resolveTurn(REGISTRY, posted0, travel(p.base.planet)).state;
     expect(selectAtHome(posted)).toBe(true);
-    const due = { ...posted, duty: { ...posted.duty, posting: { ...p, nextLeaveDay: posted.clock.now.day } } };
+    // Arrived and due (m9-playtest5 item 5: the leave clock starts at the arrival, so a posting not yet taken up is never due).
+    const due = { ...posted, duty: { ...posted.duty, posting: { ...p, arrived: true, nextLeaveDay: posted.clock.now.day } } };
     const leave = resolveTurn(REGISTRY, due, skip(2)).state;
     expect(leave.duty.leave).not.toBeNull();
     expect(selectHomeBase(leave)!.name).toMatch(/Temple/);

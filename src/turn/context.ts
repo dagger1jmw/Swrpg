@@ -723,7 +723,9 @@ export function resolvedBlock(draft: TurnDraft, correction: readonly string[] = 
   }
   // A fate the player chose for a beaten opponent (pass 5 issue 13: Kill was told as an escape from an old captivity).
   for (const a of draft.applied) for (const n of a.notes) if (n.startsWith(FATE_ACT_NOTE)) lines.push(`Fate chosen: the player character ${n.slice(FATE_ACT_NOTE.length)}, the beaten opponent of the fight just ended, here and now. Narrate exactly this act and its moment: no other fight, escape or rescue happens, and nobody else is harmed or appears.`);
-  for (const n of draft.notices) lines.push(`Notice: ${n}`);
+  // A mission's end this turn (m9-playtest5 item 1): the code applied it before this narration; the old scene is over.
+  if (draft.missionEnd) lines.push(`MISSION OVER (the code's, applied this turn; tell it plainly now): ${draft.missionEnd.line} The mission's scene has ended: narrate the outcome${draft.missionEnd.world ? ` and the character now on ${draft.missionEnd.world}` : ''}, and offer no choice from the mission's old scene (its terminals, targets, guards or stage).`);
+  for (const n of draft.notices) if (n !== draft.missionEnd?.line) lines.push(`Notice: ${n}`);
   // A played trial (m9-playtest2 item 5, D-638): the code's result; the narration plays the scene to it.
   if (draft.scene) lines.push(`THE TRIAL (the code's; play this scene: the test itself, then its result exactly as given, never changed): ${draft.scene.line}`);
   // Healing is only the care the engine applied (D-197): no bacta, healer or medicine beyond this line.

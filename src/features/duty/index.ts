@@ -5,20 +5,21 @@
 // suggests (missionProposed), which the code checks.
 import { z } from 'zod';
 import { DUTY_LOG_MAX } from '../../data/duty.config';
-import { COMPLICATION_STAGES, LEAD_STAGE, LEADS, MISSION_HISTORY_MAX, MISSION_STANDING, MISSION_TYPES, MISSION_TYPE_IDS, POSTING, STAGE_RULES } from '../../data/missions.config';
+import { AWOL, COMPLICATION_STAGES, LEAD_STAGE, LEADS, MISSION_HISTORY_MAX, MISSION_STANDING, MISSION_TYPES, MISSION_TYPE_IDS, POSTING, STAGE_RULES } from '../../data/missions.config';
 import { PLANETS } from '../../data/galaxyMap';
 import { dateFromAbsDay, fromAbsSecond } from '../../engine/calendar';
 import { nextFloat } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent, InitCtx } from '../../state/types';
 import { selectWounds } from '../health/selectors';
-import { selectLocationChain } from '../locations/selectors';
+import { resolveLocationRef, selectLocationChain } from '../locations/selectors';
 import { dutySliceSchema, emptyRecord, missionCommandSchema, missionSchema, postingSchema, type DutySlice, type Mission, type MissionCommand } from './duty';
-import { selectJediCommandLine } from '../battles/selectors';
+import { selectJediCommandLine, selectYoungPadawan } from '../battles/selectors';
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
-import { buildMission, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
+import { buildMission, fitWorldToType, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
 import { allHandsNow, injuryBlock, missionChance, missionMedian, missionRoll } from './rules';
 import { selectSettlingIn } from '../padawanPath/selectors';
+import { selectOpenThreads } from '../threads/selectors';
 import { offDutyFrom, selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine, selectRankRuleLine } from './selectors';
 
 type R = { slice: DutySlice; notes?: string[]; emit?: GameEvent[] } | { reject: string };
@@ -48,6 +49,16 @@ function recorded(slice: DutySlice, m: Mission, outcome: string, day: number, ch
   };
   const history = [...slice.history, { id: m.id, type: m.type, title: m.title, world: m.targetWorld, outcome, startDay: m.assignedDay, endDay: day }].slice(-MISSION_HISTORY_MAX);
   return { record, history };
+}
+
+/**
+ * The mission's story thread closed with the mission (m9-playtest5 item 13: a finished mission's thread stayed open, so the skip offered
+ * "Skip ahead: Mission: ..." and rolled "the situation around" it): resolved on a success, failed otherwise. The code owns a mission's
+ * thread as it owns the mission (an amendment to "code never resolves a thread").
+ */
+function missionThreadClosed(s: GameState, title: string, outcome: string, note: string): GameEvent[] {
+  const open = selectOpenThreads(s).filter((t) => t.title === title);
+  return open.map((t) => ({ type: 'threadResolved', threadRef: t.id, outcome: outcome === 'success' ? 'resolved' : 'failed', note: note.slice(0, 200) }));
 }
 
 /** A stage's world (a travel stage) or the mission's target: where the stage is decided. */
@@ -147,6 +158,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       handle: (slice, e, ctx): R => {
         const m = slice.mission;
         if (slice.status !== 'mission' || !m || m.outcome !== null) return { reject: 'command is granted only for a mission under way' };
+        if (selectYoungPadawan(ctx.state)) return { reject: 'a young Padawan serves only alongside the master: no command is granted (m9-playtest5 item 11)' };
         const c = e['command'] as MissionCommand;
         const what = `command for the mission: ${c.forces}${c.title ? ` (${c.title})` : ''}`;
         return { slice: { ...slice, mission: { ...m, command: c }, log: logged(slice, ctx.state.clock.now.day, what) }, notes: [what] };
@@ -196,7 +208,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
      * on a bad failure a complication stage first); the mission fails only when the code says so (failMission).
      */
     missionStageResolved: {
-      schema: z.object({ type: z.literal('missionStageResolved'), success: z.boolean(), why: z.string().max(160), complication: z.string().max(120).optional(), insert: z.boolean().optional(), failMission: z.boolean().optional() }),
+      schema: z.object({ type: z.literal('missionStageResolved'), success: z.boolean(), why: z.string().max(160), complication: z.string().max(120).optional(), insert: z.boolean().optional(), failMission: z.boolean().optional(), close: z.boolean().optional() }),
       sources: ['engine'],
       handle: (slice, e, ctx): R => {
         let m = slice.mission;
@@ -219,6 +231,15 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         if (e['failMission'] === true) {
           const failed = withStage({ ...m, complications: [...m.complications, comp].slice(-12), outcome: 'failure', phase: 'return' }, m.current, { status: 'failed', fightId: null, battleFrom: null });
           return { slice: { ...slice, mission: failed, log: logged(slice, day, `${short(m)} failed: ${comp}`) }, notes: [`the mission has failed: ${comp}`] };
+        }
+        // A stage that cannot be tried again (m9-playtest5 item 7: a battle lost, or one the character stood down from, "the battle went
+        // on without you"): it closes as failed and the mission moves on; past the last stage the mission has failed.
+        if (e['close'] === true) {
+          const closed = withStage({ ...m, complications: [...m.complications, comp].slice(-12) }, m.current, { status: 'failed', fightId: null, battleFrom: null });
+          const last = m.current + 1 >= m.stages.length;
+          const moved: Mission = last ? { ...closed, outcome: 'failure', phase: 'return' } : withStage({ ...closed, current: m.current + 1 }, m.current + 1, { status: 'active' });
+          const what = last ? `${st.label}: closed (${comp}); the mission has failed` : `${st.label}: closed (${comp}); on to ${moved.stages[moved.current]!.label}`;
+          return { slice: { ...slice, mission: moved, log: logged(slice, day, what) }, notes: [what, ...backNote] };
         }
         let next: Mission = withStage({ ...m, complications: [...m.complications, comp].slice(-12) }, m.current, { harder: st.harder + 1, fightId: null, battleFrom: null });
         if (e['insert'] === true && next.stages.length < 12) {
@@ -252,7 +273,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const day = ctx.state.clock.now.day;
         const outcome = (e['outcome'] as string | undefined) ?? m.outcome ?? 'failure';
         const what = `${short(m)} ended: ${outcome} (${String(e['how'])})`;
-        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: day + 1, ...recorded(slice, m, outcome, day), log: logged(slice, day, what) }, notes: [what] };
+        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: day + 1, ...recorded(slice, m, outcome, day), log: logged(slice, day, what) }, notes: [what], emit: missionThreadClosed(ctx.state, m.threadTitle, outcome, what) };
       },
     },
     /** Engine only (B6): the Council's best sent straight on: the mission done is recorded and the next one begins where they are. */
@@ -266,7 +287,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const next = e['mission'] as Mission;
         const how = e['how'] === 'followUp' ? 'a follow-up' : e['how'] === 'front' ? 'another front' : 'an urgent recall';
         const what = `${short(m)} done; sent straight on (${how}): ${short(next)}`;
-        return { slice: { ...slice, mission: next, since: day, seq: slice.seq + 1, ...recorded(slice, m, m.outcome ?? 'success', day, true), log: logged(slice, day, what) }, notes: [what] };
+        // A follow-up goes on with the same thread; another front or a recall closes the old one (m9-playtest5 item 13).
+        const close = next.threadTitle !== m.threadTitle ? missionThreadClosed(ctx.state, m.threadTitle, m.outcome ?? 'success', what) : [];
+        return { slice: { ...slice, mission: next, since: day, seq: slice.seq + 1, ...recorded(slice, m, m.outcome ?? 'success', day, true), log: logged(slice, day, what) }, notes: [what], emit: close };
       },
     },
     /** Engine only: an assignment came up but a wound held it back (the injury check). */
@@ -474,9 +497,46 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     if (next.posting) {
       let p = next.posting;
       // The posting's base reached (m9-release A6): from now on the line reads "at" or "away from" the base.
-      if (p.arrived === false && selectAtPlace(sx, p.base)) {
-        p = { ...p, arrived: true };
-        next = { ...next, posting: p };
+      const atBase = selectAtPlace(sx, p.base);
+      if (p.arrived === false && atBase) {
+        // The leave clock starts at the arrival (m9-playtest5 item 5: leave came the day after first reaching the front).
+        const nextLeaveDay = Math.max(p.nextLeaveDay, day + POSTING.leaveEvery[0]);
+        p = { ...p, arrived: true, nextLeaveDay };
+        next = { ...next, posting: p, ...(next.leaveClock ? { leaveClock: { ...next.leaveClock, nextLeaveDay } } : {}) };
+      }
+      // Away from the posting after leave (m9-playtest5 item 5): the master's summons, then the fetch; standing lost by the days away;
+      // leave accrues only at the posting.
+      if (!next.leave && p.arrived !== false && !atBase) {
+        const absent = next.absent ?? { since: day, summoned: false };
+        const daysAway = day - absent.since + 1;
+        const nextLeaveDay = p.nextLeaveDay + 1;
+        p = { ...p, nextLeaveDay };
+        next = { ...next, posting: p, absent, ...(next.leaveClock ? { leaveClock: { ...next.leaveClock, nextLeaveDay } } : {}) };
+        const master = s.ranks.masterId ? (s.npcs.byId[s.ranks.masterId]?.name ?? null) : null;
+        const who = master ?? (s.character.path === 'jedi' ? 'The Order' : 'Your commander');
+        if (daysAway >= AWOL.fetchDay && canBeAssigned(s)) {
+          const points = Math.round((AWOL.standingPerDay * daysAway + AWOL.fetchStanding) * 10) / 10;
+          const placeId = resolveLocationRef(sx, p.base.planet);
+          const w = PLANETS.find((x) => x.name.toLowerCase() === p.base.planet.toLowerCase());
+          const move: GameEvent = placeId ? { type: 'locationChanged', locationRef: placeId } : { type: 'locationIntroduced', name: w?.name ?? p.base.planet, kind: 'planet', region: w?.region || 'Outer Rim Territories', description: '', moveHere: true };
+          emit.push(move, { type: 'orderStandingLost', cause: `${daysAway} days away from the posting to ${p.front}; fetched back`, points: Math.min(50, points) });
+          notices.push(`Duty: ${who} comes to fetch you back to ${p.base.name} (${p.front}) after ${daysAway} days away from your posting; standing -${points}.`);
+          return { slice: { ...next, absent: null }, emit, notices, interrupt: `${who} comes to fetch you back to ${p.base.name}` };
+        }
+        if (daysAway >= AWOL.summonDay && !absent.summoned) {
+          notices.push(`Duty: ${who} summons you back to your posting at ${p.base.name} (${p.front}): ${daysAway} days since your leave ended.`);
+          return { slice: { ...next, absent: { ...absent, summoned: true } }, notices, interrupt: `${who} summons you back to ${p.base.name}` };
+        }
+      } else if (atBase && next.absent) {
+        // Back of their own accord: the days away cost standing past the grace days.
+        const daysAway = day - next.absent.since;
+        next = { ...next, absent: null };
+        if (daysAway > AWOL.graceDays) {
+          const points = Math.round(AWOL.standingPerDay * daysAway * 10) / 10;
+          emit.push({ type: 'orderStandingLost', cause: `${daysAway} days away from the posting to ${p.front}`, points: Math.min(50, points) });
+          notices.push(`Duty: back at ${p.base.name} after ${daysAway} days away from your posting; standing -${points}.`);
+          return { slice: next, emit, notices };
+        }
       }
       if (!frontRunning(p.frontId, year)) {
         emit.push({ type: 'postingEnded', why: "the front's war events have ended" });
@@ -490,7 +550,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         notices.push(`Duty: leave is over; back to ${p.base.name}.`);
         return { slice: next, rng, emit, notices, interrupt: 'Leave is over: back to the front' };
       }
-      if (!next.leave && p.arrived !== false && day >= p.nextLeaveDay && canBeAssigned(s)) {
+      // Leave only at the posting (m9-playtest5 item 5): never while away, and never "a trip home" from home.
+      if (!next.leave && p.arrived !== false && atBase && day >= p.nextLeaveDay && canBeAssigned(s)) {
         [u, rng] = nextFloat(rng);
         const [lo, hi] = POSTING.leaveDays;
         emit.push({ type: 'leaveStarted', untilDay: day + Math.round(lo + u * (hi - lo)) });
@@ -538,8 +599,10 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     [u, rng] = nextFloat(rng);
     const [w, rngW] = nextFloat(rng);
     rng = rngW;
-    const type = pickMissionType(sx, u);
-    const world = pickWorld(sx, base, w);
+    // A battle type is fought only on the war's fronts (m9-playtest5 item 15).
+    const fitted = fitWorldToType(sx, pickMissionType(sx, u), pickWorld(sx, base, w), w);
+    const type = fitted.type;
+    const world = fitted.world;
     const built = buildMission(sx, { type, world, base, id: `m${next.seq + 1}`, here: selectCurrentWorld(sx) }, rng);
     rng = built.rng;
     const m = built.mission;

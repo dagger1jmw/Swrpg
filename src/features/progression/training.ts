@@ -52,7 +52,7 @@ import type { GameEvent } from '../../state/types';
 import { selectCharacter, selectExactAge, selectPath, selectTrainingAge } from '../character/selectors';
 import { selectTraitLearning } from '../traits/selectors';
 import { selectNow } from '../clock/selectors';
-import { selectIsDying, selectIsIncapacitated, selectMeters } from '../health/selectors';
+import { selectInjuredSkills, selectIsDying, selectIsIncapacitated, selectMeters } from '../health/selectors';
 import { selectNpc, selectNpcAgeOrDefault, selectNpcLevel } from '../npcs/selectors';
 import { covertDiscoveryChance, selectOrderPowerVerdict, selectRank } from '../ranks/selectors';
 import { selectRelationship } from '../relationships/selectors';
@@ -730,6 +730,17 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
       notes.push(`instructor's share: +${got.toFixed(2)} XP to ${SKILL_BY_ID.get(taughtForm)?.name ?? taughtForm} (${Math.round(INSTRUCTOR_SHARE.share * 100)}% of the student's drill XP, counted as teaching)`);
     }
   }
+  // A skill a wound rests (the routine's "rest until the wound heals", m9-playtest5 item 10) gains nothing from another session's
+  // spill: no secondary credit, no fundamentals or specialty transfer. A session the player chose on that skill keeps its own XP.
+  const resting = new Set(selectInjuredSkills(s).rest.filter((k) => !(k in prim)));
+  for (const k of resting) {
+    if ((credited[k] ?? 0) > 0) notes.push(`${SKILL_BY_ID.get(k)?.name ?? k}: resting until the wound heals, no XP`);
+    delete credited[k];
+    delete banked[k];
+    delete transfer[k];
+    delete d119[k];
+  }
+  if (specialty && resting.has(specialty.form)) specialty = null;
   // Covert learning (D-436): the session may be discovered (COVERT_LEARNING), which costs Order standing.
   let rngAfter = r.rng;
   let discovered = false;
@@ -783,7 +794,10 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   if (styleGainEvent) notes.push(`${STYLE_BY_ID.get(styleId!)!.name}: ${styleGainEvent.hours.toFixed(2)} h of style practice`);
   const insightEvent = a.insight && req.culture && insightOpen(selectLevelExact(s, 'intelligence')) ? { culture: req.culture, hours: r.hours } : null;
   if (a.insight && !insightEvent) notes.push(req.culture ? 'cultural insight needs Intelligence 80' : 'name the culture studied for cultural insight');
-  const injuredTrained = r.hours > 0 ? Object.keys(prim).filter((k) => (s.health.wounds as Wound[]).some((w) => !w.severed && locationPenalty([w], k) > 0)) : [];
+  // Only a bodily skill works the injured part (m9-playtest5 item 9: a planning session's Tactics read a head wound's penalty and
+  // made the wound worse): academic, knowledge and wisdom study never marks it.
+  const bodily = (k: string): boolean => !['academic', 'knowledge', 'wisdom'].includes(SKILL_BY_ID.get(k)?.category ?? 'physical');
+  const injuredTrained = r.hours > 0 ? Object.keys(prim).filter((k) => bodily(k) && (s.health.wounds as Wound[]).some((w) => !w.severed && locationPenalty([w], k) > 0)) : [];
   const events: GameEvent[] = [
     {
       type: 'activityResolved',

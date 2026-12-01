@@ -15,6 +15,8 @@ import { dateFromAbsDay } from '../../engine/calendar';
 import type { GameState } from '../../state/gameState';
 import type { Mission, MissionCommand, MissionRole } from '../duty/selectors';
 import type { Battle } from './rules';
+import { selectTrainingAge } from '../character/selectors';
+import { YOUNG_PADAWAN_AGE } from '../../data/jediCommand.config';
 
 const yearNow = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
 
@@ -96,6 +98,7 @@ const rankRole = (unit: string, officer: string | null, why: string): MissionRol
 export function missionRoleFor(s: GameState, m: Pick<Mission, 'type'> & { party?: Pick<Mission['party'], 'masterId'> }): { role: MissionRole; command: MissionCommand | null } | null {
   const rank = s.ranks.rank;
   if (!isJedi(s) || commissioned(s) || !ORDER_RANKS.has(rank)) return null;
+  if (selectYoungPadawan(s)) return { role: YOUNG_ROLE, command: null };
   const fleet = m.type === 'fleet';
   if (inCloneWars(yearNow(s))) {
     if (fleet) return { role: roleOf({ kind: 'alongside', unit: 'the fleet', officer: 'the admiral', why: 'admirals and naval captains command the ships and fleets; a Jedi aboard advises' }), command: null };
@@ -113,6 +116,13 @@ export function missionRoleFor(s: GameState, m: Pick<Mission, 'type'> & { party?
   return { role: roleOf(def), command: null };
 }
 
+/**
+ * A Padawan under YOUNG_PADAWAN_AGE by the species' training age (m9-playtest5 item 11: a 13-year-old was given "charge of a sector of
+ * the line"): serves only alongside the master, with no command granted and no charge of their own, in every era.
+ */
+export const selectYoungPadawan = (s: GameState): boolean => s.ranks.rank === 'padawan' && selectTrainingAge(s) < YOUNG_PADAWAN_AGE;
+const YOUNG_ROLE: MissionRole = { kind: 'alongside', unit: null, officer: 'your master', charge: null, takenBack: null, why: 'a young Padawan serves only at the master’s side: no command and no charge of their own' };
+
 /** The mission's role now: the recorded one, or (a save made before it) read from the assignment. */
 export function selectMissionRole(s: GameState): MissionRole | null {
   const m = s.duty.mission;
@@ -124,6 +134,7 @@ export function selectMissionRole(s: GameState): MissionRole | null {
 export function selectPostingRole(s: GameState): MissionRole | null {
   const p = s.duty.posting;
   if (!p || p.arrived === false || s.duty.leave || !isJedi(s) || commissioned(s) || !ORDER_RANKS.has(s.ranks.rank)) return null;
+  if (selectYoungPadawan(s)) return YOUNG_ROLE;
   if (inCloneWars(yearNow(s))) return rankRole("the front's clone forces", null, s.ranks.rank === 'padawan' ? 'a Jedi Commander under the Jedi General' : 'a Jedi General by Grand Army rank');
   if (KNIGHT_UP.has(s.ranks.rank) && selectWithJediArmy(s)) return rankRole('the Army of Light', null, "the Order's own army");
   return roleOf(POSTING_ROLE);
@@ -148,7 +159,7 @@ export function groundPartOfRole(s: GameState): 'leader' | 'soldier' | null {
 export function chargeForStage(s: GameState, stageId: string): string | null {
   const m = s.duty.mission;
   const r = selectMissionRole(s);
-  if (!m || !r || r.kind !== 'attached') return null;
+  if (!m || !r || r.kind !== 'attached' || selectYoungPadawan(s)) return null;
   if (r.charge || r.takenBack?.stageId === stageId) return null;
   const defs = MISSION_ROLES[m.type];
   return (postedNow(s) ? defs?.posted : defs?.home)?.charge?.[stageId] ?? null;

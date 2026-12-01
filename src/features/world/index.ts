@@ -6,7 +6,7 @@
 // (network.ts), and the AI only ever narrates what it decided.
 import type { HazardType } from '../../data/health.config';
 import { significantContent } from './eventContent';
-import { touchesCharacter } from '../duty/selectors';
+import { selectNpcHere, touchesCharacter } from '../duty/selectors';
 import { z } from 'zod';
 import { WORLD_EVENT_CHANCE, WORLD_EVENT_KINDS, WORLD_LOG_MAX, type WorldEventKind } from '../../data/worldEvents.config';
 import { fromAbsSecond, toAbsSecond } from '../../engine/calendar';
@@ -45,7 +45,9 @@ export function rollWorldEvent(s: GameState, rng: RngState, day: number): { even
   const significant = u < WORLD_EVENT_CHANCE.significant;
   if (!significant && u >= WORLD_EVENT_CHANCE.significant + WORLD_EVENT_CHANCE.minor) return { event: null, rng: r };
   const npcs = selectNpcs(s)
-    .filter((n) => n.status === 'active')
+    // Only people at the character's location (m9-playtest5 item 13: Valin at the Temple and a Sith trooper on Ord Mantell appeared
+    // in a skip's events on the front).
+    .filter((n) => n.status === 'active' && selectNpcHere(s, n))
     .sort((a, b) => a.id.localeCompare(b.id));
   const threads = selectOpenThreads(s).sort((a, b) => a.id.localeCompare(b.id));
   const pool = WORLD_EVENT_KINDS.filter((k) => k.significant === significant && eligible(k, s, npcs.length, threads.length));

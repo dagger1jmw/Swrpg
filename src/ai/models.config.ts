@@ -99,6 +99,9 @@ export const PREMIUM_WAIT = { timeoutMs: 25_000 } as const;
  * with a short backoff (about 2 s, then 4 s), then tried on the other available model (the next in the call type's order, else another
  * call type's model), then the turn's Retry. The playtest's Flash-Lite-only lists had no next model, so a 503 went straight to Retry.
  */
+/** A daily-limit 429 gets one more try on the same model after this wait (m9-playtest5 item 14: Google sometimes answers once more). */
+export const DAILY_LIMIT_RETRY_MS = 10_000;
+
 export const OVERLOAD_RETRY = { retries: 3, busyRetries: 2, baseMs: 2000, factor: 2, maxMs: 10_000, jitter: 0.25, nextModel: true } as const;
 
 /** The wait before overload retry n (1-based), with jitter from u in [0, 1). */

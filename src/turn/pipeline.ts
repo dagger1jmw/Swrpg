@@ -10,7 +10,7 @@
 import type { ZodType } from 'zod';
 import { isDailyQuotaError, modelWord, type ModelRouter } from '../ai/fallback';
 import { toGeminiSchema } from '../ai/jsonSchema';
-import { CALL_SETTINGS, OVERLOAD_RETRY, PREMIUM_WAIT, THINKING_HEADROOM_TOKENS, TRUNCATION_RETRY_FACTOR, overloadDelayMs } from '../ai/models.config';
+import { CALL_SETTINGS, DAILY_LIMIT_RETRY_MS, OVERLOAD_RETRY, PREMIUM_WAIT, THINKING_HEADROOM_TOKENS, TRUNCATION_RETRY_FACTOR, overloadDelayMs } from '../ai/models.config';
 import { AiError, type CallOptions, type CallType, type Message, type ModelProvider, type StructuredResult, type Usage } from '../ai/provider';
 import { composeNarrativeSchema, narrativeEventTypes, type Choice, type NarrativeReply } from '../ai/schemas/compose';
 import { APPROACHES } from '../data/missions.config';
@@ -35,6 +35,7 @@ import { selectNow } from '../features/clock/selectors';
 import { selectOpenReview, selectPendingChapters } from '../features/memory/selectors';
 import { selectNpcs } from '../features/npcs/selectors';
 import { LORE_INDEX } from '../lore';
+import { TRIALS } from '../data/ranks.config';
 import { findCanonEntity } from '../lore/retrieve';
 import { roleInEra } from '../data/npcGen.config';
 import { buildChapterClosed, decideChapterClose, type ChapterTurn } from '../memory/chapterClose';
@@ -72,6 +73,8 @@ export interface TurnDeps {
   wallClock(): { ms: number; iso: string };
   /** Called once per model request that reached the API (usage meter). */
   recordCall?(model: string, usage: Usage | null, outcome?: string): void;
+  /** A daily-limit 429 is authoritative (m9-playtest5 item 14): the model's counter for today is set to its limit. */
+  recordQuotaFull?(model: string): void;
   /** Calibrated characters-per-token per model (D-86); default 4. */
   getTokenRatios?(): TokenRatios;
   /** One calibration observation: characters sent and Gemini's promptTokenCount. */
@@ -239,7 +242,10 @@ async function callModel<T>(
           // Retry; a daily one marks it until the reset, so the next big moment skips it.
           const limited = e instanceof AiError && e.kind === 'rateLimit';
           if (!(e instanceof AiError && e.kind === 'timeout') && !limited) throw e;
-          if (isDailyQuotaError(e)) deps.router.markExhausted(choice.model);
+          if (isDailyQuotaError(e)) {
+            deps.router.markExhausted(choice.model);
+            deps.recordQuotaFull?.(choice.model);
+          }
           tried.add(main);
           notes.push(limited ? `${base.callType}: ${modelWord(choice.model)}'s ${isDailyQuotaError(e) ? 'daily limit is used up (all devices share it)' : 'rate limit was hit'}; using ${modelWord(main)} at once` : `${base.callType}: ${choice.model} gave no reply in ${Math.round(PREMIUM_WAIT.timeoutMs / 1000)} s (the slow-call cap); the main model ${main} instead`);
           if (limited) deps.onStatus?.(`${modelWord(choice.model)}'s daily limit is used up (all devices share it); using ${modelWord(main)}`);
@@ -267,7 +273,20 @@ async function callModel<T>(
         }
       }
       if (!isDailyQuotaError(e)) throw e;
+      // m9-playtest5 item 14: Google sometimes answers once more after its "daily limit" 429, so one more try on the same model after
+      // DAILY_LIMIT_RETRY_MS; a second daily 429 is final: the model is marked and its counter set to the limit.
+      const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      notes.push(`${base.callType}: ${choice.model} answered with its daily limit; one more try in ${DAILY_LIMIT_RETRY_MS / 1000} s`);
+      deps.onStatus?.(`${modelWord(choice.model)}'s daily limit: one more try in ${DAILY_LIMIT_RETRY_MS / 1000} s…`);
+      await sleep(DAILY_LIMIT_RETRY_MS);
+      deps.onStatus?.(null);
+      try {
+        return await tracked(deps, calls, opts, () => run(opts));
+      } catch (e2) {
+        if (!isDailyQuotaError(e2)) throw e2;
+      }
       deps.router.markExhausted(choice.model);
+      deps.recordQuotaFull?.(choice.model);
       lastDaily = e;
     }
   }
@@ -543,10 +562,11 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const meeting = selectMasterMeeting(resolved);
     const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
     const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved) };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved) };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
-    const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, known, previous);
+    // Gear in the prose needs its event in the same reply (m9-playtest5 item 12): read from the reply being checked.
+    const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, { ...known, gearRecorded: draft.applied.some((a) => a.event.type === 'itemAcquired') || (reply?.events ?? []).some((e) => e.type === 'trade' && e['dir'] !== 'sell') }, previous);
     const kindsOf = (list: readonly NarrationIssue[]): string => list.map((i) => i.kind).join(', ');
     let issues = codeOnly ? [] : recheck(reply.narrative);
     // Engine terms that a swap of words settles (D-236): reworded in code, checked again, no retry call.
@@ -590,6 +610,12 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
         modelNotes.push(`narration check: ${second ? 'still contradicting RESOLVED' : 'the first reply stands and contradicts RESOLVED'} (${kindsOf(issues)}): "${still.slice(0, 160)}"; ${how}`);
         reply = { ...reply, narrative: settled.narrative };
       } else modelNotes.push('narration check: the retry is consistent');
+      // A mission's end still left out (m9-playtest5 item 1): the code's line closes the narration; the narrator's choices, still in the
+      // mission's old scene, are dropped (the code's own come below).
+      if (draft.missionEnd && issues.some((i) => i.kind === 'missionEndUntold')) {
+        reply = { ...reply, narrative: `${reply.narrative.trimEnd()}\n\n${draft.missionEnd.line}`, choices: [] };
+        modelNotes.push("narration check: the mission's end still untold; the code's line appended and the narrator's choices dropped (m9-playtest5 item 1)");
+      }
     }
 
     // The rank guard (m9-playtest2 item 1b, D-634): a Flash-Lite yes/no check of the idea, on a turn with a summons, a Council scene
@@ -657,6 +683,12 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     // that wounded them on resuming): only the code's own draw puts them in it, and its stop line says so.
     if (e.type === 'hazardOccurred' && draft.jump?.report.interrupted) {
       notLegal.push({ event: e, reason: "hazardOccurred refused: a skip's stop passes without involvement; only the code puts the character in an event (its stop line says so) (m9-playtest4 item 7)" });
+      return false;
+    }
+    // A crash or a trip's accident is the travel rules' (m9-playtest5 item 9: a narrator-invented crash wounded the character): the
+    // engine rolls it (a blockade's fire, a misjump) and applies it itself; the narrator's own is refused.
+    if (e.type === 'hazardOccurred' && (e['hazard'] === 'crash' || draft.travel !== undefined) && !resolved.combat.active) {
+      notLegal.push({ event: e, reason: 'hazardOccurred refused: a crash or an accident on a trip comes only from the travel rules\' own roll (m9-playtest5 item 9)' });
       return false;
     }
     if (e.type === 'hazardOccurred' && !resolved.combat.active && (draft.combat !== null || engineHazard)) {
@@ -745,6 +777,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     draft: {
       ...(draft.battle ? { battle: draft.battle } : {}),
       ...(draft.scene ? { scene: draft.scene } : {}),
+      ...(draft.missionEnd ? { missionEnd: draft.missionEnd } : {}),
       intent: draft.intent,
       checks: draft.checks,
       training: draft.training,
@@ -895,5 +928,19 @@ export function engineOrdered(before: GameState, after: GameState): boolean {
 export function missionScopeOf(s: GameState): MissionScope {
   const today = s.clock.now.day;
   const engineSummons = s.world.log.some((e) => e.kind === 'summons' && e.day >= today - 1);
-  return { noMissions: selectNoMissionsRank(s), engineSummons };
+  // The posting, leave and mission the character already has (m9-playtest5 item 8): telling them is never an offer.
+  const p = s.duty?.posting ?? null;
+  const m = s.duty?.mission ?? null;
+  const names = [...(p ? [p.front, p.base.name, p.base.planet] : []), ...(m ? [m.targetWorld, m.title.replace(/^Mission: /, '')] : [])];
+  return { noMissions: selectNoMissionsRank(s), engineSummons, ...(names.length || p ? { existing: { names, posted: p !== null } } : {}) };
+}
+
+/** Days from today to the character's dated things (m9-playtest5 item 8): the next leave, leave's end, a deadline, the Trials' retake. */
+export function futureDayCounts(s: GameState): number[] {
+  const today = s.clock.now.day;
+  const p = s.duty?.posting ?? null;
+  const days = [p?.nextLeaveDay, s.duty?.leave?.untilDay, s.duty?.mission?.deadlineDay ?? undefined, s.duty?.resume?.targetDay];
+  const t = s.ranks?.trials?.initiate;
+  if (t?.lastDay !== null && t?.lastDay !== undefined && t.fails > 0) days.push(t.lastDay + (TRIALS.initiate.retakeWaitDays ?? 368));
+  return days.filter((d): d is number => typeof d === 'number' && d > today).map((d) => d - today);
 }

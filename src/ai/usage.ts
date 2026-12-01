@@ -37,6 +37,18 @@ export function recordRequest(log: UsageLog, model: string, inputTokens: number,
   };
 }
 
+/**
+ * A daily-limit 429 is authoritative (m9-playtest5 item 14): today's count for the model becomes its requests-per-day limit (never
+ * lower than counted), so the meter and the router agree with Google.
+ */
+export function markLimitReached(log: UsageLog, model: string, rpd: number | undefined, nowMs: number): UsageLog {
+  if (rpd === undefined) return log;
+  const date = pacificDate(nowMs);
+  const prev = log.days[model];
+  const day = prev && prev.date === date ? prev : { date, requests: 0, inputTokens: 0 };
+  return { ...log, days: { ...log.days, [model]: { ...day, requests: Math.max(day.requests, rpd) } } };
+}
+
 export interface UsageSummary {
   model: string;
   requestsToday: number;

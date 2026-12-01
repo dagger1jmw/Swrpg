@@ -120,4 +120,4 @@ export type { Battle, BattleMenu, GroundPlanning, GroundState };
 export type { MenuOption } from './rules';
 
 // m9-jedi-command (D-618): the Jedi command rules, for duty (the mission grant) and the narrator's COMMAND line.
-export { chargeForStage, missionRoleFor, selectCommandRole, selectJediCommandLine, selectMissionRole } from './jediCommand';
+export { chargeForStage, missionRoleFor, selectCommandRole, selectJediCommandLine, selectMissionRole, selectYoungPadawan } from './jediCommand';

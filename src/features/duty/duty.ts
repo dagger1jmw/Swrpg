@@ -150,6 +150,8 @@ export const dutySliceSchema = z.object({
   proposal: z.object({ type: z.string().max(40), world: z.string().max(80), why: z.string().max(160) }).nullable(),
   /** Leave is counted from the first posting of a war (m9-release A8): the war and the next leave's day, kept across postings. */
   leaveClock: z.object({ warId: z.string().max(40), nextLeaveDay: z.number().int() }).nullable().optional(),
+  /** Away from the posting after leave (m9-playtest5 item 5): the first midnight found away, and whether the summons went out. */
+  absent: z.object({ since: z.number().int(), summoned: z.boolean() }).nullable().optional(),
   /** /allhands on|off (m9-missions A6, dev only): all hands on deck for the character's side, whatever the timeline says. */
   devAllHands: z.boolean().optional(),
   /** Duty switched off: a harness that measures the training routine alone (the lifetime runs). Never set in play. */

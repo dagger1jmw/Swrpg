@@ -125,13 +125,12 @@ describe('wording repair only swaps terms (D-236)', () => {
     expect(rewordable(text, issues, recheck)).toBe('He comes in low, his blade burning a painful, deep wound into your left leg.');
     expect(settleNarration(text, draft(c), issues, recheck)).toEqual({ narrative: 'He comes in low, his blade burning a painful, deep wound into your left leg.', how: 'reworded' });
   });
-  it('a term that no swap settles gets the summary, and every fact of the block is in it', () => {
+  it('a term that no swap settles: only its sentence goes, the rest of the narration stands (m9-playtest5 item 8; was the summary)', () => {
     const c = combat({ narrate: [rec({ n: 17, margin: 11, advAfter: 5 }), hitOn('opp')], ended: { outcome: 'won', reason: 'dying', playerFate: null } });
     const text = 'The margin is wide now. You drive your blade deep into his torso and he goes down.';
     const issues = checkNarration(text, draft(c), false);
     const out = fallbackNarration(text, draft(c), issues);
-    expect(out).toMatch(/Joren Kast hits Duelist 1: mortal wound to the torso\./);
-    expect(out).toMatch(/The fight is over: won/);
+    expect(out).toBe('You drive your blade deep into his torso and he goes down.');
     expect(out).not.toMatch(/margin/i);
   });
   it('pass 3, the kill that was cut out: a slip beside the killing blow is never repaired by deleting the sentence', () => {
@@ -144,9 +143,12 @@ describe('wording repair only swaps terms (D-236)', () => {
     const bad = `You lock blades with the towering warrior. Your footing slips on the loose stone, yet you drive your blade deep into its torso.`;
     const issues = checkNarration(bad, draft(c), false);
     expect(issues.map((i) => i.kind)).toEqual(['slipNoHazard']);
+    // m9-playtest5 item 8 (Jared): the flagged sentence goes and the rest stands, never the summary; only a narration with nothing left
+    // falls back to it. Here the slip and the blow share the one flagged sentence, so the blow goes with it (the fight's cards still show
+    // the hit): the trade-off of the ruling, reported for Jared.
     const settled = settleNarration(bad, draft(c), issues, (t) => checkNarration(t, draft(c), false));
-    expect(settled.how).toBe('summary');
-    expect(settled.narrative).toMatch(/hits Yuuzhan Vong warrior: mortal wound to the torso/);
+    expect(settled.how).toBe('trimmed');
+    expect(settled.narrative).toBe('You lock blades with the towering warrior.');
   });
   it('a reworded text that still fails the check is not used', () => {
     // The label is swapped, but the sentence also invents a hit on the player: the re-check finds it.

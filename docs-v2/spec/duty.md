@@ -79,3 +79,8 @@ No mission, assignment or posting state. Missions were a rolled world event ("A 
 | A friend at bond 30, a rival at -20 (the home day's line) | `selectHomeDayLine` |
 | Duty log 30 entries | `DUTY_LOG_MAX` |
 | The harness's 14-day missions (measurements only) | `tests/measure/*` |
+
+## 9. m9-playtest5 amendments (Jared, 1 Dec 2026; D-673, D-676)
+
+- **Away from a posting** (D-673): off the forward base after leave ends, not on a mission. Day 3 away: the master (or the Order, or the commander) summons the character back (a notice and a skip stop). Day 14: they come to fetch them (moved to the base; standing lost 0.5 a day away plus 3). A return of their own after 2 grace days costs 0.5 a day. No missions and no leave while away; leave accrues only at the posting (each day away puts the next leave a day later); its clock starts at the arrival (never before 90 days after it); never "a trip home" from home. Leaving the posting without leave says so. All invented, to tune (`AWOL`, data/missions.config.ts).
+- **Fit for duty** (D-676): a severe-or-worse wound counts until it has healed (not at 75%): the side panel says Recovering, and no assignment comes.

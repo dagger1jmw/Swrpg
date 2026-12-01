@@ -128,12 +128,13 @@ describe('the narrator block and the fallback (D-197)', () => {
     expect(PROMPTS.combatNarration).toMatch(/ABSOLUTE RULE/);
     expect(PROMPTS.combatNarration).toMatch(/does not punch, slash or parry with a gauntlet/);
   });
-  it('a retry carries the contradictions; the fallback is a short summary in plain sentences (D-209)', () => {
+  it('a retry carries the contradictions; with nothing left of the narration the fallback is a short summary in plain sentences (D-209; m9-playtest5 item 8)', () => {
     const d = draft(c);
     const issues = checkNarration('You carve through the first battle droid and sever the arm of the second.', d, false);
     expect(issues.length).toBeGreaterThan(0);
     expect(resolvedBlock(d, issues.map((i) => i.text))).toMatch(/CORRECTION: your last narration of this turn contradicted RESOLVED/);
-    const fb = fallbackNarration('x', d, issues);
+    // Every sentence flagged: the summary stands in (m9-playtest5 item 8 keeps the rest of a narration otherwise).
+    const fb = fallbackNarration('You carve through the first battle droid and sever the arm of the second.', d, issues);
     expect(fb).toMatch(/2 exchanges of fighting: Kael Voss lands 1 hit \(1 wounding\) and takes 0 hits/);
     expect(fb).toMatch(/Kael Voss hits B1 battle droid 2: moderate wound to the left arm\./);
     expect(fb).toMatch(/1 strike or attempt did not land/);

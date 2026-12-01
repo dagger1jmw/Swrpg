@@ -204,7 +204,7 @@ function sourceFor(who: Instructor, routine: Routine, s: GameState, notes: strin
   if (routine.masterRef) {
     const npc = selectNpc(s, routine.masterRef);
     if (npc && npc.status === 'active') return { kind: 'npc', id: npc.id };
-    notes.push(`master ${npc?.name ?? routine.masterRef} is unavailable: the master stub teaches (training-routines §6)`);
+    notes.push(`master ${npc?.name ?? routine.masterRef} is unavailable: the master stub teaches`);
   }
   return { kind: 'master' };
 }
@@ -297,7 +297,7 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
   // No free day on a mission (m9-missions B11; the opt-2 rule): every day of a mission is a working day.
   if (!isTrainingDay(day, routine.daysPerWeek) && s.duty?.status !== 'mission') return empty(false, false);
   if (selectOvertrainStreak(s) >= 2) {
-    notes.push('overtraining streak of 2+ days: today is a recovery day (training-routines §6)');
+    notes.push('overtraining streak of 2+ days: today is a recovery day');
     return empty(true, true);
   }
 
@@ -432,9 +432,9 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     restNames.add(SKILL_BY_ID.get(locked[i]!.skillId)?.name ?? locked[i]!.skillId);
     locked.splice(i, 1);
   }
-  if (restNames.size) notes.push(`injury: ${[...restNames].join(', ')} rest until the wound heals (training-routines §6)`);
+  if (restNames.size) notes.push(`injury: ${[...restNames].join(', ')} rest until the wound heals`);
   const adapting = [...new Set(blocks.filter((b) => injured.adapt.includes(b.skillId)).map((b) => SKILL_BY_ID.get(b.skillId)?.name ?? b.skillId))];
-  if (adapting.length) notes.push(`injury: ${adapting.join(', ')} trained as adaptation training (training-routines §6)`);
+  if (adapting.length) notes.push(`injury: ${adapting.join(', ')} trained as adaptation training`);
   const orderPath = selectPath(s) === 'jedi' || selectPath(s) === 'sith';
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i]!;
@@ -443,8 +443,8 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
     const name = SKILL_BY_ID.get(b.skillId)?.name ?? b.skillId;
     if (orderPath || b.source.kind === 'partner' || b.source.kind === 'peers') {
       blocks[i] = { ...b, activityId: 'sparring', source: b.source.kind === 'partner' ? b.source : { kind: 'peers' }, intensity: 'standard' };
-      notes.push(`drill ceiling reached in ${name}: ${b.hours} h shift to sparring (training-routines §6)`);
-    } else notes.push(`drill ceiling reached in ${name}: no sparring partner, drills bank most of their XP (training-routines §6)`);
+      notes.push(`drill ceiling reached in ${name}: ${b.hours} h shift to sparring`);
+    } else notes.push(`drill ceiling reached in ${name}: no sparring partner, drills bank most of their XP`);
   }
 
   // 3-4. Order, then trim the fill in proportion to the effort's tiredness limit (D-120).

@@ -260,6 +260,14 @@ export const MISSION_WOUNDS = { evacuate: ['severe', 'critical', 'mortal'], carr
 /** Standing with the Order (or the character's faction) from missions (B9): points on each end, clamped (invented). */
 export const MISSION_STANDING = { success: 2, failure: -3, cutShort: 0, min: -15, max: 15 } as const;
 
+/**
+ * Away from a posting (m9-playtest5 item 5): off the forward base after leave ends, not on a mission. On day `summonDay` away the
+ * master (or the commander) summons the character back; on day `fetchDay` they come to fetch them. Standing lost: `standingPerDay` a
+ * day away (a return of its own after `graceDays`, or the fetch), plus `fetchStanding` for being fetched. Leave accrues only at the
+ * posting: each day away puts the next leave a day later. All invented, to tune.
+ */
+export const AWOL = { summonDay: 3, fetchDay: 14, graceDays: 2, standingPerDay: 0.5, fetchStanding: 3 } as const;
+
 /** The mission history kept in the save (the record B6 reads keeps its counts forever). */
 export const MISSION_HISTORY_MAX = 20;
 
