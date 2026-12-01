@@ -215,4 +215,4 @@ export { mapWorldName, sameNamed, selectAtHome, selectCompanionIds, selectCurren
 export { allyBonus, masterSceneHelp, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, fitWorldToType, frontsFor, missionBase, warFrontWorld, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';
 export type { Mission, MissionCommand, MissionRole } from './duty';
-export { battleWorldAllowed, narratorBattleRefusal } from './fronts';
+export { battleWorldAllowed, narratorBattleRefusal, warScaleEnemy } from './fronts';

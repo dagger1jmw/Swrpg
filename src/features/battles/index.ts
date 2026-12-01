@@ -540,7 +540,7 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if (typeof e['enemyFaction'] === 'string') p.enemyFaction = e['enemyFaction'];
         if (sameSide(p.enemyFaction, mine) && e['chase'] !== true) return { reject: "the enemy is the player's own side" };
         if (e['fromNarrator'] === true && p.scale === 'fleet') {
-          const refused = narratorBattleRefusal(ctx.state, 'a fleet battle');
+          const refused = narratorBattleRefusal(ctx.state, 'a fleet battle', undefined, p.enemy);
           if (refused) return { reject: refused };
         }
         return start(slice, setupFromProposal(ctx.state, p, `battle-${slice.seq}`), ctx.state);
@@ -637,9 +637,10 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         const why = groundBlocked(ctx.state);
         if (why) return { reject: why };
         if (slice.planning) return { reject: 'a planning scene is already open' };
-        // A front-line battle the narrator opens (m9-playtest5 ruling f): only on the year's fronts, or where a world event puts one.
+        // A war-scale front-line battle the narrator opens (m9-playtest5 ruling f; m9-playtest5c): only on the year's fronts, or where a
+        // conflict world event puts one. Against pirates, gangs or a local conflict's fighters it opens anywhere.
         if (ctx.source === 'ai') {
-          const refused = narratorBattleRefusal(ctx.state, 'a front-line battle', String(e['site']));
+          const refused = narratorBattleRefusal(ctx.state, 'a front-line battle', String(e['site']), String(e['enemy']));
           if (refused) return { reject: refused };
         }
         const str = (k: string): string | undefined => (typeof e[k] === 'string' ? (e[k] as string) : undefined);

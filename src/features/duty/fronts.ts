@@ -11,11 +11,28 @@ import { mapWorldName, selectCurrentWorld } from './home';
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** Whether a battle may open at a world this year: a front of any war on the list then, or a world event there that year. */
+/**
+ * A world event that is a conflict (m9-playtest5c): an all-hands situation, a fight among its conditions (the Coruscant riots, the
+ * strike on the Temple), or a title that names fighting (invented list). A peace offer, a treaty, an election or an imprisonment at
+ * a place puts no front there.
+ */
+const CONFLICT_TITLE = /\b(?:battles?|war|invasion|blockade|sacking|strike|fighting|fronts|attack|incursion|uprising|siege|offensive|raid|riots?)\b/i;
+const isConflict = (e: (typeof WORLD_NETWORK.events)[number]): boolean =>
+  !!(e as { allHands?: unknown }).allHands || CONFLICT_TITLE.test(e.title) || JSON.stringify(e.conditions).includes('"kind":"fight"');
+
+/** Whether a war-scale battle may open at a world this year: a front of any war on the list then, or a conflict world event there that year. */
 export function battleWorldAllowed(world: string, year: number): boolean {
   if (FRONTS.some((f) => year >= -f.fromBby && year <= -f.toBby && same(f.world, world))) return true;
-  return WORLD_NETWORK.events.some((e) => (e.places ?? []).some((p) => same(p, world)) && year >= e.date.year && year <= (e.endDate?.year ?? e.date.year));
+  return WORLD_NETWORK.events.some((e) => isConflict(e) && (e.places ?? []).some((p) => same(p, world)) && year >= e.date.year && year <= (e.endDate?.year ?? e.date.year));
 }
+
+/**
+ * Whether a battle's enemy is war-scale (m9-playtest5c): its words name a state's or a war power's forces (the Republic, an Empire,
+ * the Sith, the Mandalorians, the Separatists, the Jedi, the Yuuzhan Vong; invented list). Pirates, hirelings, gangs, beasts and a
+ * local conflict's own fighters (the Stark Combine's raiders, the Yinchorri) are not: their battles open anywhere, in any year.
+ */
+const WAR_POWER = /\b(?:republic|republic's|empire|empire's|imperials?|sith|mandalorians?|mandos?|separatists?|confederacy|confederate|cis|jedi|new republic|galactic alliance|alliance|rebels?|yuuzhan|vong|clones?|grand army|battle droids?|droid army)\b/i;
+export const warScaleEnemy = (enemy: string): boolean => WAR_POWER.test(enemy);
 
 /** A map world named inside a site's words ("the plains of Ruusan"), the longest name first; or null. */
 function worldIn(site: string): string | null {
@@ -28,7 +45,9 @@ function worldIn(site: string): string | null {
  * The refusal for a narrator's battle here (ruling f), or null when it may open. The world is the site's when it names a map world,
  * else the character's own; with no world on record nothing is refused.
  */
-export function narratorBattleRefusal(s: GameState, what: 'a fleet battle' | 'a front-line battle', site?: string): string | null {
+export function narratorBattleRefusal(s: GameState, what: 'a fleet battle' | 'a front-line battle', site?: string, enemy?: string): string | null {
+  // Only a war-scale battle is held to the fronts (m9-playtest5c): an ordinary one opens anywhere.
+  if (enemy !== undefined && !warScaleEnemy(enemy)) return null;
   const world = (site ? (mapWorldName(site) ?? worldIn(site)) : null) ?? selectCurrentWorld(s);
   if (!world) return null;
   const year = dateFromAbsDay(s.clock.now.day).year;
