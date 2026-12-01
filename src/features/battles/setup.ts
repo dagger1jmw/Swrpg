@@ -86,8 +86,14 @@ function shortNames(c: ShipClass): string[] {
   for (const w of n.replace(/-class.*/, '').split(/\s+/)) if (w.length >= 5 && !['class', 'tactical'].includes(w)) out.add(w);
   // A kind's plain word is never one class's name (m9-playtest5 item 3: "frigate" from "Lancer-class frigate" named the Lancer, so a
   // mission's "3 frigates" in 3,656 BBY was refused as out of service and fought as a duel). The full name and the id stay.
-  return [...out].filter((x) => x === n || x === c.id.toLowerCase() || !GENERIC_SHIP_WORDS.has(x));
+  return [...out].filter((x) => x === n || x === c.id.toLowerCase() || (!GENERIC_SHIP_WORDS.has(x) && !NOT_A_CLASS_NAME.has(x)));
 }
+
+/**
+ * Words in a class's name that name a side or a trade, never one class (m9-ships-gap, D-699): "Republic" from the Republic light
+ * assault cruiser would make every "Republic cruiser" that class, and a pirate "corsair" the Brotherhood's corsair battleship.
+ */
+const NOT_A_CLASS_NAME: ReadonlySet<string> = new Set(['republic', 'judicial', 'assault', 'corsair', 'justice']);
 
 /** Plain words for a kind of ship: read as the side's class of that kind in service (CLASS_WORDS), never as one class's name. */
 export const GENERIC_SHIP_WORDS: ReadonlySet<string> = new Set([...Object.values(CLASS_WORDS).flat(), 'frigate', 'corvette', 'destroyer', 'cruiser', 'battleship', 'carrier', 'escort', 'warship', 'gunship', 'ship', 'escort frigate', 'light corvette', 'assault ship', 'light destroyer', 'star frigate', 'star dreadnought', 'armed freighter', 'light freighter', 'escort carrier', 'command ship']);

@@ -219,6 +219,23 @@ export const CLASS_SIDES: Readonly<Record<string, readonly string[]>> = {
   mc80Liberty: ['republic'],
   mc80a: ['republic'],
   quasarFire: ['republic'],
+  // m9-ships-gap (D-699): from the pages' affiliations. The Brotherhood of Darkness reads as sith, the Stark Commercial Combine and
+  // pirates as underworld, the Trade Federation as independent, the Judicial Forces as republic.
+  buzzard: ['sith'],
+  jediFighter700: ['jediOrder'],
+  a6Interceptor: ['republic', 'jediOrder'],
+  tikiar: ['republic'],
+  yt1300: ['underworld', 'civilian', 'republic', 'independent'],
+  dreadnaughtCruiser: ['sith'],
+  sithDestroyer: ['sith'],
+  corsairBattleship: ['sith'],
+  invincible: ['republic'],
+  consular: ['republic', 'jediOrder', 'civilian'],
+  lightAssaultCruiser: ['republic', 'jediOrder'],
+  jediJustice: ['jediOrder'],
+  vainglorious: ['underworld'],
+  kaloth: ['underworld'],
+  captor: ['independent'],
 };
 
 /**

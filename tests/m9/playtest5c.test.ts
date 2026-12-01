@@ -29,8 +29,7 @@ describe('500 BBY, no front anywhere: ordinary fights open, a war fleet battle d
     const boarding = ev(s, [{ type: 'combatStarted', opponentRefs: [], minionGroups: [{ kind: 'pirates', count: 5 }], stakes: 'lethal', terrainTags: [] }]);
     expect(boarding.rejected).toEqual([]);
     expect(boarding.state.combat.pending).not.toBeNull();
-    // A pirate fleet is never held to the fronts. (No ship class is on record from 1,000 to 60 BBY, so a space battle in 500 BBY has
-    // no ships to fight with: a catalog gap, reported, not this rule.)
+    // A pirate fleet is never held to the fronts. (The 500 BBY space fights are in tests/m9/shipsGap.test.ts, m9-ships-gap, D-699.)
     expect(narratorBattleRefusal(s, 'a fleet battle', undefined, 'pirate raiders, two corvettes')).toBeNull();
     const s35 = knightAt(-35, 'Ord Mantell');
     const dog = ev(s35, [{ type: 'combatStarted', opponentRefs: [], stakes: 'lethal', terrainTags: [], ships: 'enemy: three pirate Z-95 Headhunters; mine: Z-95 Headhunter; ambush' }]);
