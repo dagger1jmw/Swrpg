@@ -342,7 +342,7 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     if (r.event) {
       emit.push({ type: 'worldEventRolled', ...r.event });
       // Trouble that catches the character (m9-playtest4 item 7): the stop line says so, and the code resolves the hazard.
-      if (r.hazard) emit.push({ type: 'hazardResolved', hazard: r.hazard.type, severity: r.hazard.severity, cause: r.hazard.cause });
+      if (r.hazard) emit.push({ type: 'hazardResolved', hazard: r.hazard.type, severity: r.hazard.severity, cause: r.hazard.cause, minorOnly: true });
       notices.push(`World: ${r.event.summary}.`);
       if (r.event.significant) interrupt ??= r.reason ?? r.event.summary;
     }

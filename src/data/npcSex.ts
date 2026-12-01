@@ -54,16 +54,17 @@ export const CANON_SEX: Readonly<Record<string, { sex: NpcSex; source: string }>
   // A group entry: "they" (Bestia and Brontes female, the rest male, in Part2's table).
   'lore:dread-masters': { sex: 'plural', source: 'Part2 (the six Dread Masters, a group)' },
   'lore:silara-panteer-and-gaul-panteer': { sex: 'plural', source: 'Part1 (two people, a pair)' },
-  // The files say "not stated": Legends gender from general knowledge (Wookieepedia could not be read on 30 Nov 2026; to confirm).
-  'lore:darth-azamin': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:darth-rictus': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:darth-vich': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:tarrick': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:calphayus': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:raptus': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:styrak': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:tyrans': { sex: 'male', source: 'not stated in the lore; Legends (Wookieepedia, to confirm)' },
-  'lore:holiday': { sex: 'female', source: 'not stated in the lore (a holographic lifeform); Legends (Wookieepedia, to confirm)' },
+  // The files say "not stated": Wookieepedia's Legends infoboxes, checked in the design chat (Jared, 1 Dec 2026; m9-playtest4b, D-665).
+  'lore:darth-rictus': { sex: 'male', source: 'Wookieepedia (Legends), gender field, citing The Old Republic: Annihilation: https://starwars.fandom.com/wiki/Darth_Rictus' },
+  'lore:darth-vich': { sex: 'male', source: 'Wookieepedia (Legends), pronouns field (he/him): https://starwars.fandom.com/wiki/Darth_Vich' },
+  'lore:calphayus': { sex: 'male', source: 'Wookieepedia (Legends), gender field: https://starwars.fandom.com/wiki/Calphayus' },
+  'lore:raptus': { sex: 'male', source: 'Wookieepedia (Legends), gender field: https://starwars.fandom.com/wiki/Raptus' },
+  'lore:styrak': { sex: 'male', source: 'Wookieepedia (Legends), gender field: https://starwars.fandom.com/wiki/Styrak' },
+  'lore:tyrans': { sex: 'male', source: 'Wookieepedia (Legends), gender field: https://starwars.fandom.com/wiki/Tyrans' },
+  'lore:holiday': { sex: 'female', source: 'Wookieepedia (Legends), "Female personality" (a holographic lifeform): https://starwars.fandom.com/wiki/Holiday_(hologram)' },
+  // Not stated anywhere checked: Jared's rulings (1 Dec 2026), not lore.
+  'lore:tarrick': { sex: 'male', source: 'ruling, not lore (Jared, 1 Dec 2026): a Sith Empire Moff; the lore and Wookieepedia do not state it (https://starwars.fandom.com/wiki/Tarrick_(Moff))' },
+  'lore:darth-azamin': { sex: 'male', source: 'ruling, not lore (Jared, 1 Dec 2026): a coin flip, since nothing in the lore settles it (https://starwars.fandom.com/wiki/Darth_Azamin)' },
 };
 
 /**

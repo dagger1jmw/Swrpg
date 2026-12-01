@@ -139,8 +139,8 @@ describe('item 6: Gemini 503s (D-661)', () => {
 describe('item 7: an event the character does not engage passes them by (D-662)', () => {
   it('trouble nearby wounds nobody unless the code\'s draw puts the character in it, and then the stop line says so', async () => {
     const s = await devCharacter('initiate', 10, { year: -3658, month: 6, day: 15 });
-    // The share is off until Jared sets it (TROUBLE_HIT_SHARE 0): nothing hits. At a share of 0.25 the hits say so.
-    expect(Array.from({ length: 100 }, (_, k) => significantContent(s, 'trouble', s.clock.now.day + k, { summary: '', refs: [] })).some((c) => c.hazard)).toBe(false);
+    // At a share of 0 nothing hits (the rate itself: playtest4b). At 0.25 the hits say so.
+    expect(Array.from({ length: 100 }, (_, k) => significantContent(s, 'trouble', s.clock.now.day + k, { summary: '', refs: [] }, 0)).some((c) => c.hazard)).toBe(false);
     const out = Array.from({ length: 200 }, (_, k) => significantContent(s, 'trouble', s.clock.now.day + k, { summary: '', refs: [] }, 0.25));
     const hits = out.filter((c) => c.hazard);
     expect(hits.length).toBeGreaterThan(0);

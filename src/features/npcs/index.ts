@@ -31,6 +31,7 @@ import { migrateNpcsSex, migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type N
 import { resolveNpcRef, selectNpcAgeOrDefault, selectNpcGen, selectNpcLevels, selectNpcs } from './selectors';
 import { selectTraitorMark } from './allegiance';
 import { npcSexOf, sexAtIntroduction } from './sex';
+import { commandCultureAt, commandDraw, rareInCommand } from './culture';
 
 export const npcIntroducedSchema = z.object({
   type: z.literal('npcIntroduced'),
@@ -87,11 +88,19 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
   if (faction === null) unread.push({ kind: 'faction', word: factionWords });
   const id = mintId('npc', normalizeAlias(name), (x) => x in slice.byId);
   const age = e['ageApprox'];
+  // Command by faction culture (m9-playtest4b item 3, D-667): an officer or holder of power of a faction whose command is narrow gets
+  // the culture's sex and species where the narrator left them open; a rare one (a woman in Imperial command, an alien in Imperial or
+  // Sith command) is among the top of the field.
+  const culture = commandCultureAt(faction ?? 'unknown', role ?? 'other', -year);
+  const draw = culture ? commandDraw(id, culture) : null;
+  const speciesId = draw && !words.trim() && (inferred.species === 'other' || inferred.species === 'unknown') ? draw.species : inferred.species;
+  const sex = sexAtIntroduction(id, name, speciesId, String(e['description'] ?? ''), typeof e['sex'] === 'string' ? e['sex'] : undefined, draw?.sex);
+  const standout = culture !== null && rareInCommand(culture, sex, speciesId);
   const npc: Npc = {
     id,
     name,
     aliases: [],
-    speciesId: inferred.species as Npc['speciesId'],
+    speciesId: speciesId as Npc['speciesId'],
     factionId: (faction ?? 'unknown') as Npc['factionId'],
     role: (role ?? 'other') as Npc['role'],
     birthDay: typeof age === 'number' ? today - Math.round(age * DAYS_PER_YEAR) : null,
@@ -104,7 +113,8 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
     introducedTurn: selectTurnInPlay(state),
     gen: null,
     health: null,
-    sex: sexAtIntroduction(id, name, inferred.species, String(e['description'] ?? ''), typeof e['sex'] === 'string' ? e['sex'] : undefined),
+    sex,
+    ...(standout ? { standout: true } : {}),
   };
   return { slice: { ...slice, byId: { ...slice.byId, [id]: npc } }, id, existing: false, note: inferred.note, unread };
 }

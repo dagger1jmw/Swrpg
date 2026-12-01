@@ -2,7 +2,7 @@
 
 **Amended by m9-playtest-fixes (29 Nov 2026; D-589):** hidden allegiances (traitor marks): a generated NPC of the Order, the Republic or the Sith may secretly serve the era's enemy (rare, by faction, doubled at war, from age 16; derived from its seed, not stored); canon marks come from a dated table (data/allegiances.ts); a betrayal in play is recorded by the code. The narrator never sets or reads a mark; a fight against a marked NPC opens serious and records the reveal.
 
-**Amended by m9-playtest4 (30 Nov 2026; D-664), section 8:** every NPC has a code-owned sex and pronouns.
+**Amended by m9-playtest4 (30 Nov 2026; D-664), section 8:** every NPC has a code-owned sex and pronouns. **Amended by m9-playtest4b (1 Dec 2026; D-665, D-667):** nine canon sexes confirmed or ruled (section 8); command by faction culture (section 9).
 
 Reference NPCs (variance off). Amended by D-43 and D-44, then by D-105 (M3): recomputed with
 the phase-pace closed form below (docs-v2/calc/npc-closed-form.mjs, K = 15.18). Older values
@@ -246,4 +246,14 @@ main skill and summed to far more training than a day holds (Jedi Guardian 3.9x,
 - **Droids** are "it" unless the lore gives one a gender; group entries are "they". Hutts (hermaphroditic in the lore) take he or she like the canon Hutts.
 - **Old saves** (npcs v3 migration): the same rule, so a generated NPC's sex follows its name where the pools mark it; the same on every load.
 - **Used** wherever text names an NPC: THE MASTER and absent-master lines, the Rank card, People, the narrator's NPC and Present lines, the memory cards.
+- **Confirmed (m9-playtest4b, D-665):** Darth Rictus, Darth Vich, Raptus, Tyrans, Styrak and Calphayus male and Holiday female from Wookieepedia's Legends infoboxes (cited in each entry); Moff Tarrick and Darth Azamin male by Jared's ruling (marked "ruling, not lore").
 
+## 9. Command by faction culture (m9-playtest4b, D-667; Jared, 1 Dec 2026)
+
+- **Data:** data/factionCulture.ts, one dated list; shares invented, to tune.
+- **Who:** officers, officials and politicians (and Sith Lords in the Sith empires) of a listed faction at the date.
+- **The Galactic Empire and the Imperial Remnant** (19 BBY to 130 ABY): women about 10%, aliens about 3%, the rest Human; a canon Imperial officer with no stated sex is male.
+- **The Sith empires:** 50/50. Old Republic era: Humans 60% and purebloods 40%, aliens about 4%. Before 5000 BBY: purebloods 80% and Humans 20%. The Sith Order after 19 BBY reads as the Old Republic-era Sith Empire (no lore of its own recorded).
+- **Other factions:** the plain rule (50/50, the narrator's species).
+- **At introduction:** the culture fills only what the narrator left open (species with no species word; sex after the name's pool, the narrator's word and the description).
+- **The top of the field:** a rare commander (a woman in Imperial command, an alien in any listed culture) is flagged `standout` and generated with every talent one step higher.

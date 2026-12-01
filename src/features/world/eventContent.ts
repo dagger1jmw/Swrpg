@@ -10,6 +10,7 @@ import { selectLocationChain } from '../locations/selectors';
 import { selectNpc, selectNpcs } from '../npcs/selectors';
 import { selectTrialBlock } from '../ranks/selectors';
 import { WORLD_NETWORK } from '../../data/worldNetwork';
+import { selectControl } from './selectors';
 import type { HazardType } from '../../data/health.config';
 
 export interface EventContent {
@@ -24,10 +25,18 @@ export interface EventContent {
 }
 
 /**
- * The share of trouble that catches the character directly (m9-playtest4 item 7; D-662). 0 = off, for Jared to set: the code never
- * wounded from trouble before, and 0.25 (invented) failed Luke's lifetime body gate (Strength peaked at 53), a progression change.
+ * The share of trouble that catches the character directly (m9-playtest4 item 7; Jared, 1 Dec 2026, m9-playtest4b, D-666): 5%
+ * (invented, to tune), doubled in a war zone or on a mission front (TROUBLE_WAR_FACTOR); minor wounds only.
  */
-export const TROUBLE_HIT_SHARE = 0;
+export const TROUBLE_HIT_SHARE = 0.05;
+export const TROUBLE_WAR_FACTOR = 2;
+
+/** A war zone (m9-playtest4b item 2): on a mission, posted to a front, or on a world whose control is contested now. */
+export function inWarZone(s: GameState): boolean {
+  if (s.duty?.status === 'mission' || (s.duty?.posting && !s.duty.leave)) return true;
+  const names = selectLocationChain(s, s.locations.currentId).map((l) => l.name);
+  return names.length > 0 && selectControl(s, names).some((c) => c.side === 'contested');
+}
 /** Trouble that can hit the character, as a hazard (the rest, a quarrel or a thief, never wounds them). */
 const TROUBLE_HAZARD: Readonly<Record<string, HazardType>> = { 'a training accident in the halls': 'impact', 'a malfunctioning training droid in the salle': 'impact', 'a fire in a workshop': 'fire', 'a speeder crash nearby': 'crash', 'a fire in a nearby building': 'fire' };
 
@@ -83,7 +92,7 @@ function placeFor(why: string): string {
   return 'their quarters';
 }
 
-export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }, hitShare = TROUBLE_HIT_SHARE): EventContent {
+export function significantContent(s: GameState, kind: string, day: number, base: { summary: string; refs: string[] }, hitShare?: number): EventContent {
   const [u] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:${kind}:content`));
   const rank = s.ranks.rank;
   const home = selectHomeBase(s);
@@ -111,12 +120,17 @@ export function significantContent(s: GameState, kind: string, day: number, base
   }
   if (kind === 'trouble') {
     const atHome = home !== null && selectLocationChain(s, s.locations.currentId).some((l) => l.name === home.name);
-    const what = pick(TROUBLE[atHome ? 'home' : 'away']!, u);
+    const list = TROUBLE[atHome ? 'home' : 'away']!;
     // m9-playtest4 item 7: trouble nearby passes the character by unless they step in; only the code's own draw puts them in it, and
-    // then the stop line says so ("you're caught in a speeder crash") and the code resolves the hazard (invented share).
+    // then the stop line says so ("you're caught in a speeder crash") and the code resolves the hazard. The hit is drawn first
+    // (m9-playtest4b item 2: the share is of all trouble), then a kind that can hurt.
     const [v] = nextFloat(seedRng(`${s.meta.campaignId}:${day}:trouble:hit`));
-    const hazard = TROUBLE_HAZARD[what];
-    if (hazard && v < hitShare) return { summary: `You're caught in ${what.replace(/\s+nearby$/, '')} (${here})`.slice(0, 200), answer: null, refs: [], hazard: { type: hazard, severity: 1, cause: what } };
+    const hurts = list.filter((x) => TROUBLE_HAZARD[x]);
+    if (hurts.length && v < (hitShare ?? TROUBLE_HIT_SHARE * (inWarZone(s) ? TROUBLE_WAR_FACTOR : 1))) {
+      const what = pick(hurts, u);
+      return { summary: `You're caught in ${what.replace(/\s+nearby$/, '')} (${here})`.slice(0, 200), answer: null, refs: [], hazard: { type: TROUBLE_HAZARD[what]!, severity: 1, cause: what } };
+    }
+    const what = pick(list, u);
     return { summary: `Trouble breaks out nearby: ${what} (${here}); it touches you only if you step in`.slice(0, 200), answer: null, refs: [] };
   }
   return { summary: base.summary, answer: null, refs: base.refs };

@@ -14,7 +14,7 @@ import { healMultiplier, healsOvernight, progressHealing, type CareKind } from '
 import { adapt, isFittedAid, lastingAffects, lastingKindFor, type LastingInjury } from '../../engine/lasting';
 import { causeOfHazard } from '../../engine/medicine';
 import { AID_CONDITIONS, SURGERY_PROCEDURES, type CareLevel, type SurgeryProcedure } from '../../data/medicine.config';
-import { SEVERITIES, SUPPRESSION_FORCE_LIMIT, SUPPRESSION_POWERS, TRAIN_INJURED_WORSEN_CHANCE } from '../../data/health.config';
+import { SEVERITIES, SEVERITY_FROM_W, SUPPRESSION_FORCE_LIMIT, SUPPRESSION_POWERS, TRAIN_INJURED_WORSEN_CHANCE } from '../../data/health.config';
 import { nextFloat, type RngState } from '../../engine/rng';
 import { locationPenalty, suppressionCrashMental } from '../../engine/wounds';
 import { healAll, markCare, riskDay, surgery } from './medicine';
@@ -190,7 +190,7 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
     },
     /** A hazard the character's action caused, or a deferred hazardOccurred, or a sparring accident (D-149). */
     hazardResolved: {
-      schema: z.object({ type: z.literal('hazardResolved'), hazard: z.enum(HAZARD_TYPES), severity: z.number().int().min(1).max(3), cause: z.string().max(200), fromPending: z.boolean().optional() }),
+      schema: z.object({ type: z.literal('hazardResolved'), hazard: z.enum(HAZARD_TYPES), severity: z.number().int().min(1).max(3), cause: z.string().max(200), fromPending: z.boolean().optional(), minorOnly: z.boolean().optional() }),
       sources: ['engine'],
       handle: (slice, e, ctx) => {
         if (slice.death) return { reject: 'the character is dead' };
@@ -201,13 +201,15 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
         const [part, rng] = rollLocation(ctx.state.meta.rngState, type === 'fall' ? FALL_LOCATION_WEIGHTS : LOCATION_WEIGHTS);
         const vit = selectVitality(ctx.state);
         const d = applyDamage(vit, h.D, h.bypass, false, true);
-        const sevName = severityOf(d.W);
+        // Minor only (m9-playtest4b item 2: trouble that catches the character): the wound is capped at the minor band's top.
+        const W = e['minorOnly'] === true ? Math.min(d.W, (SEVERITY_FROM_W.find(([, sv]) => sv === 'moderate')?.[0] ?? 10) - 1) : d.W;
+        const sevName = severityOf(W);
         const lost = Math.min(selectMaxVitality(ctx.state), slice.vitalityLost + d.vitalityLost);
         // What made it (D-511): a poison leaves its toxin in the wound; a severe or worse blast leaves shrapnel.
         const cause = causeOfHazard(type);
         const deep = sevName !== null && SEVERITIES.indexOf(sevName) >= SEVERITIES.indexOf('severe');
         const extra = { ...(cause ? { cause } : {}), ...(type === 'poison' ? { toxin: 'poison' as const } : {}), ...(type === 'explosion' && deep ? { fragments: true } : {}) };
-        const wounds: Wound[] = sevName ? [{ id: 'new', part: part as BodyPart, severity: sevName, W: d.W, stabilized: false, healProgress: 0, day: selectNow(ctx.state).day, source: `hazard:${type}`, ...extra }] : [];
+        const wounds: Wound[] = sevName ? [{ id: 'new', part: part as BodyPart, severity: sevName, W, stabilized: false, healProgress: 0, day: selectNow(ctx.state).day, source: `hazard:${type}`, ...extra }] : [];
         const pendingHazards = e['fromPending'] ? slice.pendingHazards.slice(1) : slice.pendingHazards;
         const r = addWounds({ ...slice, vitalityLost: lost, pendingHazards }, ctx.state, wounds, String(e['cause']));
         return { slice: r.slice, emit: r.emit, notes: [`${type} (severity ${sev}): D ${h.D.toFixed(1)}${sevName ? '' : ', no wound'}`, ...r.notes], rng };

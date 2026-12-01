@@ -59,6 +59,11 @@ export const npcSchema = z.object({
    * the v3 migration from the same rule.
    */
   sex: z.enum(NPC_SEXES).optional(),
+  /**
+   * A rare commander in a faction whose command is narrow (m9-playtest4b item 3, D-667): a woman in Imperial command, an alien in
+   * Imperial or Sith command. Set at introduction; generated with every talent one step higher (the top of the field).
+   */
+  standout: z.boolean().optional(),
   /** Turn of introduction (for recency in retrieval). */
   introducedTurn: z.number().int().min(0),
   /** Generation inputs (M5), stored when the NPC first enters a scene or a fight; null until then. */

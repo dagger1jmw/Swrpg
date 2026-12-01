@@ -20,7 +20,7 @@ import {
   TALENT_ROLL_ORDERS,
 } from '../data/npcGen.config';
 import { factionWarYears, WAR_YEAR_SHARE, WARS } from '../data/wars';
-import type { TalentLevel } from '../data/progression.config';
+import { TALENT_LEVELS, type TalentLevel } from '../data/progression.config';
 import { TALENT_DOMAINS, type TalentDomain } from '../data/skills';
 import { nextFloat, seedRng, type RngState } from './rng';
 import { closedFormLevel, phasesFor } from './closedForm';
@@ -69,7 +69,7 @@ export function warYearsFor(role: string, faction: string, age: number, startAge
   return total * share;
 }
 
-export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role: string; rankRole?: string; faction: string; age: number; year: number; species?: string }): NpcGenInputs {
+export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role: string; rankRole?: string; faction: string; age: number; year: number; species?: string; standout?: boolean }): NpcGenInputs {
   const seed = npcSeed(input.campaignSeed, input.npcId);
   let rng = seedRng(seed);
   let archetype = (input.species ? SPECIES_ARCHETYPE[input.species]?.[input.role] : undefined) ?? FACTION_ARCHETYPE[input.faction]?.[input.role];
@@ -84,6 +84,8 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
   for (const d of TALENT_DOMAINS) {
     let t: TalentLevel;
     [t, rng] = pickWeighted(rng, dist);
+    // A rare commander, among the top of the field (m9-playtest4b item 3, D-667): every domain one talent step higher.
+    if (input.standout) t = TALENT_LEVELS[Math.min(TALENT_LEVELS.length - 1, TALENT_LEVELS.indexOf(t) + 1)]!;
     if (t !== 'none') talents[d] = t;
   }
   const [u] = nextFloat(rng);
