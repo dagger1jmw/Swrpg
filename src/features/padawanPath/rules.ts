@@ -28,11 +28,11 @@ import type { GameState } from '../../state/gameState';
 import type { GameEvent } from '../../state/types';
 import { selectCharacter, selectTrainingAge } from '../character/selectors';
 import { buildContext, buildPlayerFighter, fighterFromLevels } from '../combat/selectors';
-import { sameNamed, selectHomeBase } from '../duty/selectors';
+import { pickMissionType, sameNamed, selectHomeBase, worldOpen } from '../duty/selectors';
 import { creationSpecies, npcLevelsFor, selectNpcs } from '../npcs/selectors';
 import { selectLevelExact, selectPerformance } from '../progression/selectors';
 import { TRIALS } from '../../data/ranks.config';
-import { buildTrial, rollTrial, selectRecordPercentiles, selectStanding } from '../ranks/selectors';
+import { buildTrial, rollTrial, selectRecordPercentiles, selectStanding, trialRollLine } from '../ranks/selectors';
 import { selectTraitHoldings } from '../traits/selectors';
 import type { CaveApproach, CorpsEncounter, Gathering, PadawanPathSlice, Profile } from './padawanPath';
 
@@ -119,7 +119,7 @@ export function chooseCrystal(s: GameState, site: string): { crystal: Crystal; n
  */
 export function buildRoll(s: GameState, rng: RngState): { ok: boolean; line: string; rng: RngState } {
   const r = rollTrial(rng, buildTrial(TRIALS.initiate), (id) => selectLevelExact(s, id), 0);
-  const line = r.rolls.map((x) => `Build the lightsaber: Force Control ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}${x.natural === 'nat1' ? ' (a natural 1)' : ''}`).join('; ');
+  const line = r.rolls.map((x) => `Build the lightsaber: ${trialRollLine(x)}`).join('; ');
   return { ok: r.passed, line, rng: r.rng };
 }
 
@@ -565,12 +565,17 @@ function reasonLine(s: GameState, m: MasterCandidate, p: Profile | null, lean: n
 }
 
 /** The events that make the chosen master the character's (introduced first when new). */
-export function masterEvents(m: MasterCandidate, why = 'chose the character at the Apprentice Tournament'): GameEvent[] {
+/**
+ * The events that make a candidate the character's master: introduced when new (the People note names the character, never "the
+ * character": m9-playtest3 item 5; `{who}` in `why` is the character's name), chosen and set.
+ */
+export function masterEvents(m: MasterCandidate, who: string, why = 'chose {who} at the Apprentice Tournament'): GameEvent[] {
+  const said = why.replace(/\{who\}/g, who || 'you');
   if (m.npcId) return [{ type: 'padawanChosen', knightRef: m.npcId }, { type: 'masterSet', npcRef: m.npcId }];
   const age = Math.round(m.canonId ? m.age : ageFromTraining(speciesDef(m.species), m.age));
   const role = /^Master /.test(m.name) ? 'jediMaster' : 'jediKnight';
   return [
-    { type: 'npcIntroduced', name: m.name, species: m.species, faction: 'jediOrder', role, ageApprox: age, description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} (${m.type}, ${FIELD_WORDS(m.field)}) who ${why}` },
+    { type: 'npcIntroduced', name: m.name, species: m.species, faction: 'jediOrder', role, ageApprox: age, description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} (${m.type}, ${FIELD_WORDS(m.field)}) who ${said}` },
     { type: 'padawanChosen', knightRef: m.name },
     { type: 'masterSet', npcRef: m.name },
   ];
@@ -583,7 +588,7 @@ export function masterEvents(m: MasterCandidate, why = 'chose the character at t
  * chosen between selections by a suited master who is away on a mission or front posting. The master fits the type rule, the lean
  * and leans unconventional; the world and the days left on their duty are drawn. Null when nothing fires.
  */
-export function earlyChoice(s: GameState, rng: RngState, monthKey: number): { master: MasterCandidate; daysLeft: number; rng: RngState } | null {
+export function earlyChoice(s: GameState, rng: RngState, monthKey: number): { master: MasterCandidate; daysLeft: number; missionType: string; rng: RngState } | null {
   if (!temperTrack(s)) return null;
   const last = s.padawanPath?.tournaments.at(-1);
   const p = last?.profile && s.clock.now.day - last.day <= DAYS_PER_YEAR ? last.profile : null;
@@ -595,8 +600,11 @@ export function earlyChoice(s: GameState, rng: RngState, monthKey: number): { ma
   const seed = `${s.meta.campaignId}:early:${monthKey}`;
   const taken = new Set(watchingMasters(s).map((m) => m.name));
   const name = namesFor(seed, 1, taken)[0] ?? 'Master Orla Venn';
-  const worlds = ['Ord Mantell', 'Alderaan', 'Corellia', 'Taris', 'Balmorra', 'Ryloth', 'Dantooine', 'Bothawui', 'Kashyyyk', 'Onderon'];
-  const world = worlds[Math.floor(uniform(`${seed}:world`) * worlds.length)]!;
+  // Only a world the travel rules reach (m9-playtest3 item 1a): the Padawan may be sent there.
+  const all = ['Ord Mantell', 'Alderaan', 'Corellia', 'Taris', 'Balmorra', 'Ryloth', 'Dantooine', 'Bothawui', 'Kashyyyk', 'Onderon'];
+  const worlds = all.filter((w) => worldOpen(s, w));
+  const pool = worlds.length ? worlds : all;
+  const world = pool[Math.floor(uniform(`${seed}:world`) * pool.length)]!;
   const flags = generatedFlags(seed, name);
   // A suited master for a student above the others: unconventional by rank, field work or ways (at least a Master).
   const master: MasterCandidate = {
@@ -606,7 +614,9 @@ export function earlyChoice(s: GameState, rng: RngState, monthKey: number): { ma
   };
   const [lo, hi] = EARLY_SELECTION.missionDaysLeft;
   const daysLeft = Math.round(lo + uniform(`${seed}:days`) * (hi - lo));
-  return { master, daysLeft, rng: r };
+  // The master's own mission there (m9-playtest3 item 1d): a type of the path and war, one decided on that world (no travel stage).
+  const missionType = pickMissionType(s, uniform(`${seed}:mission`), (t) => !t.stages.some((st) => st.kind === 'travel')).id;
+  return { master, daysLeft, missionType, rng: r };
 }
 
 // ---------------------------------------------------------------- the Service Corps encounter (D-612)

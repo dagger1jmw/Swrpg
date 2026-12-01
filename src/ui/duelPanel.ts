@@ -243,6 +243,8 @@ export interface DuelPanelProps {
   /** While a fight is on, the narrator's tactical suggestions from the last turn live in the panel (D-181). */
   suggestions: readonly Choice[];
   pick(choice: Choice): void;
+  /** The fight whose summary the player closed (m9-playtest3 item 4): its buttons go with it. */
+  closedFightId?: string | null;
   /** The fight that ended on the last turn, until the player closes its summary (D-181). */
   summary: CombatDraft | null;
   closeSummary(): void;
@@ -314,6 +316,16 @@ export function redirectButtonView(d: DuelState): RedirectButtonView {
   return { show: o.relevant, reason: o.reason, choices };
 }
 
+/**
+ * Whether a finished fight's own buttons (Review the recording, Play the next bout) still show (m9-playtest2 item 14, m9-playtest3
+ * item 4): only in the state its ending turn left (the turn counter one past the turn it ended in), and not after the player closed
+ * its summary. Any later turn, a skip included, clears them.
+ */
+export function finishedFightButtonsShown(s: GameState, last: { id: string; endedTurn?: number | undefined } | null, closedFightId: string | null): boolean {
+  if (!last || last.id === closedFightId) return false;
+  return last.endedTurn === undefined || s.meta.turn === last.endedTurn + 1;
+}
+
 /** The duel panel while a fight is on; afterwards the fate choices and the recording review. Null when nothing applies. */
 export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
   const s = p.state;
@@ -332,8 +344,10 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       const label = (o: string): string => (o === 'spare' && f.dying ? `Spare ${name} (leave dying)` : `${o[0]!.toUpperCase()}${o.slice(1)} ${name}`);
       items.push(el('div', { class: 'fate' }, [el('span', { text: `${name} is ${f.dying ? 'dying' : 'down'}. ` }), ...f.options.map((o) => beat(label(o), { action: 'fate', npcRef: f.npcId, fate: o }))]));
     }
-    // A finished fight's buttons belong to the turn it ended (m9-playtest2 item 14): gone once another turn is played.
-    const fresh = last !== null && last !== undefined && (last.endedTurn === undefined || s.meta.turn <= last.endedTurn + 1);
+    // A finished fight's buttons belong to the turn it ended (m9-playtest2 item 14): gone once another turn is played or its summary
+    // is closed (m9-playtest3 item 4).
+    // Never while another turn (a skip) is in flight: the panel then still shows the old state.
+    const fresh = !p.busy && finishedFightButtonsShown(s, last ?? null, p.closedFightId ?? null);
     const canReview = last && fresh && last.recorded && s.clock.now.day - last.day <= 7 && (s.progression.lastReviewDay === null || s.clock.now.day - s.progression.lastReviewDay >= 7);
     if (canReview) items.push(beat(`Review the recording (${SKILL_BY_ID.get(last.skillId)?.name ?? last.skillId})`, { action: 'review', skillId: last.skillId }));
     // After an auto-resolved spar the player can always step in (D-177).

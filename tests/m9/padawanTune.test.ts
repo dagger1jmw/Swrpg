@@ -144,7 +144,9 @@ describe('item 3: ambition and temper (D-610)', () => {
       const later = liveTo(s, s.clock.now.day + 2);
       expect(later.duty.mission?.type).toBe('joinMaster');
       expect(later.duty.mission?.targetWorld).toBe(joining.world);
-      expect(later.duty.mission?.party.masterId).toBe(s.ranks.masterId);
+      // The master is on the other end, not on the journey (m9-playtest3 item 1d, D-652): with the Padawan from the arrival.
+      expect(later.duty.mission?.party.masterId).toBeNull();
+      expect(later.npcs.byId[s.ranks.masterId!]?.whereabouts?.world).toBe(joining.world);
     } else {
       expect(joining.untilDay).toBeGreaterThan(s.clock.now.day);
     }

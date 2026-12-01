@@ -75,6 +75,12 @@ export const missionSchema = z.object({
   assignedDay: z.number().int(),
   /** Who is on it besides the character (B1, B7): the master or Padawan, and allies. */
   party: z.object({ masterId: z.string().nullable(), padawanId: z.string().nullable(), allyIds: z.array(z.string()).max(6) }),
+  /**
+   * The escorted journey to a master who chose the character from afar (m9-playtest3 item 1d, D-652): the master's own mission
+   * there (its type) and how many of its stages the master has done. On arrival the journey becomes that mission, with the master.
+   * Absent: none.
+   */
+  joins: z.object({ type: z.string().max(40), done: z.number().int().min(0) }).optional(),
   /** A chained mission (B6): the one it followed and how many links so far. */
   chainOf: z.string().max(40).nullable(),
   chainLength: z.number().int().min(0),

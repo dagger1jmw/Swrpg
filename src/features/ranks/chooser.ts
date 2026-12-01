@@ -40,6 +40,6 @@ export function chooseKnight(s: GameState, day: number): Chooser | null {
   return {
     npcId: null,
     name: n.name,
-    introduce: [{ type: 'npcIntroduced', name: n.name, species: n.speciesId, faction: 'jediOrder', role, ageApprox: Math.round(canonAgeAt(n, bby)), description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} of the Temple who has chosen the character as a Padawan` }],
+    introduce: [{ type: 'npcIntroduced', name: n.name, species: n.speciesId, faction: 'jediOrder', role, ageApprox: Math.round(canonAgeAt(n, bby)), description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} of the Temple who has chosen ${s.character.name || 'you'} as a Padawan` }],
   };
 }

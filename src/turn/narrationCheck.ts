@@ -770,6 +770,12 @@ const YOU_MEANT = /\b(?:you|your|yours|yourself)\b/i;
  */
 const ANY_SUMMONS = /\bsummons\b|\bsummon(?:ed|ing|s)?\s+(?:you|him|her|them|initiates?|padawans?|the\s+(?:initiates?|clan|character|padawan))\b|\bsummon(?:ed|ing|s)?\b[^.!?]{0,40}\bto\s+the\b/i;
 
+/**
+ * The Order's own rites, which the code runs and the narrator is told to play (m9-playtest3 item 3; invented list): the Initiate
+ * Trials (or a trial), the Gathering, the Apprentice Tournament, the masters' choosing. A summons to one is not a mission offer.
+ */
+const CODE_RITE = /\b(?:initiate\s+trials?|the\s+trials?\b|trial\s+of\b|(?:first|second)\s+(?:test|trial)|the\s+gathering|apprentice\s+tournament|crystal\s+caves?|lightsaber\s+build|the\s+masters?\s+choose)\b/i;
+
 /** What the mission guard reads (A6, A7): a rank with no missions; the engine's own summons in play this turn. */
 export interface MissionScope {
   noMissions?: boolean;
@@ -784,7 +790,8 @@ export interface MissionScope {
  */
 export const hintsAtMission = (text: string, scope: MissionScope = {}): boolean => {
   if (MISSION_HINT.test(text)) return true;
-  if (!scope.engineSummons && (MISSION_SUMMONS.test(text) || (scope.noMissions === true && ANY_SUMMONS.test(text)))) return true;
+  // A summons to one of the Order's own rites (m9-playtest3 item 3): the Trials, the Gathering, the tournament are the code's, not a mission.
+  if (!scope.engineSummons && !CODE_RITE.test(text) && (MISSION_SUMMONS.test(text) || (scope.noMissions === true && ANY_SUMMONS.test(text)))) return true;
   if (scope.noMissions !== true) return false;
   if (NO_MISSION_STRONG.test(text)) return true;
   return YOU_MEANT.test(text) && (NO_MISSION_WEAK.test(text) || (scope.playerTravel !== true && NO_MISSION_DEPART.test(text)));
@@ -805,8 +812,10 @@ function stageIssues(narrative: string, stage: string | null | undefined): Narra
 const MISSION_TEXT = 'only the code assigns missions: do not assign, offer or hint at a new mission, assignment or posting (none was assigned this turn)';
 const NO_MISSIONS_TEXT = 'this rank gets no missions: the character lives at the home base; never deploy, post, promote, assign a master or send them away (the code alone does)';
 
-function missionIssues(narrative: string, draft: TurnDraft, scope: MissionScope = {}): NarrationIssue[] {
+function missionIssues(narrative: string, draft: TurnDraft, scope0: MissionScope = {}): NarrationIssue[] {
   if (draft.applied.some((a) => a.event.type === 'missionAssigned')) return [];
+  // A played trial scene (D-638) is the code's own summons to it (m9-playtest3 item 3).
+  const scope = draft.scene ? { ...scope0, engineSummons: true } : scope0;
   return sentencesOf(narrative).filter((s) => hintsAtMission(s, scope)).map((sentence) => ({ kind: 'missionOffered' as const, text: scope.noMissions ? NO_MISSIONS_TEXT : MISSION_TEXT, sentence }));
 }
 
@@ -822,8 +831,31 @@ function travelIssues(narrative: string, draft: TurnDraft, known: KnownWounds): 
   return sentencesOf(narrative).filter((s) => DEPART_ARRIVE.test(s)).map((sentence) => ({ kind: 'travelNotStored' as const, text, sentence }));
 }
 
-const DAY_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five', 'twenty-six', 'twenty-seven', 'twenty-eight', 'twenty-nine', 'thirty'];
-const DAY_COUNT = new RegExp(`\\b(\\d{1,3}|${[...DAY_WORDS].reverse().join('|')})\\s+(?:full\\s+|long\\s+|more\\s+)?days?\\b`, 'gi');
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const BELOW_100 = `(?:(?:${TENS.filter(Boolean).join('|')})(?:[-\\s](?:${UNITS.slice(1, 10).join('|')}))?|${[...UNITS].reverse().join('|')})`;
+/** A number in words up to the thousands (m9-playtest3 item 3): "seventy-one", "a hundred and ten", "two hundred five". */
+const NUMBER_PHRASE = `(?:(?:a|one|two|three|four|five|six|seven|eight|nine)\\s+hundred(?:\\s+(?:and\\s+)?${BELOW_100})?|${BELOW_100})`;
+const DAY_COUNT = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})?|\\d{4}|${NUMBER_PHRASE})\\s+(?:full\\s+|long\\s+|more\\s+)?days?\\b`, 'gi');
+
+/** The value of a number written in words or digits (m9-playtest3 item 3); NaN when unread. */
+export function numberFromWords(text: string): number {
+  const t = text.toLowerCase().replace(/,/g, '').trim();
+  if (/^\d+$/.test(t)) return Number(t);
+  let total = 0;
+  let current = 0;
+  for (const w of t.split(/[\s-]+/).filter((x) => x && x !== 'and')) {
+    if (w === 'a') current = Math.max(current, 1);
+    else if (UNITS.includes(w)) current += UNITS.indexOf(w);
+    else if (TENS.includes(w)) current += TENS.indexOf(w) * 10;
+    else if (w === 'hundred') current = Math.max(1, current) * 100;
+    else if (w === 'thousand') {
+      total += Math.max(1, current) * 1000;
+      current = 0;
+    } else return NaN;
+  }
+  return total + current;
+}
 
 /** A jump's narrated day count that differs from the days it completed (m9-playtest-fixes A10, D-598): "thirteen days" for one. */
 function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
@@ -833,9 +865,8 @@ function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
   const out: NarrationIssue[] = [];
   for (const s of sentencesOf(narrative)) {
     for (const m of s.matchAll(DAY_COUNT)) {
-      const w = m[1]!.toLowerCase();
-      const n = /^\d+$/.test(w) ? Number(w) : DAY_WORDS.indexOf(w);
-      if (n > 0 && n !== done) {
+      const n = numberFromWords(m[1]!);
+      if (Number.isFinite(n) && n > 0 && n !== done) {
         out.push({ kind: 'dayCountWrong', text, sentence: s });
         break;
       }
@@ -844,9 +875,13 @@ function dayCountIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
   return out;
 }
 
-/** Number words for spans (item 9). */
-const SPAN_NUMBERS: Readonly<Record<string, number>> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, several: 3, few: 3, 'a few': 3, 'a couple of': 2, 'couple of': 2 };
-const SPAN_DAYS: Readonly<Record<string, number>> = { day: 1, week: 7, fortnight: 14, month: 30, season: 92, year: 368 };
+/**
+ * Number words for spans (item 9), as ranges (m9-playtest3 item 3): "a few weeks" is two to five weeks, "several" three to seven, "a
+ * couple of" two or three; an exact word is its own number.
+ */
+const SPAN_NUMBERS: Readonly<Record<string, readonly [number, number]>> = { a: [1, 1], an: [1, 1], one: [1, 1], two: [2, 2], three: [3, 3], four: [4, 4], five: [5, 5], six: [6, 6], seven: [7, 7], eight: [8, 8], nine: [9, 9], ten: [10, 10], eleven: [11, 11], twelve: [12, 12], several: [3, 7], few: [2, 5], 'a few': [2, 5], 'a couple of': [2, 3], 'couple of': [2, 3] };
+/** A unit's days as a range: a month is 28 to 31 days (the calendar's months are 30 and 31), a season about three months. */
+const SPAN_DAYS: Readonly<Record<string, readonly [number, number]>> = { day: [1, 1], week: [7, 7], fortnight: [14, 14], month: [28, 31], season: [84, 96], year: [365, 368] };
 /**
  * A span told as having passed (m9-playtest2 item 9, D-643; invented list): "over the past month", "for three weeks", "the weeks
  * passed", "months of training". A unit with no number reads as one (singular) or two (plural).
@@ -869,9 +904,12 @@ function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
       const plural = (m[3] ?? m[5] ?? '') !== '';
       if (!unit || unit === 'day') continue;
       const w = (m[1] ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
-      const n = w === '' ? (plural ? 2 : 1) : /^\d+$/.test(w) ? Number(w) : (SPAN_NUMBERS[w] ?? 1);
-      const days = n * SPAN_DAYS[unit]!;
-      if (days > done * 2 + 1 || days * 2 < done - 1) {
+      // A plural with no number reads as two or more (two to five); the range is wrong only when all of it is.
+      const n: readonly [number, number] = w === '' ? (plural ? [2, 5] : [1, 1]) : /^\d+$/.test(w) ? [Number(w), Number(w)] : (SPAN_NUMBERS[w] ?? [1, 1]);
+      const per = SPAN_DAYS[unit]!;
+      const lo = n[0] * per[0];
+      const hi = n[1] * per[1];
+      if (lo > done * 2 + 1 || hi * 2 < done - 1) {
         out.push({ kind: 'spanWrong', text, sentence: s });
         break;
       }

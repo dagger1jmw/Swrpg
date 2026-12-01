@@ -102,10 +102,11 @@ export function memoryItems(state: GameState, rawFromTurn: number | null): Memor
       `relationship ${selectRelationshipLabel(state, n.id)}${rel ? ` (${rel.lastReason})` : ''}`,
       n.description,
       // What the player said of this person (m8-fixes G4): the relation and homeworld read from it, and the words themselves.
-      n.relation ? `the character's ${n.relation}` : '',
+      n.relation ? `your ${n.relation}` : '',
       n.homeworld ? `homeworld ${n.homeworld}` : '',
       n.playerNote ? `the player says: "${n.playerNote}"` : '',
-      `last seen ${formatDate(n.lastSeenDay)}${n.lastLocationId ? ` at ${name(n.lastLocationId)}` : ''}`,
+      // Where the code has put them (m9-playtest3 item 1b): away from the character, not at the place last seen.
+      n.whereabouts ? `now ${n.whereabouts.why}, not with you` : `last seen ${formatDate(n.lastSeenDay)}${n.lastLocationId ? ` at ${name(n.lastLocationId)}` : ''}`,
     ];
     items.push({ kind: 'npc', id: n.id, tags: [n.id, ...(n.lastLocationId ? [n.lastLocationId] : [])], turn: n.introducedTurn, text: parts.filter(Boolean).join('; ') });
   }

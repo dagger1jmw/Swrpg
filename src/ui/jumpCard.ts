@@ -24,8 +24,9 @@ export function renderJumpPlayback(r: MontageReport, shown: number): HTMLElement
   const elapsed = done ? r.daysCompleted : cur ? cur.day - r.fromDay : 0;
   const tail = dayLines(r, n).slice(-6);
   return el('div', { class: 'roll jump live' }, [
-    el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: day ${elapsed} of ${r.requestedDays}` }), el('span', { class: 'rel', text: cur?.label ?? r.fromLabel })]),
-    el('div', { class: 'progress' }, [el('span', { class: 'fill', attrs: { style: `width:${Math.round((100 * elapsed) / Math.max(1, r.requestedDays))}%` } })]),
+    el('div', { class: 'card-title' }, [el('strong', { text: r.until ? `${title(r)} ${r.until}: day ${elapsed}` : `${title(r)}: day ${elapsed} of ${r.requestedDays}` }), el('span', { class: 'rel', text: cur?.label ?? r.fromLabel })]),
+    // A skip to an event has no length to fill (m9-playtest3 item 5): its bar follows the days on screen.
+    el('div', { class: 'progress' }, [el('span', { class: 'fill', attrs: { style: `width:${Math.round((100 * (r.until ? n : elapsed)) / Math.max(1, r.until ? r.days.length : r.requestedDays))}%` } })]),
     ...tail,
     done && r.interrupted ? el('div', { class: 'outcome interrupt', text: `Stopped on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
     done ? el('div', { class: 'hint', text: 'The GM is writing the narration…' }) : null,
@@ -37,7 +38,7 @@ export function renderJumpReport(r: MontageReport): HTMLElement {
   const name = (id: string): string => SKILL_BY_ID.get(id)?.name ?? id;
   const one = (x: number): string => x.toLocaleString('en-US', { maximumFractionDigits: 1 });
   return el('div', { class: `roll jump${r.interrupted ? ' failure' : ' success'}` }, [
-    el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: ${r.fromLabel} → ${r.toLabel}` }), el('span', { class: 'rel', text: `${r.daysCompleted} of ${r.requestedDays} days` })]),
+    el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: ${r.fromLabel} → ${r.toLabel}` }), el('span', { class: 'rel', text: r.until ? `${r.daysCompleted} days, ${r.until}` : `${r.daysCompleted} of ${r.requestedDays} days` })]),
     r.interrupted ? el('div', { class: 'outcome interrupt', text: `Stopped early on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
     el('div', { text: `${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${one(r.hoursTrained)} hours of training${r.breakthroughs ? `, ${r.breakthroughs} breakthroughs` : ''}` }),
     // Willpower once (m9-playtest2 item 14): its skill line is the all-sources total.

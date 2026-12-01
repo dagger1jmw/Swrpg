@@ -9,7 +9,7 @@
 //     fixed and locked blocks are never trimmed.
 // Automatic adjustments (§6): an overtraining streak of 2+ makes the day a recovery day; an absent
 // teacher's block becomes solo. Injuries and the drill ceiling arrive with M5.
-import { selectAtHome } from '../duty/selectors';
+import { selectAtHome, selectNpcHere } from '../duty/selectors';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY, isPhysicalActivity, type ActivityDef, type Intensity } from '../../data/activities';
 import { archetypeDef, focusShares, mainShareOf, sharesFromWeights } from '../../data/archetypes';
 import { PROGRAMME_BY_ID } from '../../data/trainingProgrammes';
@@ -194,8 +194,9 @@ function sourceFor(who: Instructor, routine: Routine, s: GameState, notes: strin
   }
   const masterId = routine.masterRef ?? s.ranks.masterId;
   const master = masterId ? selectNpc(s, masterId) : null;
-  // Absence is known only for a named master; the unnamed master (the stub, D-124) is with the apprentice.
-  const present = master === null || atHome || s.duty.status === 'mission' || (master.lastLocationId !== null && master.lastLocationId === s.locations.currentId);
+  // Absence is known only for a named master; the unnamed master (the stub, D-124) is with the apprentice. A master the code has put
+  // elsewhere (m9-playtest3 item 1b: on their mission's world, or waiting at the home base) is present only where they are.
+  const present = master === null || selectNpcHere(s, master);
   if (!present) {
     if (!notes.includes(AWAY_MASTER)) notes.push(AWAY_MASTER);
     return { kind: 'solo' };

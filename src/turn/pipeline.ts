@@ -391,7 +391,11 @@ export async function prepareTurn(deps: TurnDeps, session: Session, input: TurnI
   const missionApproach = input.kind === 'choice' && input.choice.intent.missionApproach ? { mission: input.choice.intent.missionApproach } : {};
   // A played trial scene from the Rank card (m9-playtest2 item 5, D-638): its events are the resolution.
   const sceneOpt = input.kind === 'scene' ? { scene: { events: input.events, minutes: input.minutes } } : {};
-  const resolution = resolveTurn(deps.registry, session.state, intent, { ...missionApproach, ...sceneOpt, ...(input.kind === 'beat' ? { beat: input.action } : input.kind === 'battle' ? { battle: { ...(input.orders ? { orders: input.orders } : {}), ...(input.auto !== undefined ? { auto: input.auto } : {}), ...(input.repairs ? { repairs: true } : {}), ...(input.ground ? { ground: input.ground } : {}) } } : text !== undefined ? { text } : {}), ...homeDays });
+  const resolved0 = resolveTurn(deps.registry, session.state, intent, { ...missionApproach, ...sceneOpt, ...(input.kind === 'beat' ? { beat: input.action } : input.kind === 'battle' ? { battle: { ...(input.orders ? { orders: input.orders } : {}), ...(input.auto !== undefined ? { auto: input.auto } : {}), ...(input.repairs ? { repairs: true } : {}), ...(input.ground ? { ground: input.ground } : {}) } } : text !== undefined ? { text } : {}), ...homeDays });
+  // A skip to an event (m9-playtest3 item 5: "Skip until the Trials open"): the report carries its words, never the cap's length.
+  const until = input.kind === 'action' && /^skip until /i.test(input.label) ? input.label.replace(/^skip /i, '') : null;
+  const jump = resolved0.draft.jump;
+  const resolution = until && jump ? { ...resolved0, draft: { ...resolved0.draft, jump: { ...jump, report: { ...jump.report, until } } } } : resolved0;
   return { input, intent, resolution, calls, intentNotes, ...(intentReport ? { intentReport } : {}) };
 }
 
@@ -687,7 +691,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // mission choices come below).
   const assigned = [...draft.applied, ...appliedAll].some((a) => a.event.type === 'missionAssigned' || a.event.type === 'postingAssigned');
   // For a rank with no missions the idea is caught (deploy, post, depart, promote; A7); the engine's own summons is answerable (A6).
-  const hinted = assigned ? [] : replyChoices.filter((c) => hintsAtMission(c.label, missionScopeOf(state)));
+  const hinted = [...(assigned ? [] : replyChoices.filter((c) => hintsAtMission(c.label, missionScopeOf(state)))), ...replyChoices.filter((c) => usesUnbuiltBlade(state, c.label))];
   const fc = choicesAfterTurn(state, draft.combat !== null, hinted.length ? replyChoices.filter((c) => !hinted.includes(c)) : replyChoices);
   // Opponents outside the Force (D-192; M5 final check): no Force push, choke, lightning or mind trick offered against
   // them, from the turn that starts the fight (pending or active).
@@ -845,6 +849,18 @@ export async function playTurn(deps: TurnDeps, session: Session, input: TurnInpu
  * The mission guard's scope (m9-playtest-fixes A6, A7, D-594): a rank with no missions (the idea is caught, not a phrase), and the
  * engine's own summons rolled in the last day (its words and its answer are the code's, never cut).
  */
+/** The lightsaber's words (m9-playtest3 item 2; invented list): testing, igniting or wielding a new or own blade. */
+const OWN_BLADE = /\b(?:(?:new|your|own|the\s+new)\s+(?:blade|lightsaber|saber)|ignit(?:e|es|ing)\s+(?:it|your|the)\b)/i;
+/**
+ * A narrator's choice that uses a lightsaber the character has not built yet (m9-playtest3 item 2): while the crystal waits for its
+ * build (the Gathering's, or the second Initiate Trial before the Ruusan Reformation), "Test the new blade in the sparring ring" is
+ * dropped.
+ */
+export function usesUnbuiltBlade(s: GameState, label: string): boolean {
+  const g = s.padawanPath?.gathering.status;
+  return (g === 'crystal' || g === 'rebuild' || g === 'trialBuild' || g === 'trialFailed') && OWN_BLADE.test(label);
+}
+
 export function missionScopeOf(s: GameState): MissionScope {
   const today = s.clock.now.day;
   const engineSummons = s.world.log.some((e) => e.kind === 'summons' && e.day >= today - 1);

@@ -46,7 +46,8 @@ export function selectMissionMaster(s: GameState): string | null {
   const id = s.ranks.masterId;
   if (!id || (s.ranks.rank !== 'padawan' && s.ranks.rank !== 'apprentice')) return null;
   const n = selectNpc(s, id);
-  return n && n.status !== 'deceased' ? id : null;
+  // A master the code has put elsewhere (m9-playtest3 item 1b) is not on the character's missions until they are together.
+  return n && n.status !== 'deceased' && !n.whereabouts ? id : null;
 }
 
 /** The character's own Padawan on missions (a Knight or Master who has one), or null. */
@@ -154,10 +155,10 @@ const pathSet = (s: GameState): keyof typeof MISSION_TYPE_WEIGHTS => {
 };
 
 /** A mission type for this character now, drawn with `u` (B2): by path and war; a posting's from the types launched there. */
-export function pickMissionType(s: GameState, u: number): MissionTypeDef {
+export function pickMissionType(s: GameState, u: number, allow: (t: MissionTypeDef) => boolean = () => true): MissionTypeDef {
   const war = selectSideWar(s) !== null;
   const weights = MISSION_TYPE_WEIGHTS[pathSet(s)][war ? 'war' : 'peace'];
-  const entries = Object.entries(weights).filter(([id]) => MISSION_TYPES[id] && (!s.duty.posting || MISSION_TYPES[id]!.fromPosting));
+  const entries = Object.entries(weights).filter(([id]) => MISSION_TYPES[id] && (!s.duty.posting || MISSION_TYPES[id]!.fromPosting) && allow(MISSION_TYPES[id]!));
   const total = entries.reduce((a, [, w]) => a + w, 0);
   let x = u * total;
   for (const [id, w] of entries) {

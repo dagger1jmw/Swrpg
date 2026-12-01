@@ -24,6 +24,7 @@ import { applyEvents, type AppliedEvent, type RejectedEvent } from '../state/app
 import type { GameState } from '../state/gameState';
 import type { GameEvent, Registry } from '../state/types';
 import { planTravel, type TravelOutcome } from './travel';
+import { selectSettlingIn } from '../features/padawanPath/selectors';
 
 /** What a mission step did to the turn: the state after it and what to add to the draft. */
 export interface MissionStep {
@@ -299,7 +300,9 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
   const m2 = out.state.duty.mission;
   // The work done this turn (the mission the turn began with, with no outcome then).
   const doneNow = atStart !== null ? atStart.id === m2?.id && atStart.outcome === null : !m0?.outcome;
-  if (m2 && m2.outcome === 'success' && m2.phase === 'return' && doneNow) {
+  // A new Padawan's first work at the master's side ends at base (m9-playtest3 item 1d): no follow-up or chain on top of it; the
+  // settling-in comes before the next mission.
+  if (m2 && m2.outcome === 'success' && m2.phase === 'return' && doneNow && selectSettlingIn(out.state) === null) {
     // A lead past the job (m9-release A13): the follow-up on the same thread, for anyone.
     if (m2.followUp) chain(run, 'followUp', m2.followUp.world);
     else {

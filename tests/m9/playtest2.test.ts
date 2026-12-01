@@ -236,7 +236,8 @@ describe('item 5: the Trials are played scenes', () => {
     const session: Session = { state: s, history: [], campaign: { campaignId: 'p2-5', branchId: 'b1', name: 'J', createdAt: '', lastPlayedAt: '' } as never };
     const { deps: d, provider } = deps([narrative('You kneel with the crystal and build.')]);
     const t = await playTurn(d, session, { kind: 'scene', label: 'Build the lightsaber (the second trial)', events: [{ type: 'lightsaberDesigned', design: { style: 'straight', material: 'durasteel', length: 'standard', emitter: 'plain' } }], minutes: 240 });
-    expect(t.record.draft.report.join(' ')).toMatch(/Build the lightsaber: Force Control \d+\.\d vs DC/);
+    // m9-playtest3 item 2 (D-653): the skill's name and level, then the roll against the DC.
+    expect(t.record.draft.report.join(' ')).toMatch(/Build the lightsaber: Force Control \d+: rolled \d+\.\d against \d+\.\d, (pass|fail)/);
     expect(t.record.draft.notices.join(' ')).toMatch(/PASSED|FAILED/);
     if (/FAILED/.test(t.record.draft.notices.join(' '))) expect(t.record.draft.notices.join(' ')).toMatch(/the next attempt from/);
     expect(t.record.draft.timeAdvanced?.seconds).toBe(240 * 60);
@@ -264,7 +265,8 @@ describe('item 6: the master bond is told', () => {
     if (run.state.ranks.masterId) {
       expect(run.interrupted?.reason).toMatch(/^A master has chosen you: \S/);
       const meeting = selectMasterMeeting(run.state)!;
-      expect(meeting.line).toMatch(/has chosen you as their Padawan; tell this scene now and play the meeting/);
+      // m9-playtest3 item 1c (D-652): the code's scene, told first.
+      expect(meeting.line).toMatch(/has taken you as their Padawan\. Tell this meeting first, before anything else/);
       const session: Session = { state: run.state, history: [], campaign: { campaignId: 'p2-6', branchId: 'b1' } as never };
       const { deps: d, provider } = deps([narrative('You wait in your quarters.'), narrative(`${meeting.name} finds you in the training halls and bows.`)]);
       const t = await playTurn(d, session, { kind: 'choice', choice: { label: 'Wait', intent: { actionType: 'other' } } });

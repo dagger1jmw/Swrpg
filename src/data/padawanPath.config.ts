@@ -178,6 +178,13 @@ export const EARLY_SELECTION = {
   escortFromDays: 30,
 } as const;
 
+/**
+ * Settling in with a new master (Jared, 30 Nov 2026; m9-playtest3 item 1d, D-652): no mission or posting comes to a new Padawan until
+ * the meeting has played and this many days of training at the master's side have passed (invented, to tune), and never while the
+ * master is away. A Padawan sent to join a master's mission counts the days from that mission's end.
+ */
+export const SETTLING_IN = { days: 14 } as const;
+
 /** Generated masters' data flags (D-610): the shares flagged unorthodox, High Master and Council member (invented). */
 export const MASTER_FLAGS = { unorthodoxShare: 0.1, highMasterShare: 0.06, councilShare: 0.04 } as const;
 /** Canon Jedi the lore records as unorthodox (Legends). None is on the current rosters' home bases; kept for later rosters. */

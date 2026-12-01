@@ -138,3 +138,22 @@ export function selectWorldOf(s: GameState, locId: string | null): string | null
   }
   return null;
 }
+
+/**
+ * Whether an NPC is with the character as far as the code knows (m9-playtest3 item 1b). An NPC the code has put elsewhere
+ * (`whereabouts`: a master on their mission's world, or back at the home base) is here only when the character stands at that place
+ * or world. Otherwise the old rule (m9-playtest-fixes A8, D-596): at the home base, on a mission, or where they were last seen; with
+ * no place recorded nobody is counted away.
+ */
+export function selectNpcHere(s: GameState, n: Pick<GameState['npcs']['byId'][string], 'whereabouts' | 'lastLocationId'>): boolean {
+  const w = n.whereabouts;
+  if (w) return w.place ? selectAtPlace(s, { name: w.place, planet: w.world }) : (selectCurrentWorld(s) ?? '').toLowerCase() === w.world.toLowerCase();
+  return s.locations.currentId === null || selectAtHome(s) || s.duty?.status === 'mission' || (n.lastLocationId !== null && n.lastLocationId === s.locations.currentId);
+}
+
+/** The character's master is with them (a Padawan or apprentice; the unnamed stub master always is): the presence rule above. */
+export function selectMasterPresent(s: GameState): boolean {
+  const id = s.ranks.masterId;
+  const n = id ? s.npcs.byId[id] : undefined;
+  return !n || selectNpcHere(s, n);
+}

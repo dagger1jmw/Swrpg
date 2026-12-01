@@ -518,7 +518,7 @@ function storyFlowLines(state: GameState): string[] {
 export function describeJump(r: MontageReport): string[] {
   const name = r.level === 'montage' ? 'MONTAGE REPORT' : 'TIME SKIP REPORT';
   const lines = [
-    `${name}: ${r.fromLabel} to ${r.toLabel}, ${r.daysCompleted} of ${r.requestedDays} days (${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${r.hoursTrained} hours of training).`,
+    `${name}: ${r.fromLabel} to ${r.toLabel}, ${r.until ? `${r.daysCompleted} days (${r.until})` : `${r.daysCompleted} of ${r.requestedDays} days`} (${r.trainingDays} training day${r.trainingDays === 1 ? '' : 's'}, ${r.restDays} rest or recovery day${r.restDays === 1 ? '' : 's'}, ${r.hoursTrained} hours of training).`,
   ];
   // An order that stops the skip (m9-release A5): the scene of it arriving, not one line; the code's choices follow.
   const order = r.interrupted && /^(?:A mission assignment|Posted to)/.test(r.interrupted.reason);
@@ -992,6 +992,8 @@ export function buildSummaryRequest(state: GameState, chapter: Chapter, records:
   const head = [
     // m9-playtest2 item 1c (D-634): the state's rank, master and duty; the summary never records one it does not hold.
     rankStateLine(state, selectRankName(state), selectDutyLine(state)),
+    // m9-playtest3 item 5: the summaries name the player character, never "the character".
+    `THE PLAYER CHARACTER: ${state.character.name || 'unnamed'}`,
     `ARC (previous)\n${arc ? arc.text : 'none (this is the first chapter)'}`,
     `CHAPTER: turns ${chapter.turnRange[0]}-${chapter.turnRange[1]}, ${formatDate(chapter.dayRange[0])} to ${formatDate(chapter.dayRange[1])} (closed: ${chapter.closeReason})`,
     `PEOPLE, PLACES AND THREADS\n${cards.length ? cards.map((c) => `- ${c.text}`).join('\n') : 'none recorded'}`,

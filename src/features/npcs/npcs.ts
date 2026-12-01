@@ -45,6 +45,12 @@ export const npcSchema = z.object({
   firstMetDay: z.number().int(),
   lastSeenDay: z.number().int(),
   lastLocationId: z.string().nullable(),
+  /**
+   * Where the code has put this NPC away from the character (m9-playtest3 item 1b): a master chosen from afar is on their mission's
+   * world, or back at the home base while the character is elsewhere. Set and cleared only by the engine (npcWhereaboutsSet,
+   * npcJoinedCharacter); while set, the NPC is not with the character and People shows it. Absent = with the story as last seen.
+   */
+  whereabouts: z.object({ world: z.string().max(80), place: z.string().max(80).nullable(), why: z.string().max(160), untilDay: z.number().int().nullable() }).optional(),
   /** Turn of introduction (for recency in retrieval). */
   introducedTurn: z.number().int().min(0),
   /** Generation inputs (M5), stored when the NPC first enters a scene or a fight; null until then. */

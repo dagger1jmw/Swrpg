@@ -713,10 +713,10 @@ export class App {
 
     const left: (HTMLElement | null)[] = state
       ? (() => {
-          // While a jump plays back day by day, the header shows the day on screen, never the skip's end (m9-playtest2 item 14).
-          const pb = this.playback;
-          const pbDay = pb && pb.shown < pb.report.days.length ? (pb.report.days[Math.max(0, pb.shown - 1)]?.day ?? pb.report.fromDay) : null;
-          const now = pbDay !== null ? { day: pbDay, second: 6 * 3600 } : selectNow(state);
+          // While a skip is in flight the header keeps the day it started on and moves once, at the end, when the narration arrives
+          // (m9-playtest3 item 4; m9-playtest2 item 14 followed the playback, which ran ahead of the narration); the playback card
+          // shows the days going by.
+          const now = this.busy && this.playback && this.session ? selectNow(this.session.state) : selectNow(state);
           const loc = selectCurrentLocation(state);
           return [
             el('strong', { class: 'tb-time', text: `${formatClock(now.second)} ${timeOfDayLabel(now.second)}` }),
@@ -811,6 +811,7 @@ export class App {
           pick: (choice) => void this.runTurn({ kind: 'choice', choice }),
           summary: view?.summary ?? null,
           closeSummary: () => ((this.closedFight = view?.summary?.fightId ?? null), this.render()),
+          closedFightId: this.closedFight,
           aiCalls: devFlag(globalThis.location?.search ?? '') && session.state.combat.active ? fightCalls(session.history, session.state.combat.active.id) : null,
           moreOpen: !!session.state.combat.active && this.moreOpen?.fightId === session.state.combat.active.id && this.moreOpen.open,
           setMoreOpen: (open) => {

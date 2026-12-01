@@ -18,9 +18,10 @@ import { selectJediCommandLine } from '../battles/selectors';
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
 import { buildMission, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
 import { allHandsNow, injuryBlock, missionChance, missionMedian, missionRoll } from './rules';
+import { selectSettlingIn } from '../padawanPath/selectors';
 import { offDutyFrom, selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine, selectRankRuleLine } from './selectors';
 
-type R = { slice: DutySlice; notes?: string[] } | { reject: string };
+type R = { slice: DutySlice; notes?: string[]; emit?: GameEvent[] } | { reject: string };
 
 const initial = (day: number): DutySlice => ({ status: 'home', since: day, mission: null, homeDay: null, resume: null, home: null, log: [], posting: null, leave: null, record: emptyRecord(), history: [], seq: 0, proposalDay: null, proposal: null });
 const logged = (slice: DutySlice, day: number, what: string): DutySlice['log'] => [...slice.log, { day, what: what.slice(0, 160) }].slice(-DUTY_LOG_MAX);
@@ -60,6 +61,19 @@ function advanced(m: Mission): Mission {
   return withStage({ ...done, current: next }, next, { status: 'active' });
 }
 
+/**
+ * The master's own mission the escorted Padawan joins on arrival (m9-playtest3 item 1d): its type on the journey's world, on site, the
+ * stages the master has done marked done, the master in the party; the journey's id, base, thread and assignment day kept.
+ */
+function joinedMission(s: GameState, m: Mission, masterId: string): Mission {
+  const type = MISSION_TYPES[m.joins!.type] ?? MISSION_TYPES['recon']!;
+  const { mission } = buildMission(s, { type, world: m.targetWorld, base: m.base, id: m.id, threadTitle: m.threadTitle, here: m.targetWorld }, s.meta.rngState);
+  const done = Math.min(m.joins!.done, mission.stages.length - 1);
+  const stages = mission.stages.map((st, i) => ({ ...st, status: i < done ? ('done' as const) : i === done ? ('active' as const) : ('pending' as const), progress: i < done ? st.need : 0 }));
+  const { joins: _j, ...rest } = m;
+  return { ...rest, type: type.id, title: `${mission.title} (with your master)`.slice(0, 80), objective: mission.objective, stages, current: done, phase: 'onSite', leftHome: true, deadlineDay: null, party: { ...m.party, masterId }, ...(mission.role ? { role: mission.role } : {}) };
+}
+
 export const dutyFeature: FeatureModule<DutySlice, GameState> = {
   id: 'duty',
   version: 2,
@@ -91,6 +105,18 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const day = ctx.state.clock.now.day;
         if (e['where'] === 'target') {
           if (m.phase !== 'outbound') return { reject: 'not on the way out' };
+          // The master who chose the character from afar is here (m9-playtest3 item 1d): the journey becomes the master's own mission,
+          // its remaining stages worked at the master's side; the master is with the character from now on.
+          const masterId = ctx.state.ranks.masterId;
+          if (m.joins && masterId) {
+            const joined = joinedMission(ctx.state, m, masterId);
+            const who = ctx.state.npcs.byId[masterId]?.name ?? 'your master';
+            return {
+              slice: { ...slice, mission: joined, log: logged(slice, day, `arrived at ${m.targetWorld}: joined ${who}`) },
+              emit: [{ type: 'npcJoinedCharacter', npcRef: masterId }],
+              notes: [`arrived at ${m.targetWorld}: ${who} is here; you join the work at their side (${joined.stages[joined.current]?.label ?? ''})`],
+            };
+          }
           const next = withStage({ ...m, phase: 'onSite', leftHome: true }, m.current, { status: 'active' });
           return { slice: { ...slice, mission: next, log: logged(slice, day, `arrived at ${m.targetWorld}`) }, notes: [`arrived at ${m.targetWorld}: ${next.stages[next.current]?.label ?? ''}`] };
         }
@@ -254,7 +280,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
      * the joinMaster mission to the master's world with the master in the party (escorted travel); the turn plays it like any mission.
      */
     joinMasterSent: {
-      schema: z.object({ type: z.literal('joinMasterSent'), world: z.string().min(1).max(80) }),
+      schema: z.object({ type: z.literal('joinMasterSent'), world: z.string().min(1).max(80), missionType: z.string().max(40).optional() }),
       sources: ['engine'],
       handle: (slice, e, ctx): R => {
         if (slice.status === 'mission') return { reject: 'already on a mission' };
@@ -264,7 +290,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const world = String(e['world']);
         // joinMaster has no elsewhere travel stage, so the build draws nothing from the stream.
         const { mission } = buildMission(s, { type: MISSION_TYPES['joinMaster']!, world, base: missionBase(s, selectHomeBase(s)), id }, s.meta.rngState);
-        const m: Mission = { ...mission, party: { ...mission.party, masterId: s.ranks.masterId } };
+        // The master is on the other end, not on the journey (m9-playtest3 item 1d): with the character only from the arrival.
+        const type = MISSION_TYPES[String(e['missionType'] ?? '')] ? String(e['missionType']) : 'recon';
+        const m: Mission = { ...mission, party: { ...mission.party, masterId: null }, joins: { type, done: 1 } };
         return { slice: { ...slice, status: 'mission', since: day, mission: m, seq: slice.seq + 1, proposal: null, log: logged(slice, day, `sent to join the master: ${short(m)}`) }, notes: [`mission assigned: ${short(m)} (escorted, to join your master)`] };
       },
     },
@@ -322,6 +350,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const day = s.clock.now.day;
         if (slice.status !== 'home') return { reject: 'a mission is under way: the code ends it before another' };
         if (missionMedian(s) === null) return { reject: 'no missions at this rank' };
+        const settling = selectSettlingIn(s);
+        if (settling) return { reject: `no mission yet for a new Padawan: ${settling}` };
         if (slice.proposalDay !== null && day - slice.proposalDay < 7) return { reject: 'a proposal was taken this week' };
         const world = PLANETS.find((p) => p.name.toLowerCase() === String(e['world']).trim().toLowerCase());
         if (!world) return { reject: `${String(e['world'])} is not a world on the map` };
@@ -435,6 +465,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     }
 
     if (!step.endsDay) return { slice: next };
+    // A new Padawan settles in first (m9-playtest3 item 1d, D-652): no posting, proposal or daily roll until the master is here, the
+    // meeting has played and the settling-in days have run; the master's own whereabouts decide where the Padawan goes meanwhile.
+    if (!next.posting && selectSettlingIn(sx) !== null) return { slice: next };
     const year = yearOfDay(day);
     // Postings and leave, at midnight (B5b, B5c).
     if (next.posting) {

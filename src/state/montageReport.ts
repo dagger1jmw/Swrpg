@@ -26,6 +26,11 @@ export interface MontageReport {
   fromLabel: string;
   toLabel: string;
   requestedDays: number;
+  /**
+   * A skip run to an event rather than a length (m9-playtest3 item 5): its words ("until the Trials open"); requestedDays is then
+   * only a cap and is never shown. Absent: a skip of requestedDays.
+   */
+  until?: string;
   /** Calendar days that passed; `days` has one entry per morning the routine was planned. */
   daysCompleted: number;
   trainingDays: number;

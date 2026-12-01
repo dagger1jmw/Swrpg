@@ -8,5 +8,6 @@ Return one JSON object:
 
 Rules
 - Only what the turns say happened. Never add events, motives or outcomes.
+- Call the player character by the name given in THE PLAYER CHARACTER, never "the character" or "the player character".
 - No game numbers (levels, rolls, margins). Dates only as the narration gives them.
 - Plain prose, no lists, no headings.

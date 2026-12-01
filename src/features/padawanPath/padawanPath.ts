@@ -128,7 +128,19 @@ export const joiningSchema = z.object({
   /** collect: the day the master's mission ends and they collect the Padawan. escort: the day the mission was sent (or null). */
   untilDay: z.number().int(),
   sent: z.boolean(),
+  /** The master's own mission there (m9-playtest3 item 1d): its type; the Padawan joins its remaining stages. Absent: old saves. */
+  missionType: z.string().optional(),
 });
+
+/** A new master's bond (m9-playtest3 item 1, D-652): see the slice's `bond`. */
+export const bondSchema = z.object({
+  master: z.string(),
+  chosenDay: z.number().int(),
+  metDay: z.number().int().nullable(),
+  joinMission: z.boolean(),
+  settleFrom: z.number().int().nullable(),
+});
+export type Bond = z.infer<typeof bondSchema>;
 
 /** The Service Corps chance encounter (D-612). */
 export const corpsEncounterSchema = z.object({
@@ -159,6 +171,12 @@ export const padawanPathSliceSchema = z.object({
   corps: corpsEncounterSchema.nullable().optional(),
   /** The master whose meeting the narration has told (m9-playtest2 item 6, D-639): THE MASTER line runs until it is. Absent: none. */
   masterMet: z.string().nullable().optional(),
+  /**
+   * The new master's bond (m9-playtest3 item 1): who chose the character and when, the day they were first together (the code's
+   * meeting), whether the Padawan joins the master's own mission, and the day the settling-in period counts from (the meeting, or
+   * the joined mission's end). No mission or posting comes before it has run its days. Absent or null: no bond on record.
+   */
+  bond: bondSchema.nullable().optional(),
 });
 export type PadawanPathSlice = z.infer<typeof padawanPathSliceSchema>;
 

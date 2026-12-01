@@ -117,6 +117,8 @@ War makes a Jedi stronger (Jared's revised target, m9-tune): while duty holds th
 
 ## 7. Padawans (B7)
 
+**Amended by m9-playtest3 (30 Nov 2026; D-652):** a master the code has put elsewhere (`whereabouts`: an early master on their mission's world) is not in the party and not counted as the Padawan's master on missions until they are together; the escorted journey becomes the master's own mission on arrival, with no chain on top, and a new Padawan's settling-in holds every mission and posting (padawan-path.md section 7a).
+
 A Padawan (or Sith apprentice) with a living master goes where the master goes: the master's median scale (a Master 1.2, a Knight 1; the Padawan's own 1.2 only without a master), posted when the master is a Knight or Master, chained when the master is among the Council's best (an NPC Master, or a Knight whose best form is 70+). The master is in the mission's party: their skills help on checks (+2 when better), they hold half of a fight stage's foes.
 
 ## 8. Wounds (B8, Jared approved)

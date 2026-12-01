@@ -28,7 +28,7 @@ import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { preRuusan } from '../../data/padawanPath.config';
 import { selectCharacter } from '../character/selectors';
 import type { SpeciesId } from '../../data/entities.config';
-import { covertEscalation, initiateFirstTest, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialsHeldUntil } from './rules';
+import { covertEscalation, initiateFirstTest, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialRollLine, trialsHeldUntil } from './rules';
 import {
   selectAheadYears,
   selectBypassUnmet,
@@ -122,7 +122,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const day = ctx.state.clock.now.day;
         const prev = slice.trials[t] ?? NO_RECORD;
         const card0 = [
-          ...r.rolls.map((x) => `${x.skill} ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}`),
+          ...r.rolls.map(trialRollLine),
           ...(r.competence ? [`Forms II-VI at ${r.competence.floor}+: ${r.competence.met} of ${r.competence.of} (need ${r.competence.need})`] : []),
         ].join('; ');
         // Before the Reformation (D-611): passing the first test opens the second, the build with the teaching master's crystal; the
@@ -135,7 +135,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const third = !r.passed && !def.noFailureLimit && rec.fails >= TRIAL_RULES.maxFailures;
         const flag: GameEvent = { type: 'flagSet', flag: r.passed ? (t === 'initiate' ? 'initiateTrialsPassed' : `trialPassed:${t}`) : `trialFailed:${t}` };
         const card = [
-          ...r.rolls.map((x) => `${x.skill} ${x.total.toFixed(1)} vs DC ${x.dc.toFixed(1)} ${x.success ? 'pass' : 'fail'}`),
+          ...r.rolls.map(trialRollLine),
           ...(r.competence ? [`Forms II-VI at ${r.competence.floor}+: ${r.competence.met} of ${r.competence.of} (need ${r.competence.need})`] : []),
         ].join('; ');
         return {

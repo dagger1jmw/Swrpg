@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { CORPS_APPROACHES, CORPS_ENCOUNTER, EARLY_SELECTION, GATHERING, TEMPER_TRACK, TOURNAMENT, preRuusan, type JediType } from '../../data/padawanPath.config';
 import { dateFromAbsDay, formatDate, fromAbsSecond } from '../../engine/calendar';
+import { CRYSTALS } from '../../data/crystals';
 import type { RngState } from '../../engine/rng';
 import { profileFromRounds, type RoundStats } from '../../engine/tournamentStats';
 import type { GameState } from '../../state/gameState';
@@ -13,7 +14,9 @@ import type { FeatureModule, GameEvent, HandleResult } from '../../state/types';
 import { selectTrainingAge } from '../character/selectors';
 import { selectHasFlag } from '../flags/selectors';
 import { isTrainingDay } from '../routines/selectors';
-import { CAVE_APPROACHES, TEMPER_KINDS, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type CaveApproach, type TemperKind, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
+import { selectAtHome, selectHomeBase, selectNpcHere } from '../duty/selectors';
+import { selectSettlingIn } from './settling';
+import { CAVE_APPROACHES, TEMPER_KINDS, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type Bond, type CaveApproach, type TemperKind, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
 import {
   buildRoll, caveNudge, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
   temperTrack, tournamentDay, tournamentEntrants, type MasterCandidate,
@@ -46,7 +49,7 @@ function finishSelection(slice: PadawanPathSlice, s: GameState, o: { year: numbe
   const emit: GameEvent[] = [];
   const taken = new Set<string>();
   if (c.master) {
-    emit.push(...masterEvents(c.master, recordOnly ? 'chose the character from the clan on the record' : undefined));
+    emit.push(...masterEvents(c.master, s.character.name, recordOnly ? 'chose {who} from the clan on the record' : undefined));
     taken.add(c.master.name);
   }
   // The other entrants follow the same rules: the next masters take them (recorded; they are not persisted people).
@@ -78,7 +81,18 @@ function finishSelection(slice: PadawanPathSlice, s: GameState, o: { year: numbe
     c.master ? c.reason! : `no master chose this year${c.temperNote ? ` (${c.temperNote})` : ''}: the next ${recordOnly ? 'selection day' : 'tournament'}, or the Service Corps at 13`,
     ...(c.master ? ['choose your form plan on the sheet'] : []),
   ];
-  return { slice: { ...slice, current: null, tournaments: [...slice.tournaments, rec].slice(-10) }, emit, notes, rng };
+  // The bond (m9-playtest3 item 1, D-652): chosen at the home base, so the master is here and the meeting is at once.
+  const bond = c.master ? { bond: newBond(c.master.name, o.day, o.day) } : {};
+  return { slice: { ...slice, current: null, tournaments: [...slice.tournaments, rec].slice(-10), ...bond }, emit, notes, rng };
+}
+
+/** A new master's bond (m9-playtest3 item 1): met on `metDay` (null: not yet), settling in from the meeting unless a mission is joined. */
+const newBond = (master: string, day: number, metDay: number | null, joinMission = false): Bond => ({ master, chosenDay: day, metDay, joinMission, settleFrom: joinMission || metDay === null ? null : metDay });
+
+/** A crystal's real name and where that kind is found (m9-playtest3 item 2): "Relacite (Adegan), an Adegan crystal of ...". */
+function crystalWords(id: string, name: string): string {
+  const c = CRYSTALS.find((x) => x.id === id);
+  return c ? `the ${name} crystal (${c.origin})` : `the ${name} crystal`;
 }
 
 /** The candidate an encounter's Knight or an early master stands for. */
@@ -133,7 +147,7 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         return {
           slice: { ...slice, gathering: { ...g, status: 'trialBuild', site, crystalId: c.crystal.id, crystalName: c.name, colour: c.colour, givenBy: teacher.name } },
           emit,
-          notes: [`the second test: ${teacher.name} offers the Order's crystals (${site}'s); the ${c.name} crystal answers you (${c.colour}). Design the hilt and build the lightsaber on the Rank card: the build is the trial`],
+          notes: [`the first test is behind you; for the second, ${teacher.name} offers the Order's crystals from ${site}, and ${crystalWords(c.crystal.id, c.name)} answers you (${c.colour}). The lightsaber is not built yet: design the hilt and build it on the Rank card, the second test`],
         };
       },
     },
@@ -212,7 +226,11 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
     masterMeetingTold: {
       schema: z.object({ type: z.literal('masterMeetingTold'), npcRef: z.string() }),
       sources: ['engine'],
-      handle: (slice, e) => ({ slice: { ...slice, masterMet: String(e['npcRef']) } }),
+      handle: (slice, e, ctx) => {
+        const b = slice.bond;
+        const met = b && b.metDay === null ? { bond: { ...b, metDay: ctx.state.clock.now.day, settleFrom: b.joinMission ? null : ctx.state.clock.now.day } } : {};
+        return { slice: { ...slice, masterMet: String(e['npcRef']), ...met } };
+      },
     },
     temperShown: {
       schema: z.object({ type: z.literal('temperShown'), kind: z.enum(TEMPER_KINDS), why: z.string().min(1).max(120) }),
@@ -250,9 +268,9 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         const done = { ...enc, approach, status: r.chosen ? ('chosen' as const) : ('passed' as const), outcome: r.line };
         if (!r.chosen) return { slice: { ...slice, corps: done }, rng: r.rng, notes: [`the crisis: ${r.line}. ${enc.knight.name} finishes the mission and moves on; the Corps goes on`] };
         return {
-          slice: { ...slice, corps: done, tournaments: [...slice.tournaments, { year: dateFromAbsDay(ctx.state.clock.now.day).year, day: ctx.state.clock.now.day, profile: null, opponents: [], chosenBy: enc.knight.name, master: { name: enc.knight.name, type: enc.knight.type, field: Math.round(enc.knight.field * 100) / 100, canonId: null }, reason: `${enc.knight.name} (a ${enc.knight.type} like you, ${enc.mission}) chose you at your Corps posting for the growth you showed in the crisis.`, others: [], kind: 'record' as const }].slice(-10) },
+          slice: { ...slice, corps: done, bond: newBond(enc.knight.name, ctx.state.clock.now.day, ctx.state.clock.now.day), tournaments: [...slice.tournaments, { year: dateFromAbsDay(ctx.state.clock.now.day).year, day: ctx.state.clock.now.day, profile: null, opponents: [], chosenBy: enc.knight.name, master: { name: enc.knight.name, type: enc.knight.type, field: Math.round(enc.knight.field * 100) / 100, canonId: null }, reason: `${enc.knight.name} (a ${enc.knight.type} like you, ${enc.mission}) chose you at your Corps posting for the growth you showed in the crisis.`, others: [], kind: 'record' as const }].slice(-10) },
           rng: r.rng,
-          emit: masterEvents(asCandidate(enc.knight), `crossed the character's path at their Service Corps posting while ${enc.mission}, and chose them`),
+          emit: masterEvents(asCandidate(enc.knight), ctx.state.character.name, `crossed {who}'s path at a Service Corps posting while ${enc.mission}, and chose them`),
           notes: [`the crisis: ${r.line}. ${enc.knight.name} chooses you as a Padawan`],
         };
       },
@@ -336,30 +354,59 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
         const m = early.master;
         const free = s.duty?.status === 'home' && !s.duty.posting && !s.duty.off;
         const escort = free && early.daysLeft >= EARLY_SELECTION.escortFromDays;
-        const reason = `${m.name} (a ${m.type} like you, away on a mission to ${m.away}) chose you early: too far ahead to wait another year; your ${temperTrack(s)?.trait === 'proud' ? 'pride' : temperTrack(s)?.track === 'fire' ? 'fire' : 'ambition'} read as a student above the others. ${escort ? `You are sent, escorted, to join them on ${m.away}.` : `They collect you at their mission's end (${formatDate(day + early.daysLeft)}).`}`;
-        emit.push(...masterEvents(m, `chose the character early, from a mission on ${m.away}`));
+        const away = m.away ?? 'the field';
+        const until = day + early.daysLeft;
+        // One destination (m9-playtest3 item 1a, D-652): the code picks the journey or the wait, and the Rank card, the travel choice
+        // and the narration all read it from `joining`; no posting or mission runs on top while the master is away.
+        const reason = `${m.name} (a ${m.type} like you, away on a mission to ${away}) chose you early: too far ahead to wait another year; your ${temperTrack(s)?.trait === 'proud' ? 'pride' : temperTrack(s)?.track === 'fire' ? 'fire' : 'ambition'} read as a student above the others.`;
+        emit.push(...masterEvents(m, s.character.name, `chose {who} early, from a mission on ${away}`));
+        // The master's location is real state (item 1b): on their mission's world until the Padawan reaches them or they return.
+        emit.push({ type: 'npcWhereaboutsSet', npcRef: m.name, world: away, place: null, why: `on a mission on ${away}`, untilDay: until });
         next = {
           ...next,
-          joining: { master: m.name, world: m.away ?? 'the field', mode: escort ? 'escort' : 'collect', untilDay: escort ? day : day + early.daysLeft, sent: false },
+          joining: { master: m.name, world: away, mode: escort ? 'escort' : 'collect', untilDay: escort ? day : until, sent: false, missionType: early.missionType },
+          bond: newBond(m.name, day, null, escort),
           tournaments: [...next.tournaments, { year, day, profile: null, opponents: [], chosenBy: m.name, master: { name: m.name, type: m.type, field: Math.round(m.field * 100) / 100, canonId: null }, reason, others: [], kind: 'record' as const }].slice(-10),
         };
-        notices.push(reason);
+        notices.push(`${reason} ${escort ? `You are sent, escorted, to join them on ${away}.` : `You wait at the Temple; they collect you at their mission's end (about ${formatDate(until)}).`}`);
         interrupt ??= `A master has chosen you: ${m.name}`;
       }
     }
-    // The early choice's joining: the code sends the Padawan (escorted travel, a mission to the master's world), or the master
-    // collects them at the mission's end (D-610 a).
+    // The early choice's joining: the code sends the Padawan (escorted travel to the master's world; the master joins them there,
+    // duty's missionArrived), or the master returns at the mission's end and collects them at the home base (D-610 a, item 1).
     const j = next.joining;
+    const master = s.ranks.masterId ? s.npcs.byId[s.ranks.masterId] : undefined;
     if (j && s.ranks.rank === 'padawan') {
       if (j.mode === 'escort' && !j.sent && s.ranks.masterId && s.duty?.status === 'home' && !s.duty.posting) {
-        emit.push({ type: 'joinMasterSent', world: j.world });
+        emit.push({ type: 'joinMasterSent', world: j.world, missionType: j.missionType ?? 'recon' });
         next = { ...next, joining: { ...j, sent: true } };
         notices.push(`You are sent, escorted, to join ${j.master} on ${j.world}.`);
+      } else if (j.mode === 'escort' && j.sent && s.duty?.status === 'home' && master?.whereabouts) {
+        // The journey ended without reaching the master (refused or given up): they collect the Padawan at their mission's end instead.
+        const until = Math.max(day + 1, master.whereabouts.untilDay ?? day + 30);
+        next = { ...next, joining: { ...j, mode: 'collect', untilDay: until }, ...(next.bond ? { bond: { ...next.bond, joinMission: false } } : {}) };
+        notices.push(`The journey to ${j.world} did not reach ${j.master}; they collect you at their mission's end (about ${formatDate(until)}).`);
       } else if (j.mode === 'collect' && day >= j.untilDay) {
         next = { ...next, joining: null };
-        notices.push(`${j.master} returns from ${j.world} and takes you up as their Padawan.`);
+        // Back at the home base (item 1b): with the Padawan there, together at once; elsewhere, the master waits at the base.
+        const home = selectHomeBase(s);
+        const atHome = selectAtHome(s);
+        if (master && atHome) emit.push({ type: 'npcJoinedCharacter', npcRef: master.id });
+        else if (master && home) emit.push({ type: 'npcWhereaboutsSet', npcRef: master.id, world: home.planet ?? home.name, place: home.name, why: `back at ${home.name} from ${j.world}`, untilDay: null });
+        notices.push(`${j.master} returns from ${j.world} and takes you up as their Padawan${atHome ? '' : ` (they wait for you at ${home?.name ?? 'the home base'})`}.`);
         interrupt ??= 'Your master returns';
-      } else if (j.mode === 'escort' && j.sent && s.duty?.status === 'home') next = { ...next, joining: null };
+      } else if (j.mode === 'escort' && j.sent && s.duty?.status === 'home' && !master?.whereabouts) next = { ...next, joining: null };
+    }
+    // The bond (item 1c, 1d): the first day together is the code's meeting; the settling-in counts from it, or from the end of the
+    // master's mission the Padawan joined.
+    const bd = next.bond;
+    if (bd && master && s.ranks.rank === 'padawan' && master.name === bd.master) {
+      const together = selectNpcHere(s, master);
+      if (master.whereabouts && together) emit.push({ type: 'npcJoinedCharacter', npcRef: master.id });
+      let nb = bd;
+      if (nb.metDay === null && together) nb = { ...nb, metDay: day, settleFrom: nb.joinMission ? null : day };
+      if (nb.joinMission && nb.metDay !== null && nb.settleFrom === null && s.duty?.status === 'home') nb = { ...nb, settleFrom: day };
+      if (nb !== bd) next = { ...next, bond: nb };
     }
     // The Corps encounter: the Knight moves on if the crisis is never met (D-612).
     const enc = next.corps;
@@ -377,19 +424,25 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
     const lines: string[] = [];
     if (g?.status === 'due' && g.obstacle) lines.push(`THE GATHERING (the code's; tell it, never change it): the clan is in ${g.site}'s crystal caves. The cave's inner obstacle: ${g.obstacle.text}. The player chooses how to meet it; no crystal yet.`);
     // The crystal note follows the era (D-611): before the Reformation the teaching master gave it, for the second trial.
-    if (g && g.givenBy && (g.status === 'trialBuild' || g.status === 'trialFailed' || (g.status === 'built' && s.clock.now.day - (pp?.tournaments.at(-1)?.day ?? s.clock.now.day) <= 3))) lines.push(`THE CRYSTAL (the code's): ${g.crystalName}, ${g.colour}; ${g.givenBy} offered the Order's crystals and this one chose the character. The build is the second Initiate Trial (no Gathering before the Ruusan Reformation).${g.status === 'trialBuild' ? ' Not built yet.' : g.status === 'trialFailed' ? ' The build failed; the crystal is kept for the retake.' : ' The lightsaber is built.'}`);
-    else if (g?.status === 'crystal' || (g?.status === 'built' && g.dueDay !== null && s.clock.now.day - g.dueDay <= 3)) lines.push(`THE CRYSTAL (the code's): ${g.crystalName}, ${g.colour}; it chose the character.${g.status === 'built' ? ' The lightsaber is built.' : ' The hilt is not built yet.'}`);
+    // The crystal's real name and source (m9-playtest3 item 2): never another crystal or another world's.
+    const crystal = g?.crystalId ? crystalWords(g.crystalId, g.crystalName ?? g.crystalId) : '';
+    if (g && g.givenBy && (g.status === 'trialBuild' || g.status === 'trialFailed' || (g.status === 'built' && s.clock.now.day - (pp?.tournaments.at(-1)?.day ?? s.clock.now.day) <= 3))) lines.push(`THE CRYSTAL (the code's; name it exactly so): ${crystal}, ${g.colour}, from the Order's crystals of ${g.site ?? 'the Order'}; ${g.givenBy} offered them and this one chose you. The build is the second Initiate Trial, a scene of its own (no Gathering before the Ruusan Reformation).${g.status === 'trialBuild' ? ' Not built yet: no lightsaber exists until the build passes.' : g.status === 'trialFailed' ? ' The build failed; the crystal is kept for the retake.' : ' The lightsaber is built.'}`);
+    else if (g?.status === 'crystal' || (g?.status === 'built' && g.dueDay !== null && s.clock.now.day - g.dueDay <= 3)) lines.push(`THE CRYSTAL (the code's; name it exactly so): ${crystal}, ${g.colour}, from ${g.site ?? 'the caves'}; it chose you.${g.status === 'built' ? ' The lightsaber is built.' : ' The hilt is not built yet.'}`);
     const cur = pp?.current;
     if (cur) lines.push(`THE APPRENTICE TOURNAMENT (the code's): round ${cur.round + 1} of 3 (${cur.round === 2 ? 'the free-for-all' : 'one-on-one'}) against ${cur.round === 2 ? cur.opponents.join(', ') : cur.opponents[cur.round]}; the masters watch. Tell the bouts as the duel engine resolves them.`);
     const enc = pp?.corps;
     if (enc?.status === 'due') lines.push(`THE CORPS ENCOUNTER (the code's; play it, never decide it): ${enc.knight.name}, a Jedi ${enc.knight.type} ${enc.mission}, is at the character's Service Corps posting when ${enc.crisis}. The player meets the crisis (steady, bold or wait); the code decides whether the Knight chooses them.`);
     const j = pp?.joining;
-    if (j && s.ranks.rank === 'padawan') lines.push(`THE ABSENT MASTER (the code's): ${j.master} chose the character early from a mission on ${j.world}; ${j.mode === 'escort' ? 'the character is sent, escorted, to join them' : `they collect the character at the mission's end (${formatDate(j.untilDay)})`}.`);
+    const away = s.ranks.masterId ? s.npcs.byId[s.ranks.masterId]?.whereabouts : undefined;
+    if (j && s.ranks.rank === 'padawan' && away) lines.push(`THE ABSENT MASTER (the code's; never change it): ${j.master} chose you early from a mission on ${j.world} and is there now, not with you; you have not met yet. ${j.mode === 'escort' ? `You are sent, escorted, to join them on ${j.world}; ${j.master} appears only when you arrive there.` : `You wait at the home base; they collect you at their mission's end (about ${formatDate(j.untilDay)}). Never narrate ${j.master} present before then.`}`);
+    else if (s.ranks.rank === 'padawan' && away && s.ranks.masterId) lines.push(`YOUR MASTER (the code's): ${s.npcs.byId[s.ranks.masterId]!.name} is ${away.why}, not with you; never narrate them present.`);
     // m9-playtest2 item 6 (D-639): a fixed line until a narration tells the meeting (the master named), then the reason for the month.
     const meeting = selectMasterMeeting(s);
     const reason = selectMasterReason(s);
-    if (meeting) lines.push(`THE MASTER (the code's; never change who): ${meeting.line}`);
+    if (meeting) lines.push(`THE MASTER (the code's scene; tell it first, before anything else, and never change who): ${meeting.line}`);
     else if (reason) lines.push(`THE MASTER (the code's; the meeting is told, never change who): ${reason}`);
+    const settling = selectSettlingIn(s);
+    if (settling && !away && s.duty?.status === 'home') lines.push(`SETTLING IN (the code's): ${settling}; no mission, posting or departure comes before then.`);
     const track = temperTrack(s);
     if (track && s.ranks.rank === 'initiate' && s.character.path === 'jedi')
       lines.push(track.trait === 'proud'

@@ -301,6 +301,38 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
       },
     },
     /**
+     * Engine (m9-playtest3 item 1b): where the code has put an NPC away from the character (a master chosen from a mission is on
+     * that world; a returning master is back at the home base). The NPC is not with the character until npcJoinedCharacter.
+     */
+    npcWhereaboutsSet: {
+      schema: z.object({ type: z.literal('npcWhereaboutsSet'), npcRef: z.string(), world: z.string().min(1).max(80), place: z.string().max(80).nullable().optional(), why: z.string().min(1).max(160), untilDay: z.number().int().nullable().optional() }),
+      sources: ['engine'],
+      targetField: 'npcRef',
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e) => {
+        const id = String(e['npcRef']);
+        if (!slice.byId[id]) return { reject: `unknown npc ${id}` };
+        const w = { world: String(e['world']), place: (e['place'] as string | null | undefined) ?? null, why: String(e['why']), untilDay: (e['untilDay'] as number | null | undefined) ?? null };
+        return { slice: update(slice, id, { whereabouts: w, lastLocationId: null }), notes: [`${slice.byId[id]!.name}: ${w.why}`] };
+      },
+    },
+    /** Engine (m9-playtest3 item 1b): the NPC and the character are together now: seen here today, the code's whereabouts cleared. */
+    npcJoinedCharacter: {
+      schema: z.object({ type: z.literal('npcJoinedCharacter'), npcRef: z.string() }),
+      sources: ['engine'],
+      targetField: 'npcRef',
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const n = slice.byId[id];
+        if (!n) return { reject: `unknown npc ${id}` };
+        const { whereabouts: _w, ...rest } = n;
+        return { slice: { ...slice, byId: { ...slice.byId, [id]: { ...rest, lastSeenDay: selectNow(ctx.state).day, lastLocationId: selectCurrentLocationId(ctx.state) } } } };
+      },
+    },
+    /**
      * Engine: generation inputs stored when the NPC first enters a scene or a fight (npc-generation §4). An unknown birth
      * day is fixed from the role's default age (D-151) so the NPC ages from here on.
      */

@@ -332,6 +332,6 @@ export function selectInitiateCompetence(s: GameState): { met: number; need: num
 
 export { selectionChance } from './rules';
 /** The lightsaber build's check (D-614), rolled by the Padawan path: the Initiate Trials' Force Control check alone. */
-export { buildTrial, rollTrial } from './rules';
+export { buildTrial, rollTrial, trialRollLine } from './rules';
 /** Rank claims in written memory (m9-playtest2 item 1c, D-634). */
 export { rankClaimContradiction, rankStateLine } from './claims';

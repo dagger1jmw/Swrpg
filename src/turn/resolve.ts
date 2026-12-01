@@ -221,17 +221,31 @@ export function trainingRequest(intent: Intent): Omit<TrainingRequest, 'hours'> 
   };
 }
 
+/**
+ * What comes next after a played trial (m9-playtest3 item 2, D-653), for THE TRIAL line: before the Ruusan Reformation the first test
+ * opens the second, the lightsaber build, played as its own scene; until then the lightsaber does not exist.
+ */
+function trialNext(s: GameState): string[] {
+  const g = s.padawanPath?.gathering;
+  if (g?.status === 'trialBuild') return ['This scene is the first test only. Next comes the second test, the lightsaber build, played as its own scene when the player builds it from the Rank card: the lightsaber is not built yet, so narrate no assembling, igniting or use of it and offer no choice to use it.'];
+  return [];
+}
+
 /** Reading a message handed over takes minutes (item 12; invented). */
 const READING_SECONDS = 10 * 60;
 /** Words that read something handed to the character (item 12; invented list). */
 const READ_HANDED = /\b(?:read|reads|reading|look(?:s|ing)?\s+over|scan(?:s|ning)?|skim(?:s|ming)?|review(?:s|ing)?|stud(?:y|ies|ying)|go(?:es)?\s+over|open(?:s|ing)?|check(?:s|ing)?)\b[^.!?]{0,60}\b(?:datapads?|messages?|letters?|notes?|holomessages?|holo-messages?|dispatch(?:es)?|missives?|flimsi\w*|summons|orders)\b/i;
+/** The player's own words ask for a session (m9-playtest3 item 4; invented list): a span, a lesson, a class, the Archives, drills. */
+const OWN_SESSION = /\b(?:for\s+(?:an?|one|two|three|four|five|several|a\s+few|\d+)\s+(?:hours?|minutes?)|\d+(?:\.\d+)?\s*(?:h|hrs?|hours?|min(?:utes?)?)\b|hours?\s+of|all\s+(?:day|morning|afternoon|evening)|study\s+session|lessons?|class(?:es)?|lectures?|courses?|in\s+the\s+archives|drills?)\b/i;
 /**
- * The intent reads a datapad or message handed over (m9-playtest2 item 12, D-642): a study, investigate or other action whose
- * words say so, with no activity, skill or span of its own (a named study session stays a session).
+ * The intent reads a datapad or message handed over (m9-playtest2 item 12, D-642): a study, investigate, train or other action
+ * whose words say so. m9-playtest3 item 4 (D-655): the player's words decide, not the intent call's: "Read the datapad" with an
+ * activity or an hour the intent call filled in is still minutes of reading; only the player's own span or session (a lesson, a
+ * class, the Archives, "for two hours") keeps it a session.
  */
 export function readsHandedText(intent: Intent, text: string | undefined): boolean {
-  if (!text || !['study', 'investigate', 'other'].includes(intent.actionType)) return false;
-  if (intent.activity?.activityId || intent.requestedSpan) return false;
+  if (!text || !['study', 'investigate', 'other', 'train'].includes(intent.actionType)) return false;
+  if (OWN_SESSION.test(text)) return false;
   return READ_HANDED.test(text);
 }
 
@@ -348,11 +362,12 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   // short scene's time passes, and the narrator gets the result line.
   if (opts.scene) {
     const done = apply([...opts.scene.events], 'player');
-    const notes = done.flatMap((a) => a.notes);
+    // A flag's note is the engine log's, never the player's feed or the narrator's line (m9-playtest3 item 2).
+    const notes = done.flatMap((a) => a.notes).filter((n) => !/^flag set:/i.test(n));
     const why = rejected.map((r) => r.reason).join('; ');
-    scene = done.length ? { line: notes.join('; ') || 'done', ok: true } : { line: `refused: ${why}`, ok: false };
+    scene = done.length ? { line: [notes.join('; ') || 'done', ...trialNext(state)].join(' '), ok: true } : { line: `refused: ${why}`, ok: false };
     if (done.length) {
-      for (const n of notes) if (/PASSED|FAILED|first test passed|lightsaber is built|build fails|holds|rebuil/i.test(n)) notices.push(n.charAt(0).toUpperCase() + n.slice(1));
+      for (const n of notes) if (/\bPASSED\b|\bFAILED\b|first test passed|lightsaber is built|build fails|holds|rebuil/.test(n)) notices.push(n.charAt(0).toUpperCase() + n.slice(1));
       const seconds = Math.max(60, Math.round(opts.scene.minutes * 60));
       const adv = advanceTime(registry, state, { seconds, reason: 'the trial', source: 'turnDraft', requested: seconds, occupation: 'activity' });
       state = adv.state;
@@ -515,9 +530,10 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
 
     // Duration first: it decides the pacing level (D-72).
     let spanSeconds: number | null = null;
-    if (intent.requestedSpan) spanSeconds = spanToSeconds(intent.requestedSpan);
+    // Reading is minutes whatever span the intent call filled in (m9-playtest3 item 4).
+    if (reading) spanSeconds = READING_SECONDS;
+    else if (intent.requestedSpan) spanSeconds = spanToSeconds(intent.requestedSpan);
     else if (intent.actionType === 'sleep') spanSeconds = DEFAULT_SLEEP_SECONDS;
-    else if (reading) spanSeconds = READING_SECONDS;
     else if (trainingReq) spanSeconds = DEFAULT_TRAINING_HOURS * 3600;
     if (spanSeconds === null && isJumpLevel(intent.requestedPacing)) spanSeconds = DEFAULT_JUMP_DAYS[intent.requestedPacing] * 86_400;
     // Travel between map worlds (M7, D-405): the engine's trip time, or no time when the trip is refused.

@@ -1,7 +1,7 @@
 // Side panel (D-100): tabs Character, Possessions and Tactics (m8-ship-life), People (with the review queue, architecture §7), Places,
 // Threads, Memory, Debug (M2 debug view). Rendering and player actions only: reads state through
 // selectors, sends player events back to the app.
-import { CAVE_APPROACHES, selectCorpsEncounter, selectGathering, selectLastMasterReason, selectLastTemperNote, selectTournamentOpen, selectTournamentRun } from '../features/padawanPath/selectors';
+import { CAVE_APPROACHES, selectAfterTrialsLine, selectCorpsEncounter, selectGathering, selectLastMasterReason, selectLastTemperNote, selectMasterStatusLine, selectTournamentOpen, selectTournamentRun } from '../features/padawanPath/selectors';
 import { CORPS_APPROACHES, HILT_DESIGN } from '../data/padawanPath.config';
 import { formPlanEditor } from './formPlanEditor';
 import { DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS } from '../features/character/selectors';
@@ -291,7 +291,7 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
     const hideButton = t !== 'initiate' && block !== null;
     // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
     return el('div', {}, [
-      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed || hideButton ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => playTrial(`Attempt the ${TRIALS[t].name}`, { type: 'trialAttempted', trial: t }, 90) } })]),
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed || hideButton ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => playTrial(`Attempt ${TRIALS[t].name}`, { type: 'trialAttempted', trial: t }, 90) } })]),
       !rec?.passed && block ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
     ]);
   };
@@ -429,6 +429,8 @@ function people(p: SidePanelProps): HTMLElement[] {
       n.description ? el('p', { text: n.description }) : null,
       kv('Also known as', n.aliases.join(', ')),
       kv('Last change', rel?.lastReason),
+      // Where the code has put them (m9-playtest3 item 1b): a master on their mission's world is shown there, not where last seen.
+      n.whereabouts ? kv('Where now', `${n.whereabouts.why}${n.whereabouts.untilDay !== null ? ` (until about ${formatDate(n.whereabouts.untilDay)})` : ''}`) : null,
       kv('Last seen', `${formatDate(n.lastSeenDay)}${n.lastLocationId ? `, ${nameOf(s, n.lastLocationId)}` : ''}`),
       kv('Canon', n.canonId),
       about.length ? el('ul', { class: 'facts' }, about.map((f) => el('li', { text: f.text }))) : null,
@@ -743,6 +745,12 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
   }
   const reason = selectLastMasterReason(s);
   if (reason) rows.push(el('div', { class: 'hint', text: reason }));
+  // Where the new master is and what comes next (m9-playtest3 item 1a, 1d): the same state the travel choice and the narrator read.
+  const status = selectMasterStatusLine(s);
+  if (status) rows.push(el('div', { class: 'hint', text: status }));
+  // After the Initiate Trials (item 2): what comes next.
+  const next = selectAfterTrialsLine(s);
+  if (next) rows.push(el('div', { class: 'hint', text: next }));
   // A selection that chose no one: what the masters saw (D-610 b).
   const temper = s.ranks.rank === 'initiate' ? selectLastTemperNote(s) : null;
   if (temper) rows.push(el('div', { class: 'hint', text: `At the last selection ${temper}.` }));

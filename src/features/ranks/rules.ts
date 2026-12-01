@@ -172,6 +172,14 @@ export function rollTrial(rng: RngState, def: TrialDef, levelOf: (skill: string)
 }
 
 /**
+ * A trial check's line (m9-playtest3 item 2): the skill's name and level, then the roll (d20 + level / 10, plus the readiness bonus
+ * for a readiness-shaped check) against the DC. The roll is not the level: "Shii-Cho 35: rolled 13.4 against 7.4, pass".
+ */
+export function trialRollLine(x: TrialRoll): string {
+  return `${SKILL_BY_ID.get(x.skill)?.name ?? x.skill} ${x.effectiveLevel.toFixed(0)}: rolled ${x.total.toFixed(1)} against ${x.dc.toFixed(1)}, ${x.success ? 'pass' : 'fail'}${x.natural === 'nat1' ? ' (a natural 1)' : ''}`;
+}
+
+/**
  * The Initiate Trials as attempted at a date (D-614): from the Ruusan Reformation on, as defined; before it the build is the second
  * test, so the first test leaves the build's check (Force Control) to it and the whole attempt is still two readiness checks.
  */
