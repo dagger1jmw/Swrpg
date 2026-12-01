@@ -36,10 +36,11 @@ function partyNames(s: GameState, m: Mission): string[] {
  * day the rank began (a rank with missions), whichever is latest; never from the campaign's start alone.
  */
 export function selectOffDutyDays(s: GameState): number {
-  const d = s.duty;
-  const from = Math.max(d.since, d.homeArrived ?? d.since, s.ranks.since ?? d.since);
-  return Math.max(0, s.clock.now.day - from);
+  return Math.max(0, s.clock.now.day - offDutyFrom(s.duty, s.ranks.since));
 }
+
+/** The day "off duty" counts from (D-644; the daily roll too, D-650): the latest of the last mission's end, the last return home and the rank's start. */
+export const offDutyFrom = (d: { since: number; homeArrived?: number | undefined }, rankSince: number | null | undefined): number => Math.max(d.since, d.homeArrived ?? d.since, rankSince ?? d.since);
 
 /** The duty status in words (the side panel). */
 export function selectDutyLine(s: GameState): string {

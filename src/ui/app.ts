@@ -73,6 +73,7 @@ import { renderRoutineEditor, type JumpSpan } from './routineEditor';
 import { spanToSeconds } from '../ai/schemas/intent';
 import type { Routine } from '../features/routines/selectors';
 import type { MontageReport } from '../state/montageReport';
+import { projectInitiateTrials, type TrialsProjection } from '../state/trialsProjection';
 import { previewRoutine, type RoutinePreview } from '../state/routinePreview';
 
 /** The duel panel's share of the main column in a fight (iPad layout): remembered per device in localStorage. */
@@ -195,6 +196,27 @@ export class App {
   /** The routine being edited in the routine modal (M4), and its cached preview. */
   private routineDraft: Routine | null = null;
   private routinePreview: { key: string; preview: RoutinePreview } | null = null;
+  /** The Trials projections (m9-playtest2b item 3, D-651), per state and routine; computed off the render (a few seconds each). */
+  private trialsCache = new Map<string, TrialsProjection | null | 'pending'>();
+  private trialsLatest = new Map<string, string>();
+
+  /** The Trials projection for a routine, or 'pending' while it runs; null when none applies. `slot`: the editor's draft or the active routine. */
+  private trialsFor(slot: 'draft' | 'active', state: GameState, routine: Routine): TrialsProjection | null | 'pending' {
+    if (state.ranks.rank !== 'initiate' || state.ranks.corps !== null) return null;
+    const key = `${state.meta.campaignId}|${state.meta.branchId}|${state.meta.turn}|${JSON.stringify(routine)}`;
+    this.trialsLatest.set(slot, key);
+    const hit = this.trialsCache.get(key);
+    if (hit !== undefined) return hit;
+    this.trialsCache.set(key, 'pending');
+    setTimeout(() => {
+      // Only the latest request of the slot runs (a draft edited quickly computes once).
+      if (this.trialsLatest.get(slot) !== key) return void this.trialsCache.delete(key);
+      this.trialsCache.set(key, projectInitiateTrials(this.d.registry, state, routine));
+      while (this.trialsCache.size > 12) this.trialsCache.delete(this.trialsCache.keys().next().value!);
+      this.render();
+    }, 300);
+    return 'pending';
+  }
   /** Day-by-day playback of a jump while the narration call runs (M4). */
   private playback: { report: MontageReport; shown: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
 
@@ -594,6 +616,7 @@ export class App {
         state: session.state,
         draft,
         preview: this.routinePreview.preview,
+        trials: this.trialsFor('draft', session.state, draft),
         busy: this.busy,
         dirty: JSON.stringify(draft) !== JSON.stringify(session.state.routines.active),
         setDraft: (r) => ((this.routineDraft = r), this.render()),
@@ -912,6 +935,7 @@ export class App {
   private renderPanel(session: Session): HTMLElement {
     return renderSidePanel({
       state: session.state,
+      trials: this.trialsFor('active', session.state, session.state.routines.active),
       campaignName: session.campaign.name,
       history: session.history,
       tab: this.panelTab,

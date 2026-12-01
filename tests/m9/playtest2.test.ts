@@ -180,7 +180,7 @@ describe('item 3: the fundamentals transfer takes real practice (20 hours)', () 
     expect(r.given).toBeCloseTo((r.target * 2) / FORM_TRANSFER_HOURS, 6);
     expect(r.target).toBeCloseTo(FORM_TRANSFER_SHARE * s0.progression.skills['shiiCho']!.xp, 6);
     const report = buildMontageReport(s0, { state: s1, days: [], applied: [], notices: [], interrupted: null } as never, { level: 'montage', requestedDays: 1 });
-    expect(report.fundamentals?.[0]).toMatchObject({ name: 'Makashi', hours: 2, of: 20 });
+    expect(report.fundamentals?.[0]).toMatchObject({ name: 'Makashi', hours: 2, of: FORM_TRANSFER_HOURS });
   });
   it('the Trials open after real survey time (measured: Jared and the Average, with and without Forms II-VI as priorities)', async () => {
     const II_VI = ['makashi', 'soresu', 'ataru', 'djemSo', 'niman'].map((skillId) => ({ skillId, weight: 1 }));
@@ -203,8 +203,9 @@ describe('item 3: the fundamentals transfer takes real practice (20 hours)', () 
     const avgNone = opens(await devCharacter('initiate', 7, { year: -3661, month: 1, day: 1 }), false);
     const avgAt10 = opens(await devCharacter('initiate', 7, { year: -3661, month: 1, day: 1 }), true);
     console.info(`[playtest2] the Trials open: Jared ${jaredNone.toFixed(2)} (Forms II-VI as priorities from 10: ${jaredAt10.toFixed(2)}); the Average ${avgNone.toFixed(2)} (with them from 10: ${avgAt10.toFixed(2)})`);
-    expect(jaredNone).toBeGreaterThan(10.2);
-    expect(jaredNone).toBeLessThan(10.8);
+    // 5 h since m9-playtest2b (D-649): about 10.11 (10.45 at 20 h, 10.02 with the one-session transfer).
+    expect(jaredNone).toBeGreaterThan(10.05);
+    expect(jaredNone).toBeLessThan(10.3);
     expect(jaredAt10).toBeLessThan(jaredNone);
     expect(avgNone).toBeLessThan(12);
     expect(avgAt10).toBeLessThanOrEqual(avgNone);

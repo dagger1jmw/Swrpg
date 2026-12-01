@@ -39,10 +39,10 @@ describe('B11: the Initiate Trials', () => {
     const s = (await jared('b11')).state;
     // m9-fix-trials (D-602): the block lists every missing requirement.
     expect(selectTrialBlock(s, 'initiate')).toMatch(/^the Initiate Trials open when you have: age 10/);
-    // m9-playtest2 item 3 (D-636): the Forms II-VI competence now takes real survey hours (about 10.45 for this character).
-    const later = skipTo(s, 10.8);
+    // m9-playtest2 (D-636, D-649): the Forms II-VI competence takes the survey's first 5 hours a form (about 10.11 for this character).
+    const later = skipTo(s, 10.3);
     expect(later.openedAt).not.toBeNull();
-    expect(later.openedAt!).toBeLessThan(10.8);
+    expect(later.openedAt!).toBeLessThan(10.3);
     expect(selectTrialBlock(later.state, 'initiate')).toBeNull();
   }, 60_000);
 

@@ -81,8 +81,8 @@ describe('m9-fix-trials: the Initiate Trials match readiness', () => {
   }, 300_000);
 
   it('a failure waits about four months, shown as a date; three failures before 13 still allow a fourth try', async () => {
-    // m9-playtest2 item 3 (D-636): the Trials open about 10.45 for this character (the survey's fundamentals take real hours).
-    const s0 = skipToAge((await jared('ft-retake')).state, 10.7);
+    // m9-playtest2 (D-636, D-649): the Trials open about 10.11 for this character (the survey's fundamentals take 5 hours a form).
+    const s0 = skipToAge((await jared('ft-retake')).state, 10.3);
     expect(selectTrialBlock(s0, 'initiate')).toBeNull();
     const day = s0.clock.now.day;
     const failed = { ...s0, ranks: { ...s0.ranks, trials: { initiate: { passed: false, fails: 1, lastDay: day } } } };

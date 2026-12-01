@@ -4,7 +4,7 @@
 import { TEST_YEAR } from '../support/dates';
 import { describe, expect, it } from 'vitest';
 import { ACTIVITY_BY_ID } from '../../src/data/activities';
-import { FORM_TRANSFER_SHARE } from '../../src/data/progression.config';
+import { FORM_TRANSFER_HOURS, FORM_TRANSFER_SHARE } from '../../src/data/progression.config';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { levelExact, xpForLevel } from '../../src/engine/curve';
 import { transferBaseXp, transferXp } from '../../src/engine/forms';
@@ -55,7 +55,7 @@ describe('Niman (D-121)', () => {
     if (!plan.ok) throw new Error(plan.reason);
     const t = (plan.events[0] as { transfer?: Record<string, number> }).transfer!['niman']!;
     // D-636: the first hour of the 20-hour ramp.
-    expect(t).toBeCloseTo((FORM_TRANSFER_SHARE * xpForLevel(29)) / 20, 6);
+    expect(t).toBeCloseTo((FORM_TRANSFER_SHARE * xpForLevel(29)) / FORM_TRANSFER_HOURS, 6);
     expect(plan.card.notes.some((n) => n.includes('average of Forms I, III, IV and V'))).toBe(true);
   });
 });

@@ -209,10 +209,11 @@ export const SYNERGY: Record<SynergyRelation, { coef: number; ceiling: number }>
 export const FORM_TRANSFER_SHARE = 0.75;
 /**
  * The transfer takes real practice (Jared, 30 Nov 2026; m9-playtest2 item 3, D-636): it is spread over the first this many hours
- * trained in the new form, each hour moving the form 1/20 of the way to the transfer's target (fixed at its first session). Every
+ * trained in the new form, each hour moving the form 1/FORM_TRANSFER_HOURS of the way to the transfer's target (fixed at its first session). Every
  * new form at every rank, for the player and NPCs (the closed form ramps it by the phase's hours in the form). Invented, to tune.
  */
-export const FORM_TRANSFER_HOURS = 20;
+// m9-playtest2b item 1 (D-649, Jared, 30 Nov 2026): 20 -> 5 (several hours of real practice; about a month of the survey).
+export const FORM_TRANSFER_HOURS = 5;
 /**
  * Niman (Form VI) transfers from the AVERAGE of the Form I, III, IV and V levels, not the highest form
  * (D-121). Each entry is one form; Form V is the higher of its variants Shien and Djem So.

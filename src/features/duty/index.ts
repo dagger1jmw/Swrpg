@@ -18,7 +18,7 @@ import { selectJediCommandLine } from '../battles/selectors';
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
 import { buildMission, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
 import { allHandsNow, injuryBlock, missionChance, missionMedian, missionRoll } from './rules';
-import { selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine, selectRankRuleLine } from './selectors';
+import { offDutyFrom, selectDutyLine, selectDutyPromptLine, selectFitnessLine, selectHomeDayLine, selectMissionPromptLine, selectPostingPromptLine, selectRankRuleLine } from './selectors';
 
 type R = { slice: DutySlice; notes?: string[] } | { reject: string };
 
@@ -491,7 +491,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     const roll = missionRoll(sx);
     if (roll === null || !canBeAssigned(s) || !selectAtHome(sx)) return { slice: next, ...(rng !== s.meta.rngState ? { rng } : {}) };
     [u, rng] = nextFloat(rng);
-    if (u >= missionChance(day - next.since, roll.median, roll)) return { slice: next, rng };
+    // The days at home count from the same point as the duty card (m9-playtest2b item 2, D-650): the latest of the last mission's end,
+    // the last return home and the rank's start; the roll's quiet first days stay.
+    if (u >= missionChance(day - offDutyFrom(next, s.ranks.since), roll.median, roll)) return { slice: next, rng };
     // The injury check on every assignment (opt-2 D3).
     const hands = allHandsNow(sx);
     const block = injuryBlock(selectWounds(s), hands !== null);

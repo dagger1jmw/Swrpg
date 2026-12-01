@@ -12,6 +12,8 @@ import { ACTIVITIES, ACTIVITY_BY_ID, INTENSITIES, type ActivityDef } from '../da
 import { archetypeDef } from '../data/archetypes';
 import { FORM_IDS, SKILLS, SKILL_BY_ID } from '../data/skills';
 import { selectPlanForms } from '../features/routines/selectors';
+import type { TrialsProjection } from '../state/trialsProjection';
+import { trialsLines } from './routineEditor';
 import { PRIME_H } from '../data/ageing.config';
 import { SPECIES_BY_ID, speciesDef } from '../data/species';
 import { FACTIONS, NPC_ROLES, SPECIES as SPECIES_IDS } from '../data/entities.config';
@@ -48,6 +50,8 @@ export interface SidePanelProps {
   campaignName: string;
   history: readonly TurnRecord[];
   tab: PanelTab;
+  /** The Initiate Trials' projection on the active routine (m9-playtest2b item 3, D-651). */
+  trials?: TrialsProjection | null | 'pending';
   busy: boolean;
   debugRequests: readonly DebugRequest[];
   summaryLog: readonly SummaryOutcome[];
@@ -312,6 +316,7 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       ...(trials.some((t) => t !== 'initiate') && trials.every((t) => t === 'initiate' || (selectTrialBlock(s, t) !== null && !s.ranks.trials[t]))
         ? [el('div', { class: 'hint', text: 'The Knight Trials: not open to you yet.' })]
         : trials.map(trialRow)),
+      ...(s.ranks.rank === 'initiate' ? trialsLines(p.trials) : []),
       // The Padawan path (m9-padawan-path, D-604 to D-607): the Gathering, the build, the tournament, the master's reason.
       ...padawanPathRows(s, send, p.busy, playTrial),
       s.ranks.pendingChoice

@@ -11,12 +11,15 @@ import { selectDaysUntilTrialsOpen, selectRank } from '../features/ranks/selecto
 import { EFFORTS, type LockedBlock, type Priority, type Routine } from '../features/routines/selectors';
 import type { GameState } from '../state/gameState';
 import type { RoutinePreview } from '../state/routinePreview';
+import type { TrialsProjection } from '../state/trialsProjection';
 import { el } from './dom';
 
 export interface RoutineEditorProps {
   state: GameState;
   draft: Routine;
   preview: RoutinePreview | null;
+  /** When the Initiate Trials open on this routine (m9-playtest2b item 3, D-651); 'pending' while it runs; absent or null: none. */
+  trials?: TrialsProjection | null | 'pending';
   busy: boolean;
   /** Set when the draft differs from the saved routine. */
   dirty: boolean;
@@ -29,6 +32,13 @@ export interface RoutineEditorProps {
   /** Saves the draft (if changed) and starts a montage or time skip of `days`. */
   /** `label`: the skip's own name ("Skip until the Trials open", m9-playtest2 item 4). */
   startJump(span: JumpSpan, label?: string): void;
+}
+
+/** The Trials projection's lines (item 3). */
+export function trialsLines(t: TrialsProjection | null | 'pending' | undefined): HTMLElement[] {
+  if (!t) return [];
+  if (t === 'pending') return [el('div', { class: 'hint', text: 'Working out when the Initiate Trials open on this routine…' })];
+  return [el('div', { class: 'k', text: t.line }), ...(t.warning ? [el('div', { class: 'warn-line', text: `⚠ ${t.warning}` })] : [])];
 }
 
 const WEIGHTS: [number, string][] = [
@@ -232,6 +242,7 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
         ? [el('div', { class: 'error', text: pv.error ?? 'invalid routine' })]
         : [
             el('div', { class: 'k', text: pv.split }),
+            ...trialsLines(p.trials),
             ...pv.warnings.map((w) => el('div', { class: 'warn-line', text: `⚠ ${w}` })),
             el('div', { class: 'k', text: 'A typical training day' }),
             ...pv.typicalDay.map((it) =>

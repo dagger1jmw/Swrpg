@@ -35,7 +35,7 @@ function train(s: GameState, activityId: string, extra: Record<string, unknown> 
 
 describe('fundamentals transfer at run time (D-119)', () => {
   // m9-playtest2 item 3 (D-636): the transfer is spread over the form's first 20 hours, 1/20 of it each hour; the total unchanged.
-  it('a new form (Makashi, with a teacher) moves 1/20 of the way to 0.75 x the highest form each hour for 20 h, outside the pace window', () => {
+  it('a new form (Makashi, with a teacher) moves 1/FORM_TRANSFER_HOURS of the way to 0.75 x the highest form each hour (5 h since D-649), outside the pace window', () => {
     const s0 = padawan();
     expect(s0.progression.formsStarted.sort()).toEqual(['ataru', 'shiiCho', 'soresu']);
     const highest = s0.progression.skills['shiiCho']!.xp;
@@ -48,7 +48,7 @@ describe('fundamentals transfer at run time (D-119)', () => {
     expect(first.state.progression.formRamp?.['makashi']?.hours).toBe(1);
     // The pace window holds only the session's credited XP, not the transfer.
     expect(windowSums(first.state.progression.paceWindow['makashi'], first.state.clock.now.day).xp).toBeCloseTo(credited, 3); // kept to 0.001 (opt-1 F)
-    expect(first.plan.ok && first.plan.card.notes.some((n) => /fundamentals transfer: Makashi 1 of 20 h/.test(n))).toBe(true);
+    expect(first.plan.ok && first.plan.card.notes.some((n) => /fundamentals transfer: Makashi 1 of 5 h/.test(n))).toBe(true);
 
     let s = first.state;
     let total = transfer;
