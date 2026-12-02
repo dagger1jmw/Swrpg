@@ -257,7 +257,8 @@ export function renderRoutineEditor(p: RoutineEditorProps): HTMLElement[] {
 
   // Save and start
   const custom = el('input', { attrs: { type: 'number', min: '1', max: '3680', value: '92', 'aria-label': 'Days' } });
-  const trialsDays = selectDaysUntilTrialsOpen(s);
+  // The same estimate as the card's projection (m9-playtest7 item 3).
+  const trialsDays = selectDaysUntilTrialsOpen(s, p.trials && p.trials !== 'pending' ? p.trials.openAge : undefined);
   const actions = el('div', { class: 'card' }, [
     el('div', { class: 'train-row' }, [el('button', { text: 'Save routine', on: { click: () => p.save(r) } })]),
     el('div', { class: 'card-title' }, [el('strong', { text: 'Skip ahead with this routine' })]),

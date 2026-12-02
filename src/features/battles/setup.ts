@@ -33,6 +33,7 @@ import { MOD_BATTLE } from '../../data/shipLife.config';
 import { hereWorld } from '../ships';
 import { selectShipAt } from '../ships/selectors';
 import type { OwnedShip } from '../ships/selectors';
+import { selectSideWar } from '../duty/selectors';
 
 /**
  * The character's own ship for a battle (m8-ship-life): one of the ships slice's, usable here (docked at this world or with no
@@ -176,7 +177,9 @@ export function parseShips(text: string, faction: string, year: number): ParsedS
       .flatMap(([k, words]) => words.filter((w) => chunk.includes(w)).map((w) => ({ k, n: w.length })))
       .sort((a, b) => b.n - a.n)[0]?.k;
     if (!kind) {
-      if (/\b(ship|ships|vessel|craft)\b/.test(chunk)) errors.push(`"${chunk}" names no class or kind of ship`);
+      // A ship in no word the engine knows (m9-playtest7 item 1): the nearest generic kind for the side, a corvette-sized one,
+      // never a refusal.
+      if (/\b(ship|ships|vessel|vessels|craft|boat|boats)\b/.test(chunk)) ships.push({ classId: pickClass(faction, year, ['corvette']).id, count: Math.max(1, count) });
       continue;
     }
     const kinds = kind === 'frigate' ? ['frigate', 'corvette'] : kind === 'starDestroyer' ? ['starDestroyer', 'battlecruiser', 'heavyCruiser'] : [kind];
@@ -268,6 +271,12 @@ export function standingForceHere(s: GameState): StandingForce | null {
 }
 
 /** A side's info from what is known. */
+/** A side's forces in words (m9-playtest7 item 7: "the underworld ships"): the Republic's, pirates, the Empire's. */
+const FORCE_WORD: Readonly<Record<string, string>> = { republic: 'Republic', jediOrder: 'Republic', sithEmpire: 'Imperial', sith: 'Sith', underworld: 'pirate', mandalorians: 'Mandalorian', independent: 'independent', civilian: 'civilian' };
+export const forceWord = (faction: string): string => FORCE_WORD[faction] ?? faction;
+/** A ship fight, not a fleet battle (m9-playtest7 item 7): no more than this many ships in all at the start (invented). */
+export const SHIP_FIGHT_MAX = 6;
+
 export function sideOf(name: string, faction: string, kind: string, commander: Commander): Omit<SideInfo, 'commanderGone'> {
   return { name, faction, kind, commander, firstOfficer: { name: 'the first officer', tactics: Math.max(genericCrew(kind), commander.tactics - FIRST_OFFICER_GAP) } };
 }
@@ -371,7 +380,7 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const ownClassId = ownAny && armed(cls(ownAny)) ? ownAny : null;
   const commanderNpc = p.commanderRef && selectNpc(s, p.commanderRef) ? p.commanderRef : null;
   const enemyCmd = commanderOf(s, againstForce ? (Object.values(s.npcs.byId).find((n) => n.canonId === force!.commanderCanonId)?.id ?? null) : commanderNpc, againstForce ? force!.commander : 'the enemy commander', enemyKind);
-  const enemy = sideOf(againstForce ? force!.name : `the ${enemyFaction === 'sithEmpire' ? 'Imperial' : enemyFaction} ships`, enemyFaction, enemyKind, enemyCmd);
+  const enemy = sideOf(againstForce ? force!.name : `the ${forceWord(enemyFaction)} ships`, enemyFaction, enemyKind, enemyCmd);
   const rng = seedRng(`${s.meta.campaignId}:${id}:${s.meta.turn}`);
   const place = { placeId: loc?.id ?? null, placeName: loc?.name ?? 'open space' };
   const stakes = 'lethal' as const;
@@ -419,8 +428,10 @@ export function setupFromProposal(s: GameState, p: Proposal, id: string): { setu
   const me = selectCharacter(s).name;
   // The wound's penalty on the player's command (D-527; opt-2), read when the battle is set up.
   const myTactics = selectPerformance(s, 'tactics') * (1 - selectWoundPenalty(s, 'tactics'));
-  const playerCmd = commands ? { name: me, npcId: null, tactics: myTactics, traits: [], jedi: selectCharacter(s).path === 'jedi' } : commanderOf(s, admiralNpc?.id ?? null, flagRec?.commander ?? (cw ? 'the admiral' : 'the fleet commander'), 'navy');
-  const player = sideOf(commands ? `${me}'s fleet` : `the ${mine === 'jediOrder' ? 'Republic' : mine} fleet`, mine, 'navy', playerCmd);
+  // A handful of ships is a ship fight under the senior captain, not a fleet (m9-playtest7 item 7).
+  const fight = !commands && selectSideWar(s) === null && playerShips.length + enemyShips.length <= SHIP_FIGHT_MAX;
+  const playerCmd = commands ? { name: me, npcId: null, tactics: myTactics, traits: [], jedi: selectCharacter(s).path === 'jedi' } : commanderOf(s, admiralNpc?.id ?? null, flagRec?.commander ?? (cw ? 'the admiral' : fight ? 'the senior captain' : 'the fleet commander'), 'navy');
+  const player = sideOf(commands ? `${me}'s fleet` : `the ${forceWord(mine)} ${fight ? 'ships' : 'fleet'}`, mine, 'navy', playerCmd);
   // A Jedi General aboard advises (m9-jedi-command2); the naval chain below the commander is the first officer, then each other
   // capital ship's captain (the side's ordinary crew level).
   // Outside the Clone Wars only on a mission or posting as alongside or attached, at a penalty (m9-jedi-command3).

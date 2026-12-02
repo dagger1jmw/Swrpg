@@ -102,6 +102,10 @@ export interface Battle {
   player: SideInfo;
   enemy: SideInfo;
   /** The player's ship: their fighter or freighter, or the capital ship they are aboard. */
+  /** A handful of ships, no fleet (m9-playtest7 item 7): its panel reads "Ship fight", never "Fleet battle". */
+  shipFight?: boolean;
+  /** Where the player was when the battle began (m9-playtest7 item 6): they go back there after it unless aboard their own ship. */
+  fromPlaceId?: string | null;
   ownShipId: string;
   /** Freighter crew and wingmen on the player's flyer (dogfights). */
   flyer: { wingman: boolean; forceOrDroid: boolean; engineer: boolean; gunners: number[]; repairBy: 'player' | 'droid' | 'crew' | null; mods?: { source: string; value: number }[] };
@@ -169,6 +173,9 @@ export interface Battle {
   /** An NPC Jedi Knight or Master aboard when the player is not advising (m9-jedi-command3): the same rules, decided by the code. */
   npcAdvisor?: Advisor | null;
 }
+
+/** What a fleet-scale battle is called (m9-playtest7 item 7): a ship fight with a handful of ships, else a fleet battle. */
+export const fleetWord = (b: Pick<Battle, 'shipFight'>): string => (b.shipFight ? 'Ship fight' : 'Fleet battle');
 
 /** A name's possessive (m9-playtest6 item 10: "the Republic ships's"): "the Republic ships'", "Fury 2's". */
 export const possessive = (name: string): string => (/s$/i.test(name.trim()) ? `${name.trim()}'` : `${name.trim()}'s`);
@@ -664,17 +671,17 @@ export function battleMenu(b: Battle, cond: CommanderCondition = FIT): BattleMen
   else if (b.tactics?.recognised.includes(theirNow)) known.push(`their formation: ${FORMATION_LABEL[theirNow]} (recognised: +${FLEET.intel})`);
   else known.push('their formation: not known (scouts or sensor ships would show it)');
   const now = `Round ${f.round} · ${FORMATION_LABEL[formationNow(f.a)]}${f.a.reform ? ` (reforming, ${f.a.reform.rounds} round${f.a.reform.rounds === 1 ? '' : 's'})` : ''} · range ${f.range}`;
-  if (fliesInFleet(b) && !b.out) return { title: 'Fleet battle: your engagement', now, known, options: engageOptions(b), watching: false };
-  if (commanding(b) && !commandPassing(b, cond)) return { title: 'Fleet battle: your command', now: b.advisor?.tookCommand ? `${now} · in command for this battle only` : now, known, options: markSeen(b, [...fleetOptions(f).filter((o) => o.group !== 'formation' || knows(b, o.orders.formation ?? 'exchange')), ...earlyEvacOption(b)]), watching: false };
+  if (fliesInFleet(b) && !b.out) return { title: `${fleetWord(b)}: your engagement`, now, known, options: engageOptions(b), watching: false };
+  if (commanding(b) && !commandPassing(b, cond)) return { title: `${fleetWord(b)}: your command`, now: b.advisor?.tookCommand ? `${now} · in command for this battle only` : now, known, options: markSeen(b, [...fleetOptions(f).filter((o) => o.group !== 'formation' || knows(b, o.orders.formation ?? 'exchange')), ...earlyEvacOption(b)]), watching: false };
   // Out of the fight (m8-audit A4): the first officer commands; the player may stay at their post instead.
-  if (b.woundedOut || commandPassing(b, cond)) return { title: 'Fleet battle: command has passed', now: `${now} · ${b.player.firstOfficer.name} commands${b.medicReached ? '; you are in the medical bay' : ''}`, known, options: stayOption(b, cond), watching: true };
+  if (b.woundedOut || commandPassing(b, cond)) return { title: `${fleetWord(b)}: command has passed`, now: `${now} · ${b.player.firstOfficer.name} commands${b.medicReached ? '; you are in the medical bay' : ''}`, known, options: stayOption(b, cond), watching: true };
   if (advising(b)) {
     const offer = b.advisor!.offer;
     const now2 = `${now} · you advise (followed ${b.advisor!.followed} of ${b.advisor!.given})`;
-    if (offer) return { title: `Fleet battle: ${offer.by} offers you command`, now: now2, known, options: [...offerOptions(offer), ...adviceOptions(b)], watching: false };
-    return { title: `Fleet battle: aboard, ${b.player.commander.name} commands`, now: now2, known, options: adviceOptions(b), watching: false };
+    if (offer) return { title: `${fleetWord(b)}: ${offer.by} offers you command`, now: now2, known, options: [...offerOptions(offer), ...adviceOptions(b)], watching: false };
+    return { title: `${fleetWord(b)}: aboard, ${b.player.commander.name} commands`, now: now2, known, options: adviceOptions(b), watching: false };
   }
-  return { title: b.out ? 'Fleet battle: it goes on without you' : `Fleet battle: under ${b.player.commander.name}`, now, known, options: earlyEvacOption(b), watching: true };
+  return { title: b.out ? `${fleetWord(b)}: it goes on without you` : `${fleetWord(b)}: under ${b.player.commander.name}`, now, known, options: earlyEvacOption(b), watching: true };
 }
 
 // ---- a Jedi General aboard (m9-jedi-command2) ----

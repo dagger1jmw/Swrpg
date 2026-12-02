@@ -11,6 +11,8 @@ import { nextFloat, type RngState } from '../../engine/rng';
 import type { Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { HealthSlice } from './health';
+import { selectAtHome, selectAtPlace, selectMasterPresent } from '../duty/selectors';
+import { selectLocationChain } from '../locations/selectors';
 
 const LOST: readonly string[] = ['lostHand', 'lostArm', 'lostLeg'];
 const sevAt = (s: Severity): number => SEVERITIES.indexOf(s);
@@ -27,6 +29,27 @@ export function markCare(w: Wound, level: CareLevel, operator: number | undefine
   const op = best === level && (w.care !== level || (operator ?? defaultOperator(level)) > (w.operator ?? 0)) ? (operator ?? defaultOperator(level)) : w.operator;
   const { infected: _i, ...rest } = w;
   return { ...rest, treated: true, ...(w.depth === 'bone' ? { set: true } : {}), care: best, ...(op !== undefined ? { operator: op } : {}) };
+}
+
+/** Places where field medics or healers are at hand (m9-playtest7 item 5; invented list). */
+const CARE_PLACE = /\b(?:fleet|forward|military|army|naval|republic|imperial)\s+base\b|\bgarrison\b|\boutpost\b|\bbarracks\b|\bmedcenter\b|\bmedbay\b|\bmedical\b|\bhospital\b|\bhalls of healing\b|\bjedi temple\b/i;
+
+/**
+ * Who dresses the wounds today, or null (m9-playtest7 item 5): the home base (the Temple's healers), a posting's or mission's base,
+ * a fleet base, garrison or medical place, or the master at the Padawan's side. Never while a prisoner. Read straight from state.
+ */
+export function careAtHand(s: GameState): string | null {
+  if (s.world?.captivity) return null;
+  if (selectAtHome(s)) return 'at your home base';
+  const p = s.duty?.posting;
+  if (p && selectAtPlace(s, p.base)) return `at ${p.base.name}`;
+  const m = s.duty?.status === 'mission' ? s.duty.mission : null;
+  if (m && selectAtPlace(s, m.base)) return `at ${m.base.name}`;
+  const chain = selectLocationChain(s, s.locations.currentId).map((l) => l.name);
+  const place = chain.find((n) => CARE_PLACE.test(n));
+  if (place) return `at ${place}`;
+  if ((s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice') && s.ranks.masterId && s.npcs.byId[s.ranks.masterId]?.status === 'active' && selectMasterPresent(s)) return 'by your master';
+  return null;
 }
 
 /** The severity the treatment roll is made against: a stabilized mortal is mortal; a deep cut its depth's severity. */

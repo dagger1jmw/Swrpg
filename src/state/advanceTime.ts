@@ -37,6 +37,7 @@ export function advanceTime<S extends BaseState>(registry: Registry<S>, initial:
       endsDay: seg.endsAtMidnight,
       occupation: adv.occupation ?? 'rest',
       jump: adv.jump === true,
+      ...(adv.longJump ? { longJump: true } : {}),
     };
     state = { ...state, clock: setClockNow(state.clock, seg.to) };
     elapsed += seg.seconds;

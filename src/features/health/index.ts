@@ -17,7 +17,7 @@ import { AID_CONDITIONS, SURGERY_PROCEDURES, type CareLevel, type SurgeryProcedu
 import { SEVERITIES, SEVERITY_FROM_W, SUPPRESSION_FORCE_LIMIT, SUPPRESSION_POWERS, TRAIN_INJURED_WORSEN_CHANCE } from '../../data/health.config';
 import { nextFloat, type RngState } from '../../engine/rng';
 import { locationPenalty, suppressionCrashMental } from '../../engine/wounds';
-import { healAll, markCare, riskDay, surgery } from './medicine';
+import { careAtHand, healAll, markCare, riskDay, surgery } from './medicine';
 import { dyingMinutes, isDying, killsWhileDying, stabilize, type Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent } from '../../state/types';
@@ -421,6 +421,13 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
     const day = Math.floor(step.toAbs / 86_400);
     const medical = slice.care !== null;
     const mult = healMultiplier({ care: medical ? 'medical' : 'none' });
+    // Infection needs neglect (m9-playtest7 item 5: a wound infected at the Devaron fleet base): where care is at hand the wounds are
+    // dressed before the day's risks, so only a wound left untreated in the field, captive or alone carries them.
+    const helper = careAtHand(ctx.state);
+    if (helper && (next.wounds as Wound[]).some((w) => !w.treated && !(w.severity === 'mortal' && !w.stabilized))) {
+      next = { ...next, wounds: (next.wounds as Wound[]).map((w) => (w.treated || (w.severity === 'mortal' && !w.stabilized) ? w : markCare(w, 'field', undefined))) };
+      notices.push(`Your wounds are dressed (${helper}).`);
+    }
     const risk0 = riskDay(next, selectSpeciesId(ctx.state), day, selectMaxVitality(ctx.state), ctx.state.meta.rngState);
     // Training the injured part (health §7; opt-2 E2): the day it was trained it heals at half the rate (HEAL_MULT.trainingInjured)
     // and may get worse (TRAIN_INJURED_WORSEN_CHANCE): one band up, its healing kept as a share.

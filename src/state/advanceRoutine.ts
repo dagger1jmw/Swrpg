@@ -87,7 +87,7 @@ function homeDayStop(s: GameState, freeDay: boolean, setting: boolean): string |
   return null;
 }
 
-export function advanceByRoutine(registry: Registry<GameState>, initial: GameState, opts: { untilAbs: number; reason: string; jump?: boolean; rest?: boolean; homeDays?: boolean }): RoutineAdvanceResult {
+export function advanceByRoutine(registry: Registry<GameState>, initial: GameState, opts: { untilAbs: number; reason: string; jump?: boolean; rest?: boolean; homeDays?: boolean; longJump?: boolean }): RoutineAdvanceResult {
   const jump = opts.jump ?? true;
   const firstDay = initial.clock.now.day;
   let state = initial;
@@ -114,7 +114,7 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
   const pass = (seconds: number, occupation: Occupation, why: string): boolean => {
     const secs = Math.round(seconds);
     if (secs <= 0) return true;
-    const r = advanceTime(registry, state, { seconds: secs, reason: why, source: 'turnDraft', occupation, jump });
+    const r = advanceTime(registry, state, { seconds: secs, reason: why, source: 'turnDraft', occupation, jump, ...(opts.longJump ? { longJump: true } : {}) });
     state = r.state;
     applied.push(...r.applied);
     rejected.push(...r.rejected);

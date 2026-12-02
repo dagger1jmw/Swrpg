@@ -215,7 +215,7 @@ export function selectHomeDayLine(s: GameState): string | null {
 }
 
 /** Re-exports for the world feature and the turn (features read each other through selectors). */
-export { mapWorldName, sameNamed, selectAtHome, selectCompanionIds, selectCurrentWorld, selectDutySide, selectHomeBase, selectMasterPresent, selectMasterTeacherHere, selectNpcAway, selectNpcHere, selectSides, selectWithIds, selectWorldOf, touchesCharacter } from './home';
+export { mapWorldName, sameNamed, selectAtHome, selectAtPlace, selectCompanionIds, selectCurrentWorld, selectDutySide, selectHomeBase, selectMasterPresent, selectMasterTeacherHere, selectNpcAway, selectNpcHere, selectSides, selectWithIds, selectWorldOf, touchesCharacter } from './home';
 /** The mission rules the turn reads (m9-missions B; features read each other, and the turn reads them, through selectors). */
 export { allyBonus, masterSceneHelp, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, fitWorldToType, frontsFor, missionBase, warFrontWorld, pickMissionType, pickWorld, postingFor, selectSideWar, stageFoeCount, woundVerdict, worldOpen } from './missions';
 export { allHandsNow, allHandsWorld } from './rules';

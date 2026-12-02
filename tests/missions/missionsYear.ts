@@ -16,17 +16,20 @@ import { testStartInput, type TestStartArchetype } from '../../src/turn/testStar
 import type { Job } from '../support/parallelRuns';
 import { dutyWithdrawals, playDutyTurn } from '../support/dutyPlayer';
 import { LONG_BOUT } from '../../src/data/progression.config';
+import { selectStanding } from '../../src/features/ranks/selectors';
 
 export const SEEDS = Number(process.env['SEEDS'] ?? 20);
 const DAYS = 365;
 const skip = (days: number) => intentSchema.parse({ actionType: 'train', targets: [], references: [], unknownNames: [], requestedPacing: days >= 7 ? 'timeSkip' : 'montage', requestedSpan: { amount: days, unit: 'days' } });
 export const ERAS: Record<string, { year: number }> = { peace: { year: 500 }, limited: { year: 1035 }, total: { year: 3661 } };
-export const WHO: Record<string, { rank: 'knight' | 'master' | 'padawan'; age: number; archetype: TestStartArchetype; powerful?: boolean; master?: boolean }> = {
+export const WHO: Record<string, { rank: 'knight' | 'master' | 'padawan'; age: number; archetype: TestStartArchetype; powerful?: boolean; master?: boolean; lapseEvery?: number }> = {
   knight: { rank: 'knight', age: 30, archetype: 'jediGuardian' },
   consularKnight: { rank: 'knight', age: 30, archetype: 'jediConsular' },
   powerfulKnight: { rank: 'knight', age: 34, archetype: 'jediGuardian', powerful: true },
   master: { rank: 'master', age: 50, archetype: 'jediGuardian' },
   padawan: { rank: 'padawan', age: 16, archetype: 'jediGuardian', master: true },
+  // m9-playtest7 item 11: the same Padawan, letting one mission in three lapse (skipping on instead of playing it).
+  padawanLapse: { rank: 'padawan', age: 16, archetype: 'jediGuardian', master: true, lapseEvery: 3 },
 };
 
 async function start(who: string, era: string, seed: string): Promise<GameState> {
@@ -73,6 +76,10 @@ export interface Year {
   gapsHome: number[];
   /** Mission types assigned (A11: the weights lean toward the path). */
   types: Record<string, number>;
+  /** m9-playtest7 item 11: the Order standing at the start and the end of the year, and the missions let lapse. */
+  standingFrom?: number;
+  standingTo?: number;
+  lapsed?: number;
   /** m9-tune2: the duty player's withdrawals (tried, got away), and bouts (fights) and those past 10 exchanges. */
   withdrawTried?: number;
   withdrawAway?: number;
@@ -101,12 +108,22 @@ export async function year(who: string, era: string, i: number): Promise<Year> {
   let leaveNow = false;
   let lastEnd: { day: number; front: boolean } | null = null;
   const w0 = { ...dutyWithdrawals };
+  y.standingFrom = selectStanding(s);
+  y.lapsed = 0;
+  const lapseEvery = WHO[who]!.lapseEvery ?? 0;
+  const lapsing = new Set<string>();
   y.bouts = 0;
   y.longBouts = 0;
   for (let guard = 0; guard < 4000 && s.clock.now.day - t0 < DAYS; guard++) {
     y.turns++;
     const before = s;
-    let r = playDutyTurn(s);
+    // Every lapseEvery-th mission is let lapse: the player skips on instead of playing it.
+    const cur = s.duty.mission;
+    if (lapseEvery && cur && !seen.has(`lapse-check:${cur.id}`)) {
+      seen.add(`lapse-check:${cur.id}`);
+      if ((s.duty.record.missions + 1) % lapseEvery === 0) lapsing.add(cur.id);
+    }
+    let r = cur && lapsing.has(cur.id) ? null : playDutyTurn(s);
     if (!r) {
       r = resolveTurn(REGISTRY, s, skip(Math.max(1, DAYS - (s.clock.now.day - t0))));
       if (r.state.clock.now.day === s.clock.now.day && r.state.duty === s.duty && !r.state.combat.active && !r.state.battles.planning) r = resolveTurn(REGISTRY, r.state, skip(1));
@@ -151,6 +168,7 @@ export async function year(who: string, era: string, i: number): Promise<Year> {
       if (seen.has(h.id + h.startDay)) continue;
       seen.add(h.id + h.startDay);
       y.missions++;
+      if (lapsing.has(h.id)) y.lapsed = (y.lapsed ?? 0) + 1;
       if (h.outcome === 'success') y.success++;
       else if (h.outcome === 'failure') y.failure++;
       else y.cutShort++;
@@ -160,6 +178,7 @@ export async function year(who: string, era: string, i: number): Promise<Year> {
     }
   }
   y.chains = s.duty.record.chains;
+  y.standingTo = selectStanding(s);
   y.longestAway = Math.max(y.longestAway, s.clock.now.day - lastTemple);
   // Failures with no log line found (a capped log) count as complications.
   while (y.failWhy.length < y.failure) y.failWhy.push('complications');
@@ -215,6 +234,8 @@ export function summarize(ys: readonly Year[]): Record<string, unknown> {
     lengthPosted: posted.length ? `${pct(posted, 0.1)} / ${pct(posted, 0.5)} / ${pct(posted, 0.9)} (n ${posted.length})` : '-',
     daysOffFront: gapsFront.length ? `${pct(gapsFront, 0.1)} / ${pct(gapsFront, 0.5)} / ${pct(gapsFront, 0.9)} (n ${gapsFront.length})` : '-',
     // m9-playtest6 item 7: every gap between assignments, at the front and at home together.
+    // m9-playtest7 item 11: the Order standing over the year (start, end, and the missions let lapse).
+    standing: ys[0]?.standingFrom !== undefined ? `${pct(ys.map((y) => y.standingFrom ?? 0), 0.5)} -> ${pct(ys.map((y) => y.standingTo ?? 0), 0.5)} (end ${Math.min(...ys.map((y) => y.standingTo ?? 0))}-${Math.max(...ys.map((y) => y.standingTo ?? 0))}); lapsed ${pct(ys.map((y) => y.lapsed ?? 0), 0.5)}` : '-',
     daysOffAll: gapsFront.length + gapsHome.length ? `${pct([...gapsFront, ...gapsHome], 0.1)} / ${pct([...gapsFront, ...gapsHome], 0.5)} / ${pct([...gapsFront, ...gapsHome], 0.9)} (n ${gapsFront.length + gapsHome.length})` : '-',
     daysOffHome: gapsHome.length ? `${pct(gapsHome, 0.1)} / ${pct(gapsHome, 0.5)} / ${pct(gapsHome, 0.9)} (n ${gapsHome.length})` : '-',
     types,

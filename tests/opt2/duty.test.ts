@@ -16,6 +16,9 @@ import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { resolveTurn } from '../../src/turn/resolve';
 import { at, base } from '../support/schemaSituations';
+import { runDevCommand } from '../../src/turn/devCommands';
+/** A mission away from base (m9-playtest7: the duty roll's strike may now be on the posting's own front). */
+const awayMission = (s: GameState): GameState => runDevCommand(REGISTRY, { ...s, character: { ...s.character, testCharacter: true } }, '/mission start investigation Corellia').state;
 
 const skip = (days: number) => intentSchema.parse({ actionType: 'train', targets: [], references: [], unknownNames: [], requestedPacing: days >= 7 ? 'timeSkip' : 'montage', requestedSpan: { amount: days, unit: 'days' } });
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' = 'ai') => applyEvents(REGISTRY, s, events, { source });
@@ -96,7 +99,7 @@ describe('D1: duty status, owned by the code', () => {
   });
 
   it('a mission ends when the character comes back to base after reaching the target (with the work undone: a failure)', () => {
-    const { s } = untilAssigned(base());
+    const s = awayMission(base());
     const m = s.duty.mission!;
     const there = ev(ev(s, [{ type: 'locationIntroduced', name: m.targetWorld, kind: 'planet', region: 'Mid Rim', description: '', moveHere: true }], 'engine').state, [{ type: 'missionArrived', where: 'target' }], 'engine').state;
     const away = later(there);
@@ -171,7 +174,8 @@ describe('D5: home days', () => {
   });
 
   it('no home day on a mission', () => {
-    const { s } = untilAssigned(base());
+    // A mission not yet set out for (one on site would lapse on a skip: m9-playtest7 item 2).
+    const s = awayMission(base());
     // Five days (a mission never set out for goes to someone else after seven, m9-missions B4).
     const r = resolveTurn(REGISTRY, s, skip(5), { homeDays: true });
     expect(r.state.duty.status).toBe('mission');

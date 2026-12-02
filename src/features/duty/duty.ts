@@ -100,6 +100,8 @@ export const missionSchema = z.object({
   command: missionCommandSchema.nullable().optional(),
   /** The command role (m9-jedi-command2); absent in saves made before it (read from the assignment then). */
   role: missionRoleSchema.nullable().optional(),
+  /** The stage whose "the mission needs you" stopped a skip (m9-playtest7 item 2): it stops once; a later skip lets the mission lapse. */
+  waitTold: z.number().int().optional(),
 });
 export type Mission = z.infer<typeof missionSchema>;
 
@@ -155,6 +157,8 @@ export const dutySliceSchema = z.object({
   /** Away from the posting after leave (m9-playtest5 item 5): the first midnight found away, and whether the summons went out. */
   /** days (m9-playtest6 item 3): the midnights counted away so far (days on the way to a new posting are not); absent in older saves. */
   absent: z.object({ since: z.number().int(), summoned: z.boolean(), days: z.number().int().min(0).optional() }).nullable().optional(),
+  /** The day the master or the Order fetched the character back to the posting (m9-playtest7 item 9): that turn's skip is over. */
+  fetchedDay: z.number().int().optional(),
   /** /allhands on|off (m9-missions A6, dev only): all hands on deck for the character's side, whatever the timeline says. */
   devAllHands: z.boolean().optional(),
   /** Duty switched off: a harness that measures the training routine alone (the lifetime runs). Never set in play. */

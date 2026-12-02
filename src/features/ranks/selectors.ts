@@ -311,7 +311,13 @@ export function selectAheadYears(s: GameState): number | null {
  * age, the bound; the skip stops on the day every requirement is met, with the notice. Null when they are open, passed, or not this
  * character's.
  */
-export function selectDaysUntilTrialsOpen(s: GameState): number | null {
+/**
+ * The days a "Skip until the Trials open" plans. With the Rank card's projection (`openAge`, projectInitiateTrials on the routine),
+ * the skip plans to that age and a week more (m9-playtest7 item 3: at age 7 the skip planned 2,208 days, to the Service Corps bound,
+ * while the card said about 11.3): one source for both. Without it, the bound. Either way the Trials notice stops it.
+ */
+export const TRIALS_SKIP_MARGIN_DAYS = 7;
+export function selectDaysUntilTrialsOpen(s: GameState, openAge?: number | null): number | null {
   if (s.ranks.rank !== 'initiate' || s.ranks.corps !== null || selectHasFlag(s, 'initiateTrialsPassed')) return null;
   if (selectTrialBlock(s, 'initiate') === null) return null;
   // The gates are training ages; the skip's days are calendar days (ageFromTraining converts back, D-603).
@@ -321,6 +327,7 @@ export function selectDaysUntilTrialsOpen(s: GameState): number | null {
   // m9-playtest2 item 4 (D-637): the skip runs until every requirement is met, not a fixed span: it stops on the Trials notice (the
   // ranks feature's interruption), so its end is only the bound, the Service Corps age. A second press after any other stop goes on
   // the same way.
+  if (openAge !== undefined && openAge !== null && openAge > age) return Math.min(toCorps, Math.max(1, Math.ceil((openAge - age) * DAYS_PER_YEAR) + TRIALS_SKIP_MARGIN_DAYS));
   return toCorps;
 }
 

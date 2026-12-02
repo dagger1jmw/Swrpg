@@ -395,6 +395,10 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const world = PLANETS.find((p) => p.name.toLowerCase() === String(e['world']).trim().toLowerCase());
         if (!world) return { reject: `${String(e['world'])} is not a world on the map` };
         if (!worldOpen(s, world.name)) return { reject: `${world.name} is not open to the character by the travel rules (closed this year, or off the charted routes)` };
+        // A strike or a battle in a war goes to its fronts (m9-playtest7 item 10).
+        const def = MISSION_TYPES[String(e['missionType'])]!;
+        const fitted = fitWorldToType(s, def, world.name, 0);
+        if (fitted.world !== world.name || fitted.type.id !== def.id) return { reject: `${def.name} in this war goes to its fronts this year, and ${world.name} is not one (a rescue or a job against criminals may go anywhere)` };
         return { slice: { ...slice, proposal: { type: String(e['missionType']), world: world.name, why: String(e['why']) }, proposalDay: day }, notes: [`the code will assign it: ${MISSION_TYPES[String(e['missionType'])]!.name} on ${world.name}`] };
       },
     },
@@ -499,7 +503,18 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         emit.push({ type: 'missionOutcome', outcome: 'failure', why: 'the deadline passed' });
         notices.push(`Duty: ${short(m)} has failed: the deadline passed.`);
       }
-      const interrupt = !emit.length && stageNeedsPlayer(m) ? `The mission needs you: ${m.stages[m.current]!.label}` : undefined;
+      // A stage that needs the player stops a skip once (m9-playtest7 item 2: "The mission needs you" stopped every skip, about 9
+      // calls): the stop offers going to it or letting it lapse; a skip after that lets the mission lapse and runs on.
+      let interrupt: string | undefined;
+      if (!emit.length && step.jump && stageNeedsPlayer(m)) {
+        if (m.waitTold !== m.current) {
+          next = { ...next, mission: { ...m, waitTold: m.current } };
+          interrupt = `The mission needs you: ${m.stages[m.current]!.label}`;
+        } else if (step.endsDay) {
+          emit.push({ type: 'missionEnded', how: 'let lapse: given to someone else', outcome: 'failure' });
+          notices.push(`Duty: you let ${short(m)} lapse; it is given to someone else.`);
+        }
+      }
       return { slice: next, ...(emit.length ? { emit, notices } : {}), ...(interrupt ? { interrupt } : {}) };
     }
 
@@ -525,7 +540,9 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       const neverReported = p.arrived === false;
       const enRoute = neverReported && p.enRouteUntil !== undefined && day <= p.enRouteUntil;
       if (!next.leave && !atBase && !enRoute) {
-        const absent0 = next.absent ?? { since: neverReported ? p.sinceDay : day, summoned: false };
+        // Never reported: the days since the posting, not counting its own day (m9-playtest7 item 8: posted on day 2, the summons came
+        // on day 4 saying "3 days").
+        const absent0 = next.absent ?? { since: neverReported ? p.sinceDay + 1 : day, summoned: false };
         const daysAway = (absent0.days ?? day - absent0.since) + 1;
         const absent = { ...absent0, days: daysAway };
         const nextLeaveDay = p.nextLeaveDay + 1;
@@ -540,7 +557,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
           const move: GameEvent = placeId ? { type: 'locationChanged', locationRef: placeId } : { type: 'locationIntroduced', name: w?.name ?? p.base.planet, kind: 'planet', region: w?.region || 'Outer Rim Territories', description: '', moveHere: true };
           emit.push(move, { type: 'orderStandingLost', cause: `${daysAway} days away from the posting to ${p.front}; fetched back`, points: Math.min(50, points) });
           notices.push(`Duty: ${who} comes to fetch you back to ${p.base.name} (${p.front}) after ${daysAway} days away from your posting; standing -${points}.`);
-          return { slice: { ...next, absent: null }, emit, notices, interrupt: `${who} comes to fetch you back to ${p.base.name}` };
+          return { slice: { ...next, absent: null, fetchedDay: day }, emit, notices, interrupt: `${who} comes to fetch you back to ${p.base.name}` };
         }
         if (daysAway >= AWOL.summonDay && !absent.summoned) {
           notices.push(neverReported ? `Duty: ${who} summons you to report to your posting at ${p.base.name} (${p.front}): ${daysAway} days since you were posted, and you have not reported.` : `Duty: ${who} summons you back to your posting at ${p.base.name} (${p.front}): ${daysAway} days since your leave ended.`);

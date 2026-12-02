@@ -231,7 +231,7 @@ export function resolveJump(registry: Registry<GameState>, initial: GameState, l
   const days = Math.max(1, targetDay - initial.clock.now.day);
   const wake = initial.routines.active.wakeSecond;
   const untilAbs = (initial.clock.now.day + days) * 86_400 + wake;
-  const run = advanceByRoutine(registry, initial, { untilAbs, reason, ...(rest ? { rest } : {}), ...(homeDays ? { homeDays } : {}) });
+  const run = advanceByRoutine(registry, initial, { untilAbs, reason, ...(rest ? { rest } : {}), ...(homeDays ? { homeDays } : {}), ...(level === 'timeSkip' ? { longJump: true } : {}) });
   const report = buildMontageReport(initial, run, { level, requestedDays: days });
   return { run, report, days };
 }
@@ -713,7 +713,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       // The skip's own name, kept for "Resume the skip" (A10, D-598): a named skip ("Skip ahead: the Trials"), never a resume label.
       const resumed = !!opts.text && /^resume the skip/i.test(opts.text.trim());
       const skipName = resumed ? priorName : opts.text && !/^skip ahead$/i.test(opts.text.trim()) ? shortSkipLabel(opts.text) : null;
-      if (stoppedEarly || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly ? target : null, ...(stoppedEarly && skipName ? { label: skipName } : {}) }]);
+      // A fetch ends the skip (m9-playtest7 item 9): no "Resume the skip" set before the move.
+      const fetched = state.duty.fetchedDay === state.clock.now.day;
+      if ((stoppedEarly && !fetched) || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly && !fetched ? target : null, ...(stoppedEarly && !fetched && skipName ? { label: skipName } : {}) }]);
       jump = { level, report: j.report };
       narrationLevel = level;
       timeAdvanced = {

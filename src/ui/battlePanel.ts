@@ -23,7 +23,7 @@ export interface BattlePanelProps {
   takingControl: boolean;
 }
 
-const GO_LABEL: Readonly<Record<string, string>> = { Dogfight: 'Fly this turn', 'Attack run': 'Make the run', 'Fleet battle: your engagement': 'Engage', 'Fleet battle: your command': 'Order this round' };
+const GO_LABEL: Readonly<Record<string, string>> = { Dogfight: 'Fly this turn', 'Attack run': 'Make the run', 'Fleet battle: your engagement': 'Engage', 'Fleet battle: your command': 'Order this round', 'Ship fight: your engagement': 'Engage', 'Ship fight: your command': 'Order this round' };
 
 /** The orders of the picked options, merged (one per group). */
 export function mergedOrders(options: readonly MenuOption[], picks: Readonly<Record<string, number>>): Record<string, unknown> {
@@ -45,7 +45,7 @@ export function renderBattlePanel(p: BattlePanelProps): HTMLElement | null {
     if (!showWrap && !broken.length) return null;
     const items: HTMLElement[] = [];
     if (showWrap) {
-      items.push(el('strong', { text: `${last!.kind === 'fleet' ? 'Fleet battle' : 'Dogfight'} over` }));
+      items.push(el('strong', { text: `${last!.kind === 'fleet' ? (last!.shipFight ? 'Ship fight' : 'Fleet battle') : 'Dogfight'} over` }));
       if (last!.map) items.push(el('pre', { class: 'battle-map', text: last!.map }));
     } else items.push(el('strong', { text: 'Your ship needs repairs' }));
     if (broken.length) items.push(el('button', { class: 'small', text: `Field repairs (${broken.join(', ')})`, attrs: dis, on: { click: () => p.act({ kind: 'battle', label: 'Field repairs', repairs: true }) } }));

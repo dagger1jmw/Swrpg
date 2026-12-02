@@ -68,7 +68,8 @@ export function genericShipsIn(b: Battle): string[] {
  * length, "Fury: a corvette, 100 m".
  */
 export function shipSizesIn(b: Battle): string[] {
-  return classIdsIn(b).map((id) => shipClass(id)).filter((c) => !c.generic).map((c) => `${c.name.replace(/-class.*$/, '')}: a ${c.kind.replace(/([A-Z])/g, (x) => ` ${x.toLowerCase()}`)}${c.lengthM ? `, ${Math.round(c.lengthM)} m` : ''}`);
+  // The generic ships too, by their own word and size (m9-playtest7 item 1: gunships told as corvettes).
+  return classIdsIn(b).map((id) => shipClass(id)).map((c) => c.generic ? `${c.name} (call it a ${c.name}, never another kind's word): ${c.kind.replace(/([A-Z])/g, (x) => ` ${x.toLowerCase()}`)}-sized${c.lengthM ? `, ${Math.round(c.lengthM)} m` : ''}` : `${c.name.replace(/-class.*$/, '')}: a ${c.kind.replace(/([A-Z])/g, (x) => ` ${x.toLowerCase()}`)}${c.lengthM ? `, ${Math.round(c.lengthM)} m` : ''}`);
 }
 
 /** The narrator's STATE lines: the battle as the engine has it, and crews that remember. */
@@ -82,7 +83,7 @@ export function selectBattleLines(s: GameState): string[] {
     const generic = genericShipsIn(b);
     if (generic.length) out.push(`Generic ships: ${generic.join(', ')}. No class is on record for them in this year: describe each plainly as what it is (a pirate gunship, an armed freighter, a light fighter), never with a class or make name.`);
     const sizes = shipSizesIn(b);
-    if (sizes.length) out.push(`Ship sizes (the engine's classes; describe each at its size, never larger): ${sizes.join('; ')}.`);
+    if (sizes.length) out.push(`Ships the engine uses (their kinds and sizes; name and describe each so, never larger): ${sizes.join('; ')}.`);
     if (b.boarding) out.push(`Boarding: ${b.boarding.ofSide === 'player' ? 'boarders are on the player\'s ship' : 'a boarding party is on the enemy ship'}${b.boarding.stage === 'personal' ? '; the fight is personal combat now' : '; fighting through the corridors'}.`);
   }
   for (const r of (slice(s)?.reputation ?? []).slice(-3)) out.push(`The crew of ${r.crew} remember that the player character left them to fight on alone; so does anyone who has heard of it.`);

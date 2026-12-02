@@ -137,14 +137,17 @@ export const battleType = (t: MissionTypeDef): boolean => t.stages.some((st) => 
  * own base when posted), or, with no front this year, becomes an investigation.
  */
 export function fitWorldToType(s: GameState, type: MissionTypeDef, world: string, u: number): { type: MissionTypeDef; world: string } {
-  if (!battleType(type) || warFrontWorld(s, world)) return { type, world };
+  // A strike in a war is against the war's forces (m9-playtest7 item 10): on its fronts like a battle; with no front this year it
+  // stays where it is, against hirelings (the fight's foes are the code's). Rescues and the rest go anywhere.
+  const strike = type.id === 'strike' && selectSideWar(s) !== null;
+  if ((!battleType(type) && !strike) || warFrontWorld(s, world)) return { type, world };
   const p = s.duty.posting;
   if (p && !s.duty.leave && warFrontWorld(s, p.base.planet)) return { type, world: p.base.planet };
   const war = selectSideWar(s);
   const side = selectDutySide(s);
   const fronts = war && side ? frontsFor(war.id, side, yearOf(s), s).map((f) => f.world) : [];
   if (fronts.length) return { type, world: fronts[Math.min(fronts.length - 1, Math.floor(u * fronts.length))]! };
-  return { type: MISSION_TYPES['investigation']!, world };
+  return strike && !battleType(type) ? { type, world } : { type: MISSION_TYPES['investigation']!, world };
 }
 
 /** A side's base on a front (m9-tune3 item 5): its own where the front names one, else the front's base. */

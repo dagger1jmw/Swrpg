@@ -15,6 +15,7 @@ import { AiError, type CallOptions, type CallType, type Message, type ModelProvi
 import { composeNarrativeSchema, narrativeEventTypes, type Choice, type NarrativeReply } from '../ai/schemas/compose';
 import { APPROACHES } from '../data/missions.config';
 import { currentStage, mapWorldName, selectCurrentWorld, selectWorldOf } from '../features/duty/selectors';
+import { selectLocationChain } from '../features/locations/selectors';
 import { intentSchema, normalizeIntent, type Intent } from '../ai/schemas/intent';
 import { summaryReplySchema } from '../ai/schemas/summary';
 import type { Settings } from '../ai/settings';
@@ -565,7 +566,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const meeting = selectMasterMeeting(resolved);
     const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
     const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, stageFailed, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved) };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, stageFailed, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved), past: pastDayCounts(resolved) };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     // Gear in the prose needs its event in the same reply (m9-playtest5 item 12): read from the reply being checked.
@@ -753,7 +754,11 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // them, from the turn that starts the fight (pending or active).
   const immune = withoutForceOnImmune(state, fc.choices);
   // Held (m9-playtest6 item 5): a choice that cannot work while a prisoner (a trip, "head back", leaving) is not offered.
-  const choices = state.world.captivity ? immune.choices.filter((c) => !capturedCannot(c)) : immune.choices;
+  const held = state.world.captivity ? immune.choices.filter((c) => !capturedCannot(c)) : immune.choices;
+  // Moved by the code this turn (m9-playtest7 item 9: fetched to Devaron, the narrator still offered Temple choices): a choice that
+  // names the place left behind is dropped.
+  const leftBehind = state.duty.fetchedDay === state.clock.now.day && session.state.duty.fetchedDay !== state.duty.fetchedDay ? placesLeftBehind(session.state, state) : [];
+  const choices = leftBehind.length ? held.filter((c) => !leftBehind.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(c.label))) : held;
   // A blockade in the way: code offers what is open (D-469).
   choices.push(...blockadeChoices(draft.travel), ...escapeChoices(state), ...holdChoices(state));
   // While a ship battle goes on the tactics menu holds the choices (m8-ship-battles, D-517).
@@ -942,12 +947,32 @@ export function missionScopeOf(s: GameState): MissionScope {
   return { noMissions: selectNoMissionsRank(s), engineSummons, ...(names.length || p ? { existing: { names, posted: p !== null } } : {}) };
 }
 
+/**
+ * The places a code move left behind this turn (m9-playtest7 item 9): the world and its places before, when the character is on
+ * another world now; the Temple too when they left it. Empty when the character did not change worlds.
+ */
+export function placesLeftBehind(before: GameState, after: GameState): string[] {
+  const was = selectCurrentWorld(before);
+  const now = selectCurrentWorld(after);
+  if (!was || !now || was.toLowerCase() === now.toLowerCase()) return [];
+  const names = selectLocationChain(before, before.locations.currentId).map((l) => l.name).filter((n) => n.length >= 4);
+  return [...new Set([...names, was, ...(names.some((n) => /temple/i.test(n)) ? ['Temple'] : [])])];
+}
+
 /** A choice a prisoner cannot take (m9-playtest6 item 5): travel, or going back, home or away in words. */
 export function capturedCannot(c: Choice): boolean {
   return c.intent.actionType === 'travel' || /\b(head|go|come|fly|travel) (back|home)\b|\breturn (to|home)\b|\b(leave|depart) (for|the)\b|\b(set out|board \w+) (for|to)\b/i.test(c.label);
 }
 
 /** Days from today to the character's dated things (m9-playtest5 item 8): the next leave, leave's end, a deadline, the Trials' retake. */
+/** Days since the character's dated past (m9-playtest7 item 12): the last assignment, the last mission's end, the return home, the posting. */
+export function pastDayCounts(s: GameState): number[] {
+  const today = s.clock.now.day;
+  const assigned = [...(s.duty?.log ?? [])].reverse().find((l) => l.what.startsWith('assigned'))?.day;
+  const days = [assigned, s.duty?.mission?.assignedDay, s.duty?.history?.at(-1)?.endDay, s.duty?.history?.at(-1)?.startDay, s.duty?.homeArrived, s.duty?.posting?.sinceDay];
+  return [...new Set(days.filter((d): d is number => typeof d === 'number' && d < today).map((d) => today - d))];
+}
+
 export function futureDayCounts(s: GameState): number[] {
   const today = s.clock.now.day;
   const p = s.duty?.posting ?? null;

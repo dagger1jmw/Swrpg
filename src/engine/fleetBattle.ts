@@ -688,7 +688,9 @@ export function fleetMap(b: FleetBattle): string {
   const fa = `[${FORMATION_LABEL[formationNow(b.a)]}]`;
   const fb = `[${FORMATION_LABEL[formationNow(b.b)]}]`;
   const room = Math.max(4, Math.floor((40 - fa.length - fb.length - 5) / 2));
-  const lines: string[] = [`ROUND ${b.round} · Range: ${b.range.toUpperCase()}`, `${b.a.name.slice(0, Math.min(12, room)).trimEnd()} ${fa} v ${b.b.name.slice(0, Math.min(12, room)).trimEnd()} ${fb}`, ''];
+  // Short side names (m9-playtest7 item 7: "the Republi [Line] v the underwo [Brawl]"): no article, no "fleet" or "ships".
+  const short = (n: string): string => n.replace(/^the\s+/i, '').replace(/\s+(?:fleet|ships|navy|task force|strike group)$/i, '').slice(0, Math.min(12, room)).trimEnd();
+  const lines: string[] = [`ROUND ${b.round} · Range: ${b.range.toUpperCase()}`, `${short(b.a.name)} ${fa} v ${short(b.b.name)} ${fb}`, ''];
   for (let r = 0; r < rows; r++) {
     const sa = SHAPES[formationNow(b.a)][first + r] ?? 0;
     const sb = SHAPES[formationNow(b.b)][first + r] ?? 0;

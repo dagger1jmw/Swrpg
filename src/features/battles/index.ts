@@ -28,11 +28,11 @@ import { selectPresentNpcIds } from '../pacing/selectors';
 import { nextFloat, seedRng, type RngState } from '../../engine/rng';
 import { toAbsSecond } from '../../engine/calendar';
 import { battlesSliceSchema, emptyBattles, type BattleRecord, type BattlesSlice, type ShipCondition } from './battles';
-import { boardingFought, buildBattle, commandPassing, commandSize, handShipCommand, isMajor, jediTakesCommand, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
-import { narratorBattleRefusal } from '../duty/selectors';
+import { boardingFought, buildBattle, fleetWord, commandPassing, commandSize, handShipCommand, isMajor, jediTakesCommand, knows, outcomeOf, playOut, runToEnd, shipHelpReaches, stepBattle, type Battle, type BattleOrders, type StepCtx, type StepResult } from './rules';
+import { narratorBattleRefusal, selectSideWar } from '../duty/selectors';
 import { SECOND_IN_COMMAND_TACTICS, addLogLines, mayStayAtPost, outOfFight } from './command';
 import { commanderCondition, selectBattleLines } from './selectors';
-import { blockadeById, opposite, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
+import { blockadeById, opposite, SHIP_FIGHT_MAX, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
 import { CONTINGENCY_ACTIONS, CONTINGENCY_TRIGGERS, GROUND_BATTLE_MORALE, GROUND_MAJOR_UNITS, GROUND_SIZE_BY_UNITS, MEN_PER_UNIT } from '../../data/groundCommand.config';
 import { beginGround, commandingGround, drawMap, GROUND_END_WORDS, groundFightFought, groundHelpReaches, handedNow, handGroundCommand, lossShare, objectivesHeld, playOutGround, scout, stepGround, tacticOfPlan, type GroundCtx, type GroundOrders, type GroundPlan, type GroundPlanning, type GroundState, type GroundStep } from './ground';
 import { planningFromProposal, playerCombat, proposalFromFields, scoutLevel, type GroundFields } from './groundSetup';
@@ -185,10 +185,14 @@ function conclude(slice: BattlesSlice, s: GameState, b: Battle): { slice: Battle
   const after = aftermath(b, s, s.meta.rngState);
   emit.push(...after.emit);
   // Where the player ends up (m8-fixes C4): held by the enemy, picked up by their own side, or still aboard their ship.
+  // A battle's ship is never the place afterwards (m9-playtest7 item 6: "gunship 1" in the header for a month): back aboard the
+  // player's own ship when it came through, else where they were before the battle.
+  const ownedShip = (s as { ships?: { ships: Record<string, unknown> } }).ships?.ships[b.ownShipId] !== undefined;
+  const ownKept = ownedShip && cond !== null && (!b.left || b.left === 'returned');
   if (after.emit.some((x) => x.type === 'captivityBegan') || b.end?.reason === 'captured' || b.left === 'captured') emit.push(...heldBy(s, b.enemy.name));
+  else if (!ownKept && b.fromPlaceId && s.locations.byId[b.fromPlaceId]) emit.push(...backTo(s, b.fromPlaceId));
   else if (b.left === 'abandoned' || b.left === 'ejected' || b.left === 'disabled' || b.left === 'evacuatedEarly') {
-    const rescuer = b.fleet?.a.ships.find((x) => x.id !== b.ownShipId && !x.destroyed && !x.gone);
-    emit.push(...(rescuer ? shipSiteEvents(s, rescuer.name, b.placeName) : moveToPlace(s, b.placeName, 'other', 'where the character was picked up after the battle')));
+    emit.push(...moveToPlace(s, b.placeName, 'other', 'where the character was picked up after the battle'));
   }
   // What each side was seen to use: the character recognises it from now on (m8-ship-life part G).
   if (b.seenUsed?.enemy.length) emit.push({ type: 'tacticsSeen', ids: b.seenUsed.enemy, by: 'enemy' });
@@ -312,11 +316,14 @@ function start(slice: BattlesSlice, made: { setup: Parameters<typeof buildBattle
   // The character's one list (m8-fixes B1): known tactics, and seen ones flown at a penalty (B4).
   const seenOnly = [...selectSeenTactics(s)];
   const b = { ...buildBattle(made.setup), tactics: { known: [...selectKnownTactics(s), ...seenOnly], recognised: [...selectRecognisedTactics(s)], seenOnly, learned: [], used: [] }, enemyTactics: [...npcTactics(made.setup.enemy.kind)], seenUsed: { enemy: [], ally: [] } };
-  const line = `${b.kind === 'fleet' ? 'Fleet battle' : 'Dogfight'} begins: ${b.player.name} against ${b.enemy.name} (${b.role}${b.forceId ? ', a standing force' : ''}).`;
+  // Peacetime only: with the side at war a fleet is a fleet (the Clone Wars' admirals).
+  const shipFight = b.kind === 'fleet' && b.role !== 'commander' && selectSideWar(s) === null && (b.fleet?.a.ships.length ?? 0) + (b.fleet?.b.ships.length ?? 0) <= SHIP_FIGHT_MAX;
+  const line = `${b.kind === 'fleet' ? fleetWord({ shipFight }) : 'Dogfight'} begins: ${b.player.name} against ${b.enemy.name} (${b.role}${b.forceId ? ', a standing force' : ''}).`;
   // The player is aboard their ship, at the battle (m8-fixes C4).
   const own = [...(b.fleet?.a.ships ?? []), ...(b.dog ? [b.dog.a.ship] : [])].find((x) => x.id === b.ownShipId);
+  // A ship of the battle is a place only for the battle (m9-playtest7 item 6): where the player was is kept, to go back to after it.
   const emit = own ? shipSiteEvents(s, own.name, b.placeName) : [];
-  return { slice: { ...slice, active: { ...b, log: [line] }, seq: slice.seq + 1, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line], ...(emit.length ? { emit } : {}) };
+  return { slice: { ...slice, active: { ...b, log: [line], fromPlaceId: s.locations.currentId, ...(shipFight ? { shipFight } : {}) },  seq: slice.seq + 1, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line], ...(emit.length ? { emit } : {}) };
 }
 
 // ---- ground command (m8-ground, M8 checklist item 14; D-522; spec/ground-command.md) ----
@@ -539,6 +546,9 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
       refFields: ['commanderRef'],
       refKinds: { commanderRef: ['npc'] },
       handle: (slice, e, ctx) => {
+        // The narrator's start of a battle already being fought is dropped silently (m9-playtest7 item 7: "rejected: a battle is
+        // already being fought" in the player's log).
+        if (e['fromNarrator'] === true && slice.active) return { slice };
         const why = blocked(ctx.state);
         if (why) return { reject: why };
         const mine = playerFaction(ctx.state);

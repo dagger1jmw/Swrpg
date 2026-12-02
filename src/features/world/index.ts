@@ -350,9 +350,14 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
     }
     if (!step.endsDay || !step.jump) return { slice: next, rng, ...(emit.length ? { emit, notices } : {}) };
     // The event belongs to the day that begins at this midnight (the story resumes that morning).
-    const r = rollWorldEvent(ctx.state, rng, day);
+    const r0 = rollWorldEvent(ctx.state, rng, day);
+    // A routine summons in a skip is attended (m9-playtest7 item 4: "Skip until the Trials open" stopped every 26-112 days for the
+    // clan instructor): noted in the montage as attended, no stop, no answer to give. The Trials' opening still stops.
+    const routine = step.longJump === true && r0.event?.kind === 'summons' && !/Trials are open/i.test(r0.event.summary);
+    const r = routine && r0.event ? { ...r0, event: { ...r0.event, kind: 'summonsAttended', significant: false, summary: `attended: ${r0.event.summary}`.slice(0, 200) } } : r0;
     if (r.event) {
-      emit.push({ type: 'worldEventRolled', ...r.event });
+      const { answer: _drop, ...event } = r.event;
+      emit.push({ type: 'worldEventRolled', ...(routine ? event : r.event) });
       // Trouble that catches the character (m9-playtest4 item 7): the stop line says so, and the code resolves the hazard.
       if (r.hazard) emit.push({ type: 'hazardResolved', hazard: r.hazard.type, severity: r.hazard.severity, cause: r.hazard.cause, minorOnly: true });
       notices.push(`World: ${r.event.summary}.`);

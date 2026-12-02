@@ -470,11 +470,16 @@ export function missionChoices(s: GameState): Choice[] {
     }
     if (m.phase === 'outbound') return [travel(`Set out for ${m.targetWorld} (${MISSION_TYPES[m.type]?.name ?? 'the mission'})`, m.targetWorld)];
     const st = currentStage(m);
+    // Stopped by "the mission needs you" (m9-playtest7 item 2): the stage's own choices go to it, and this one lets it lapse.
+    const lapse: Choice | null = m.phase === 'onSite' && m.waitTold === m.current && s.duty.resume && s.duty.resume.targetDay > s.clock.now.day
+      ? { label: `Let the mission lapse and skip on (${s.duty.resume.targetDay - s.clock.now.day} days left)`, intent: { actionType: 'train' }, pacingHint: s.duty.resume.targetDay - s.clock.now.day >= 7 ? 'timeSkip' : 'montage', spanDays: s.duty.resume.targetDay - s.clock.now.day }
+      : null;
     // Invariant (m9-playtest5 item 2): an open stage always has a choice that can resolve it; only a fight or battle under way holds it.
     if (!st || (st.fightId && stageFightLive(s, st.fightId)) || st.battleFrom !== null) return out;
+    const withLapse = (cs: Choice[]): Choice[] => (lapse ? [...cs, lapse] : cs);
     if (st.kind === 'travel' && st.world) return [travel(`${st.label[0]!.toUpperCase()}${st.label.slice(1)}: travel to ${st.world}`, st.world)];
-    if (st.kind === 'fight') return [{ label: `Go in: ${st.label} (a fight)`, intent: { actionType: 'other', missionApproach: 'go' } }];
-    if (st.kind === 'battle') return [{ label: `Take your place: ${st.label} (${st.battle === 'ship' ? 'a fleet action' : 'a battle'})`, intent: { actionType: 'other', missionApproach: 'battle' } }];
+    if (st.kind === 'fight') return withLapse([{ label: `Go in: ${st.label} (a fight)`, intent: { actionType: 'other', missionApproach: 'go' } }]);
+    if (st.kind === 'battle') return withLapse([{ label: `Take your place: ${st.label} (${st.battle === 'ship' ? 'a fleet action' : 'a battle'})`, intent: { actionType: 'other', missionApproach: 'battle' } }]);
     const fu = forceUser(s);
     // Up to four of the stage's ordinary approaches, then its Force approaches for a Force user (m9-tune B1: influence, read them).
     const isForce = (a: string): boolean => FORCE_APPROACHES.includes(a as ApproachId);
@@ -484,7 +489,7 @@ export function missionChoices(s: GameState): Choice[] {
       if (!def) continue;
       out.push({ label: `${st.label[0]!.toUpperCase()}${st.label.slice(1)}: ${def.label.toLowerCase()}`, intent: { actionType: 'other', missionApproach: a } });
     }
-    return out;
+    return withLapse(out);
   }
   const p = s.duty.posting;
   const home = selectHomeBase(s);

@@ -538,6 +538,8 @@ export interface KnownWounds {
   missionEnd?: { line: string; world: string | null } | null;
   /** Days to the character's dated things (m9-playtest5 item 8): the next leave, leave's end, a deadline, a retake; a count to come that matches one is not the skip's. */
   future?: readonly number[];
+  /** Days since the character's dated past (m9-playtest7 item 12): the last assignment, the last mission's end, the return home, the posting. */
+  past?: readonly number[];
   /** Whether this reply records an item gained (a trade: buy or issue) (m9-playtest5 item 12); undefined: not checked. */
   gearRecorded?: boolean;
   /** The engine's summons being answered this turn (m9-playtest2 item 1a, D-634): its fixed scene and who calls. */
@@ -938,7 +940,7 @@ const FUTURE_AFTER = /^\s*(?:from\s+now|hence|away|left|remain(?:s|ing)?|to\s+go
 /** A round day count (a multiple of ten) is right within a tenth of a jump this long or longer (m9-playtest6 item 9; invented). */
 const ROUND_COUNT = { fromDays: 30, step: 10, share: 0.1 } as const;
 
-function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly number[] = []): NarrationIssue[] {
+function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly number[] = [], past: readonly number[] = []): NarrationIssue[] {
   const report = draft.jump?.report;
   const done = report?.daysCompleted;
   if (done === undefined) return [];
@@ -965,6 +967,8 @@ function dayCountIssues(narrative: string, draft: TurnDraft, future: readonly nu
       // A count still to come that matches a dated event or card (the next leave, a deadline, a mission's days left) is not the skip's.
       const ahead = FUTURE_BEFORE.test(s.slice(0, m.index)) || FUTURE_AFTER.test(s.slice((m.index ?? 0) + m[0].length));
       if (ahead && future.some((f) => Math.abs(f - n) <= 1)) continue;
+      // A count since a dated past event (m9-playtest7 item 12: "For twelve days" on D10 M4, the last assignment D29 M3) is right.
+      if (past.includes(n)) continue;
       if (Number.isFinite(n) && n > 0 && !right.has(n) && !roundRight(n)) {
         out.push({ kind: 'dayCountWrong', text, sentence: s });
         break;
@@ -1141,7 +1145,7 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...stageFailedIssues(narrative, known.stageFailed));
   issues.push(...earthMonthIssues(narrative));
   issues.push(...travelIssues(narrative, draft, known));
-  issues.push(...dayCountIssues(narrative, draft, known.future ?? []));
+  issues.push(...dayCountIssues(narrative, draft, known.future ?? [], known.past ?? []));
   issues.push(...spanIssues(narrative, draft));
   issues.push(...masterIssues(narrative, known.masterMeeting));
   issues.push(...riteIssues(narrative, known.rites));

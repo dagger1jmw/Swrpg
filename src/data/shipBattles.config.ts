@@ -146,12 +146,13 @@ export const ATTACK_RUN = {
 
 /** Classes the narrator may name by a plain word, by side kind and date (a lookup for "a Sith frigate"). */
 export const CLASS_WORDS: Readonly<Record<string, readonly string[]>> = {
-  fighter: ['fighter', 'starfighter', 'interceptor'],
+  // m9-playtest7 item 1: the common kind words, by size ("republic patrol ship" was refused in 500 BBY).
+  fighter: ['fighter', 'starfighter', 'interceptor', 'snubfighter', 'fighter craft'],
   bomber: ['bomber'],
-  freighter: ['freighter', 'transport', 'smuggler'],
-  corvette: ['corvette'],
-  frigate: ['frigate', 'destroyer', 'cruiser'],
-  heavyCruiser: ['heavy cruiser', 'dreadnought', 'dreadnaught'],
+  freighter: ['freighter', 'transport', 'smuggler', 'hauler', 'merchantman', 'cargo ship', 'trader'],
+  corvette: ['corvette', 'gunship', 'gunboat', 'cutter', 'escort ship', 'raider'],
+  frigate: ['frigate', 'destroyer', 'cruiser', 'patrol ship', 'patrol craft', 'patrol vessel', 'patrol boat', 'picket ship', 'warship'],
+  heavyCruiser: ['heavy cruiser', 'dreadnought', 'dreadnaught', 'heavy warship'],
   starDestroyer: ['star destroyer', 'battlecruiser'],
 };
 

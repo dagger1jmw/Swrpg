@@ -42,6 +42,8 @@ export interface TimeStep {
   occupation: Occupation;
   /** Part of a montage or time skip (M4): world events roll and significant events interrupt (D-134). */
   jump: boolean;
+  /** Part of a time skip, the long kind (m9-playtest7 item 4): routine summonses are attended, not stopped for. */
+  longJump?: boolean;
 }
 
 /** An action the TurnDraft already resolved; narrative events of the same type and target are rejected (D-29). */
@@ -71,6 +73,8 @@ export interface TimeAdvance {
   occupation?: Occupation;
   /** A montage or time skip (M4, D-134): only jumps roll world events and stop on an interruption. */
   jump?: boolean;
+  /** A time skip (m9-playtest7 item 4). */
+  longJump?: boolean;
 }
 
 export type HandleResult<Slice> =
