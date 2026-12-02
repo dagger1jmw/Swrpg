@@ -21,7 +21,7 @@ import type { ReviewItem } from '../features/memory/selectors';
 import { traitsOf } from '../data/speciesTraits';
 import { selectCharacter } from '../features/character/selectors';
 import { selectFatigue } from '../features/health/selectors';
-import { selectAgeing, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
+import { selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
 import { dateFromAbsDay, formatClock, formatDate, timeOfDayLabel } from '../engine/calendar';
 import { selectAgeWords, selectBirthDay, selectCharacterName } from '../features/character/selectors';
@@ -365,7 +365,9 @@ function character(p: SidePanelProps): HTMLElement[] {
   const f = selectFatigue(s);
   const grief = selectGriefMult(s);
   const beats = selectTierBeats(s);
-  const talents = Object.entries(c.talents).filter(([, l]) => l && l !== 'none').map(([d, l]) => `${l} (${d})`);
+  // The count replaces the Force tier (D-704): the sheet shows the count for Force users, never the old tier.
+  const talents = Object.entries(c.talents).filter(([d, l]) => d !== 'force' && l && l !== 'none').map(([d, l]) => `${l} (${d})`);
+  const count = selectForceCountShown(s);
   const views = selectSkillViews(s);
   const byCat = ORDER.map((cat) => ({ cat, rows: views.filter((v) => v.category === cat && Math.max(v.levelExact, v.basics) >= 0.5).sort((a, b) => Math.max(b.levelExact, b.basics) - Math.max(a.levelExact, a.basics)) })).filter((g) => g.rows.length);
   return [
@@ -383,6 +385,7 @@ function character(p: SidePanelProps): HTMLElement[] {
       // any time with the same editor as creation.
       ...formPlanRows(s, p),
       kv('Talents', talents.join(', ') || 'none'),
+      count !== null ? kv('Midi-chlorian count', count.toLocaleString('en-US')) : null,
       kv('Dominant hand', c.dominantHand),
       c.unbalanced ? el('div', { class: 'unbalanced', text: 'Unbalanced campaign: created with the talent point limit ignored.' }) : null,
     ]),

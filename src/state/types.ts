@@ -167,6 +167,8 @@ export interface InitCtx {
     secondFormId?: string | null;
     trainingStartAge?: number | null;
     talents?: Readonly<Partial<Record<'combat' | 'force' | 'physical' | 'mind', 'none' | 'gifted' | 'prodigy' | 'exceptional'>>>;
+    /** The midi-chlorian count (D-704); absent = the Force tier's anchor. */
+    forceCount?: number;
     dominantHand?: 'left' | 'right';
     /** The talent limit was ignored at creation (D-116). */
     unbalanced?: boolean;

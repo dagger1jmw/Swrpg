@@ -249,6 +249,7 @@ export async function createCampaign(
             formPlan: c.mainFormId ? c.formPlan : null,
             trainingStartAge: cr.trainingStartAge,
             talents: cr.talents,
+            ...(cr.forceCount !== undefined ? { forceCount: cr.forceCount } : {}),
             dominantHand: cr.dominantHand,
             unbalanced: c.unbalanced,
           }

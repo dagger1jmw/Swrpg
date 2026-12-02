@@ -63,6 +63,7 @@ import {
   selectDespairMult,
   selectDrillCeiling,
   selectE,
+  selectForceCount,
   selectGriefMult,
   selectLevelExact,
   selectAgeing,
@@ -316,12 +317,13 @@ export function speedPartsFor(s: GameState, instruction: number, opts: { play?: 
   const despair = selectDespairMult(s);
   const conditions = selectTrainingConditions(s);
   const frontPace = selectFrontPace(s);
+  const forceCount = selectForceCount(s);
   return (skill: string): SpeedParts | null => {
     const def = SKILL_BY_ID.get(skill);
     if (!def) return null;
     const parts = {
-      talent: talentMult(c.talents, skill),
-      crossTalent: crossTalentMult(c.talents, skill),
+      talent: talentMult(c.talents, skill, forceCount),
+      crossTalent: crossTalentMult(c.talents, skill, forceCount),
       instruction,
       // An old body regains less (D-472): physical training reads the body's age and what is left of its peak.
       age: isPhysicalStat(skill) ? ageFactor('physical', body) * (1 - bodyDecline(skill, body)) : ageFactor(CATEGORY_RULES[def.category].ageRow, t),

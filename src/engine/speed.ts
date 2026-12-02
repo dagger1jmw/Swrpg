@@ -2,20 +2,26 @@
 import { ACCELERATED_PATH, CROSS_TALENT, M_CAP, STATE_MULT, TALENT_MULT, type StateOfMind, type TalentLevel } from '../data/progression.config';
 import { SPECIES_FORCE_TRAITS } from '../data/forceResistance.config';
 import { CATEGORY_RULES, SKILL_BY_ID, type TalentDomain } from '../data/skills';
+import { countFromTier, forcePace, hasCrossTalent } from './midichlorians';
 
 export type Talents = Partial<Record<TalentDomain, TalentLevel>>;
 
-export function talentMult(talents: Talents, skillId: string): number {
+/**
+ * The talent multiplier for a skill. The Force domain reads the midi-chlorian count (D-704: one curve; `forceCount` absent =
+ * the Force tier's anchor, which gives the tier's old multiplier exactly); the other domains read their tiers.
+ */
+export function talentMult(talents: Talents, skillId: string, forceCount?: number): number {
   const s = SKILL_BY_ID.get(skillId);
   if (!s) return 1;
-  return TALENT_MULT[talents[CATEGORY_RULES[s.category].domain] ?? 'none'];
+  const domain = CATEGORY_RULES[s.category].domain;
+  if (domain === 'force') return forcePace(forceCount ?? countFromTier(talents.force));
+  return TALENT_MULT[talents[domain] ?? 'none'];
 }
 
-/** Cross-talent: a Force prodigy or better gets x1.1 on combat (technique) skills. */
-export function crossTalentMult(talents: Talents, skillId: string): number {
+/** Cross-talent: a count at the prodigy anchor (19,000) or more gets x1.1 on combat (technique) skills (D-704). */
+export function crossTalentMult(talents: Talents, skillId: string, forceCount?: number): number {
   const s = SKILL_BY_ID.get(skillId);
-  const force = talents.force ?? 'none';
-  return s && CATEGORY_RULES[s.category].domain === 'combat' && (force === 'prodigy' || force === 'exceptional') ? CROSS_TALENT : 1;
+  return s && CATEGORY_RULES[s.category].domain === 'combat' && hasCrossTalent(forceCount ?? countFromTier(talents.force)) ? CROSS_TALENT : 1;
 }
 
 /** Skills that take anger channeling: Force Output, dark-tagged abilities, aggressive forms (§17). */

@@ -11,6 +11,7 @@ import { assumedAgeing, bodyAge, type Ageing } from '../../engine/ageing';
 import { bodyCapAt, forceBoost, naturalLevel, physicalPerformance } from '../../engine/species';
 import { speciesDef, trainingAge } from '../../data/species';
 import { isTempleBasicsSkill, templeBasicsFloor } from '../../engine/templeBasics';
+import { forceCeiling, forceCountOf, isCeiledSkill, isForceSensitiveCount } from '../../engine/midichlorians';
 import type { StateOfMind, TierName } from '../../data/progression.config';
 import type { GameState } from '../../state/gameState';
 import { selectExactAge, selectSpeciesId, selectTrainingAge } from '../character/selectors';
@@ -22,7 +23,23 @@ export const selectNatural = (s: GameState, id: string): number => naturalLevel(
 
 /** Total exact level: trained XP plus the natural baseline (progression-numbers §11a). */
 export function selectLevelExact(s: GameState, id: string): number {
-  return levelWithNatural(selectSkillXp(s, id), selectNatural(s, id));
+  const level = levelWithNatural(selectSkillXp(s, id), selectNatural(s, id));
+  // The Force stats never pass the count's ceiling (D-704); XP past it earns nothing.
+  return isCeiledSkill(id) ? Math.min(level, selectForceCeiling(s)) : level;
+}
+
+/** The character's midi-chlorian count (D-704): the stored one, else the Force tier's anchor (older saves). */
+export const selectForceCount = (s: GameState): number => forceCountOf(s.character);
+/** The Force-skill ceiling the count gives (D-704). */
+export const selectForceCeiling = (s: GameState): number => forceCeiling(selectForceCount(s));
+/**
+ * The count as the sheet shows it, for Force users only (D-704; measured at the Temple or by their order): the Jedi, Sith and
+ * outsider paths, and a career character created Force-sensitive. Null for everyone else (the count stays hidden).
+ */
+export function selectForceCountShown(s: GameState): number | null {
+  const c = s.character;
+  if (c.path === 'career') return c.forceCount !== undefined && isForceSensitiveCount(c.forceCount) ? c.forceCount : null;
+  return c.trainingStartAge === null && c.forceCount === undefined ? null : selectForceCount(s);
 }
 
 /**

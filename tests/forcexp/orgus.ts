@@ -10,9 +10,10 @@ import { FORCE_XP_LABEL } from '../support/forceXpTrial';
 import { SPREAD_SEEDS } from '../spread/spread';
 
 const HEAVY_CONTROL: Omit<LifeProfile, 'seed'> = { ...AVERAGE, focusWeights: { forceControl: 0.5, soresu: 0.2, ataru: 0.1, forceSense: 0.1, willpower: 0.1 } };
+// D-704: the count also sets the Force pace now (nearly flat below 10,000), so each profile carries its count into creation.
 export const ORGUS_PROFILES = [
-  { name: 'orgus 7,000', seed: 'orgus' },
-  { name: 'average 10,000', seed: 'orgusavg' },
+  { name: 'orgus 7,000', seed: 'orgus', forceCount: 7_000 },
+  { name: 'average 10,000', seed: 'orgusavg', forceCount: 10_000 },
 ] as const;
 const YEARS = 95;
 const FC = [34, 60, 70, 84];
@@ -29,7 +30,7 @@ export interface OrgusRow {
 export function orgusRow(pi: number, k: number): OrgusRow {
   const p = ORGUS_PROFILES[pi]!;
   const seed = k === 0 ? p.seed : `${p.seed}-s${k}`;
-  const r = runLifetime({ ...HEAVY_CONTROL, seed }, YEARS, { crossLevels: { forceControl: FC }, track: ['forceControl'] });
+  const r = runLifetime({ ...HEAVY_CONTROL, seed, forceCount: p.forceCount }, YEARS, { crossLevels: { forceControl: FC }, track: ['forceControl'] });
   return {
     mode: FORCE_XP_LABEL,
     profile: p.name,

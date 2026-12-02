@@ -44,7 +44,7 @@ import { traitsOf } from '../data/speciesTraits';
 import { PC_REF, selectAgeWords, selectCharacter, selectCharacterName, selectIsTestCharacter } from '../features/character/selectors';
 import { pendingScenario } from './devScenario';
 import { selectFatigue } from '../features/health/selectors';
-import { selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
+import { selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
 import { selectCovertEscalation, selectRankName, selectTrialsHeldUntil } from '../features/ranks/selectors';
 import { rankStateLine } from '../features/ranks/selectors';
 import { selectFamilyLine } from '../features/traits/selectors';
@@ -202,6 +202,15 @@ function characterLine(state: GameState): string {
   return `${speciesDef(c.speciesId).name}, ${PATH_LABEL[c.path] ?? c.path}, rank ${selectRankName(state)}, ${trained}`;
 }
 
+/**
+ * The character's midi-chlorian count (D-704), for Force users only: a design value the narrator may say only in a medical test
+ * (the Temple's or the order's) or when the sheet comes up. The narrator never invents a count, for anyone.
+ */
+function countLines(state: GameState): string[] {
+  const n = selectForceCountShown(state);
+  return n === null ? [] : [`Midi-chlorian count: ${n.toLocaleString('en-US')} (the Temple's or the order's measure; say it only in a medical test or when asked about the sheet; never invent a count for anyone)`];
+}
+
 /** The species traits the narrator must respect (D-473): the player's and those present, each species once, at most four. */
 function speciesLines(state: GameState): string[] {
   const year = dateFromAbsDay(selectNow(state).day).year;
@@ -338,6 +347,7 @@ export function stateBlock(
     'STATE',
     `Character: ${selectCharacterName(state)} (${PC_REF}), ${selectAgeWords(state)}, ${characterLine(state)}`,
     ...speciesLines(state),
+    ...countLines(state),
     conditionLine(state),
     healthLine(state),
     // m9-playtest6 item 8: the Temple has healers; a wounded Jedi there is treated in the Halls of Healing.

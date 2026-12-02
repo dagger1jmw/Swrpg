@@ -21,6 +21,11 @@ export const characterSliceSchema = z.object({
   /** Null = never trained (an M1/M2 character migrated to an outsider with natural baselines only). */
   trainingStartAge: z.number().min(0).nullable(),
   talents: z.partialRecord(z.enum(TALENT_DOMAINS), z.enum(TALENT_LEVELS)),
+  /**
+   * The midi-chlorian count (D-704): sets the Force pace and the Force-skill ceiling on one curve, in place of the Force talent
+   * tier. Absent on older saves: the Force tier's anchor (none 10,000, gifted 13,000, prodigy 19,000, exceptional 27,700).
+   */
+  forceCount: z.number().int().min(0).max(30_000).optional(),
   dominantHand: z.enum(['left', 'right']),
   /** The hand before a loss switched it (Q39), so restoring the limb restores it (pass 4 issue 10). Absent when never switched. */
   naturalHand: z.enum(['left', 'right']).optional(),

@@ -15,6 +15,7 @@ import { PRIME_H } from '../../data/ageing.config';
 import { CLASS_HEROES, PAST_SHEET } from '../../data/canon/growthCap';
 import { bodyCapAt } from '../../engine/species';
 import { isOutsideForce } from '../../engine/speed';
+import { CEILED_SKILLS, canonForceCount, countFromTier, forceCeiling, npcCountOf } from '../../engine/midichlorians';
 import { templeBasicsFloor, withTempleBasics } from '../../engine/templeBasics';
 import { canonLevelsAt, canonLevelsDiverged, type CanonStatDeps } from '../../engine/canonStats';
 import { canonFallBby, canonLivedAgeAt, canonRankAt, withoutDeath } from '../../engine/canonRoster';
@@ -80,11 +81,17 @@ export function selectNpcGen(s: GameState, id: string): NpcGen | null {
 }
 
 const levelCache = new Map<string, Readonly<Record<string, number>>>();
+
+/**
+ * A canon figure's generator line runs at the anchor count (D-704): canon lines carry no talents (D-414), its sheets set its
+ * levels, and its own count sets only the ceiling (canonStats forceCeiling).
+ */
+const CANON_LINE_COUNT = countFromTier(undefined);
 const CACHE_MAX = 400;
 
 /** Closed-form levels for generation inputs at an age (character creation's closed form, with the NPC's variance). */
-export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today: number, phases?: { padawanAge: number; knightAge: number }, insideForce = false, sheetedWillpower = false, sheeted = false): Readonly<Record<string, number>> {
-  const key = JSON.stringify([gen, speciesId, Math.round(age * 100) / 100, phases ? [phases.padawanAge, phases.knightAge].map((x) => (Number.isFinite(x) ? x : -1)) : null, insideForce, sheetedWillpower, sheeted]);
+export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today: number, phases?: { padawanAge: number; knightAge: number }, insideForce = false, sheetedWillpower = false, sheeted = false, forceCount: number = npcCountOf(gen)): Readonly<Record<string, number>> {
+  const key = JSON.stringify([gen, speciesId, Math.round(age * 100) / 100, phases ? [phases.padawanAge, phases.knightAge].map((x) => (Number.isFinite(x) ? x : -1)) : null, insideForce, sheetedWillpower, sheeted, forceCount]);
   const hit = levelCache.get(key);
   if (hit) return hit;
   const birthDay = Math.round(today - age * DAYS_PER_YEAR);
@@ -94,7 +101,7 @@ export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today:
   const outsideForce = isOutsideForce(speciesId, insideForce);
   // The archetype's start age is a training age: a Chiss or a Hutt child starts at its own years (D-474).
   const startAge = Math.min(ageFromTraining(speciesDef(species), gen.startAge), Math.max(0, age - 0.01));
-  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
+  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, forceCount, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
   let r = computeCreation({ ...base, rank: gen.rank });
   if (!r.levels || Object.keys(r.levels).length === 0 || r.errors.length) {
     // The role's rank may not fit the age (a young "Knight"); fall back to the highest rank that fits.
@@ -176,12 +183,14 @@ function canonDeps(canon: CanonNpc, today: number, asOfBby = -Infinity): CanonSt
     const shape = canonShape(canon, bby, asOfBby);
     const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents: {}, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: variance ? `canon:${canon.canonId}` : `canon:${canon.archetype}`, minionGrade: variance ? null : 1 };
     const age = canon.fixed ? 60 : canonLivedAgeAt(canon, bby);
-    const lv = npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, canon.anchors.some((a) => a.levels['willpower'] !== undefined), canon.anchors.length > 0);
+    const lv = npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, canon.anchors.some((a) => a.levels['willpower'] !== undefined), canon.anchors.length > 0, CANON_LINE_COUNT);
     lines.set(k, lv);
     return lv;
   };
   return {
     pastSheet: (sheetBby) => pastSheet(canon, sheetBby),
+    // The count's ceiling on the Force stats (D-704), never under the figure's own sheets.
+    forceCeiling: forceCeiling(selectCanonForceCount(canon)),
     // A figure with a sheet takes the plain line for what its sheet leaves to the game: no luck of the draw (D-494).
     lineAt: (bby) => line(bby, canon.anchors.length === 0),
     growthAt: (bby) => Math.max(0, ...Object.entries(line(bby, false)).filter(([k]) => FORM_IDS.includes(k) || k === def.main).map(([, v]) => v)),
@@ -201,8 +210,15 @@ export function canonProgressionLineAt(canon: CanonNpc, bby: number, today: numb
   const shape = canonShape(canon, bby, -Infinity);
   const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: `canon:${canon.archetype}`, minionGrade: 1 };
   const age = canon.fixed ? 60 : canonLivedAgeAt(canon, bby);
-  return npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, false, canon.anchors.length > 0);
+  return npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, false, canon.anchors.length > 0, countFromTier(talents['force']));
 }
+
+/** A canon figure's midi-chlorian count (D-704): the design table, else the anchor unless a sheet sits above its ceiling. */
+export const selectCanonForceCount = (canon: Pick<CanonNpc, 'canonId' | 'anchors'>): number =>
+  canonForceCount(canon.canonId, Math.max(0, ...canon.anchors.flatMap((a) => CEILED_SKILLS.map((s) => a.levels[s] ?? 0))));
+
+/** A generated NPC's midi-chlorian count (D-704): a seeded draw inside its Force tier's band (minions: the anchor). */
+export const selectNpcForceCount = (gen: Pick<NpcGen, 'seed' | 'talents' | 'minionGrade'>): number => npcCountOf(gen);
 
 /** A story NPC's per-character exception to the outside-the-Force block (D-453): its canon figure's flag (Onimi). */
 export const npcInsideForce = (n: { canonId?: string | null | undefined }): boolean => (n.canonId ? CANON_BY_ID.get(n.canonId)?.insideForce === true : false);

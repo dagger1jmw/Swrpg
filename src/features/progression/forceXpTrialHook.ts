@@ -10,7 +10,7 @@ import { FORCE_XP_TRIAL, buildExercise, drillHours, exerciseKind, gapForChalleng
 import type { GameState } from '../../state/gameState';
 import { selectPath } from '../character/selectors';
 import { selectRank } from '../ranks/selectors';
-import { selectLevelExact, selectTrainedPerformance } from './selectors';
+import { selectForceCount, selectLevelExact, selectTrainedPerformance } from './selectors';
 
 const DAY = 86_400;
 const WAKE = 6 * 3600;
@@ -104,7 +104,8 @@ const absOf = (s: GameState): number => s.clock.now.day * DAY + s.clock.now.seco
 
 /** The reserve brought up to now: pool max follows Force Sense, then the time since the last update recovers (normal activity by day, sleep by night). */
 function caughtUp(s: GameState, stored: Reserve | null, at: number | null, onBed?: (strain: number) => void): Reserve {
-  let r = reshapeReserve(stored, FORCE_XP_TRIAL.counts['pc'] ?? FORCE_XP_TRIAL.defaultCount, selectLevelExact(s, 'forceSense'), fightingLevel(s));
+  // One curve (D-704): the pool's ceiling reads the character's own count unless the harness sets one for the profile.
+  let r = reshapeReserve(stored, FORCE_XP_TRIAL.counts['pc'] ?? selectForceCount(s), selectLevelExact(s, 'forceSense'), fightingLevel(s));
   const now = absOf(s);
   if (at === null || now <= at) return r;
   let t = at;

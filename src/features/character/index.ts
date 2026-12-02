@@ -23,6 +23,7 @@ export const characterFeature: FeatureModule<CharacterSlice, GameState> = {
       ...(c.secondFormId !== undefined ? { secondFormId: c.secondFormId } : {}),
       ...(c.trainingStartAge !== undefined ? { trainingStartAge: c.trainingStartAge } : {}),
       ...(c.talents !== undefined ? { talents: { ...c.talents } } : {}),
+      ...(c.forceCount !== undefined ? { forceCount: c.forceCount } : {}),
       ...(c.dominantHand !== undefined ? { dominantHand: c.dominantHand } : {}),
       ...(c.unbalanced !== undefined ? { unbalanced: c.unbalanced } : {}),
       testCharacter: c.testCharacter === true,

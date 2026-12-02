@@ -18,6 +18,10 @@
     (the fundamentals transfer, progression-numbers sec 7a). The main and second form are the
     plan's two largest entries.
   Talents: 3 talent points: gifted costs 1, prodigy 2, exceptional 3, per domain; or roll
+    (D-704: the Force domain is a midi-chlorian count instead, slider or number snapping to 100:
+    Jedi and Sith 7,000-27,700, outsiders and Force-sensitive careers from 5,000, others a hidden
+    non-sensitive count; points by band: up to 12,900 free, 13,000 1, 19,000 2, 24,000 3; the pace
+    and ceiling it gives are shown beside it; old saves map each tier to its anchor)
     with the NPC talent distribution. A confirmed "Ignore talent point limit" toggle (D-116)
     allows any number (each domain still at most exceptional; the 2.8 M cap and 4.0x pace limit
     still apply) and flags the campaign unbalanced on the character sheet.

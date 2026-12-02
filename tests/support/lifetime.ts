@@ -80,6 +80,8 @@ export interface LifeProfile {
   daysPerYear: number;
   effort: 'easy' | 'standard' | 'push';
   talents?: Talents;
+  /** The midi-chlorian count (D-704); absent = the Force tier's anchor (the calibration profiles keep their tiers). */
+  forceCount?: number;
   /** Trained XP at the start (e.g. a known Force ability). */
   startingXp?: Record<string, number>;
   /** Focus shares (clamp share and the Knight+ default fill); empty = the archetype template. */
@@ -302,6 +304,7 @@ export function profileState(p: LifeProfile, startDay = START_DAY): GameState {
       trainingStartAge: p.startAge,
       ...(p.speciesId ? { speciesId: p.speciesId } : {}),
       ...(p.talents ? { talents: p.talents } : {}),
+      ...(p.forceCount !== undefined ? { forceCount: p.forceCount } : {}),
       ...(p.focusWeights ? { focusWeights: p.focusWeights } : {}),
       ...(p.trainingPath ? { trainingPath: p.trainingPath } : {}),
     },

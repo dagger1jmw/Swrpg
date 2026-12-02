@@ -12,6 +12,8 @@ import { SPECIES, speciesDef, speciesOfferedAt } from '../data/species';
 import { dateFromAbsDay } from '../engine/calendar';
 import { ageFromTraining, trainingAge } from '../engine/species';
 import { computeCreation, defaultFocus, defaultFormPlan, DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS, ranksFor, talentCost, type CreationInput } from '../features/character/selectors';
+import { COUNT } from '../data/midichlorians.config';
+import { countCost, countRange, countTier, creationCount, forceCeiling, forcePace } from '../engine/midichlorians';
 import { el, input } from './dom';
 import { formPlanEditor } from './formPlanEditor';
 
@@ -67,6 +69,12 @@ export function creationForm(): CreationForm {
   const talentSel = Object.fromEntries(
     TALENT_DOMAINS.map((d) => [d, el('select', {}, TALENT_LEVELS.map((l) => option(l, `${l}${TALENT_COST[l] ? ` (${TALENT_COST[l]})` : ''}`)))]),
   ) as Record<TalentDomain, HTMLSelectElement>;
+  // The midi-chlorian count (D-704) in place of the Force tier: a slider and a number, snapping to 100.
+  const countSlider = input({ type: 'range', min: String(COUNT.jediMin), max: String(COUNT.max), step: String(COUNT.step), value: String(COUNT.average) });
+  const countNumber = input({ type: 'number', min: String(COUNT.jediMin), max: String(COUNT.max), step: String(COUNT.step), value: String(COUNT.average) });
+  const sensitive = input({ type: 'checkbox' });
+  const countLine = el('p', { class: 'hint' });
+  const countBox = el('div');
   const talentsLine = el('p', { class: 'hint' });
   const focusBox = el('div', { class: 'focus' });
   const preview = el('div', { class: 'card preview' });
@@ -76,8 +84,31 @@ export function creationForm(): CreationForm {
 
   const talents = (): Partial<Record<TalentDomain, TalentLevel>> => {
     const t: Partial<Record<TalentDomain, TalentLevel>> = {};
-    for (const d of TALENT_DOMAINS) if (talentSel[d].value !== 'none') t[d] = talentSel[d].value as TalentLevel;
+    for (const d of TALENT_DOMAINS) if (d !== 'force' && talentSel[d].value !== 'none') t[d] = talentSel[d].value as TalentLevel;
     return t;
+  };
+  const forceCount = (): number => creationCount(path.value as CharacterPath, sensitive.checked, Number(countNumber.value) || COUNT.average);
+  /** The count control by path: the range, the slider, and what the count gives (pace, ceiling, points). */
+  const renderCount = (): void => {
+    const r = countRange(path.value as CharacterPath, sensitive.checked);
+    countBox.replaceChildren();
+    if (path.value === 'career') countBox.append(el('label', { class: 'check' }, [sensitive, ' Force-sensitive (a count from 5,000; otherwise none, and no Force training)']));
+    if (!r) {
+      countLine.textContent = 'Not Force-sensitive: no Force skills (the count is not shown on the sheet).';
+      countBox.append(countLine);
+      return;
+    }
+    for (const n of [countSlider, countNumber]) {
+      n.min = String(r.lo);
+      n.max = String(r.hi);
+    }
+    const c = forceCount();
+    countSlider.value = String(c);
+    countNumber.value = String(c);
+    const pts = countCost(c);
+    const tier = countTier(c);
+    countLine.textContent = `Force pace x${forcePace(c).toFixed(2)} · Force ceiling ${Math.round(forceCeiling(c))} · ${pts} talent point${pts === 1 ? '' : 's'}${tier !== 'none' ? ` (${tier})` : ''}. Average Jedi 10,000; the Jedi minimum 7,000; the highest known 27,700.`;
+    countBox.append(el('div', { class: 'row' }, [el('div', { class: 'field' }, [el('label', { text: 'Midi-chlorian count' }), countSlider]), el('div', { class: 'field' }, [el('label', { text: 'Count' }), countNumber])]), countLine);
   };
 
   const read = (): CreationChoices => ({
@@ -90,6 +121,7 @@ export function creationForm(): CreationForm {
     ...(separateKnight.checked ? { knightPlan: knightPlan.read() } : {}),
     ...(Object.keys(focus).length ? { focus } : {}),
     talents: talents(),
+    forceCount: forceCount(),
     warYears: Math.max(0, Math.trunc(Number(war.value) || 0)),
     dominantHand: hand.value as 'left' | 'right',
     storyException: exception.checked,
@@ -164,8 +196,8 @@ export function creationForm(): CreationForm {
   };
 
   const refresh = (): void => {
-    const used = talentCost(talents());
-    talentsLine.textContent = `Talent points: ${used} of ${TALENT_POINTS} used (gifted 1, prodigy 2, exceptional 3).`;
+    const used = talentCost(talents(), forceCount());
+    talentsLine.textContent = `Talent points: ${used} of ${TALENT_POINTS} used (gifted 1, prodigy 2, exceptional 3; the count: up to 12,900 free, 13,000 1, 19,000 2, 24,000 3).`;
     talentsLine.className = used > TALENT_POINTS && !bypassConfirmed ? 'error' : 'hint';
     if (bypassConfirmed) talentsLine.textContent = `Talent points: ${used} used. The limit of ${TALENT_POINTS} is ignored (unbalanced campaign).`;
     preview.replaceChildren();
@@ -208,7 +240,11 @@ export function creationForm(): CreationForm {
     } else preview.append(el('p', { class: 'hint', text: 'The rank minimums are met.' }));
   };
 
+  countSlider.addEventListener('input', () => ((countNumber.value = countSlider.value), renderCount(), refresh()));
+  countNumber.addEventListener('change', () => (renderCount(), refresh()));
+  sensitive.addEventListener('change', () => (renderCount(), refresh()));
   path.addEventListener('change', () => {
+    renderCount();
     fillArchetypes();
     fillRanks();
     focusArch = '';
@@ -288,6 +324,7 @@ export function creationForm(): CreationForm {
   fillArchetypes();
   renderFocus();
   renderPlans();
+  renderCount();
 
   const field = (label: string, node: HTMLElement): HTMLElement => el('div', { class: 'field' }, [el('label', { text: label }), node]);
   const fields: HTMLElement[] = [
@@ -299,7 +336,9 @@ export function creationForm(): CreationForm {
     el('div', { class: 'field-label', text: 'Focus (shares of the training day; they always sum to 100%)' }),
     focusBox,
     el('div', { class: 'field-label', text: 'Talents' }),
-    el('div', { class: 'row' }, TALENT_DOMAINS.map((d) => field(DOMAIN_LABEL[d], talentSel[d]))),
+    el('div', { class: 'row' }, TALENT_DOMAINS.filter((d) => d !== 'force').map((d) => field(DOMAIN_LABEL[d], talentSel[d]))),
+    el('div', { class: 'field-label', text: 'The Force: midi-chlorian count (sets the Force pace and the Force ceiling)' }),
+    countBox,
     talentsLine,
     el('label', { class: 'check' }, [ignoreLimit, ' Ignore talent point limit']),
     bypassBox,

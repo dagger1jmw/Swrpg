@@ -1,4 +1,4 @@
-<!-- Exported 2026-11-21 from the claude.ai doc "SWRPG M6 — Force Reserve System Spec" (https://claude.ai/artifact/LKSHzUgtMoibFVfU3oroHj, rev 56). Superseded doc: since 2026-11-21 this repo copy is canonical and the doc is no longer updated. Changes made in the repo after the export: §4 pain focus strain and the precognition paragraph (D-282, 2026-11-21); §7 the cybernetics rule (D-323 amended, 2026-11-21) and the §11 Vader check that follows from it. -->
+<!-- Exported 2026-11-21 from the claude.ai doc "SWRPG M6 — Force Reserve System Spec" (https://claude.ai/artifact/LKSHzUgtMoibFVfU3oroHj, rev 56). Superseded doc: since 2026-11-21 this repo copy is canonical and the doc is no longer updated. Changes made in the repo after the export: §4 pain focus strain and the precognition paragraph (D-282, 2026-11-21); §7 the cybernetics rule (D-323 amended, 2026-11-21) and the §11 Vader check that follows from it.; §7 the psychological part and §11 the counts (D-704, 2026-12-01: Palpatine 19,000, Yoda 19,800, the one curve). -->
 
 **Canonical (Jared, 2026-11-21):** this repo file is the source of truth for M6. The claude.ai design doc it was exported from is superseded and no longer maintained; design changes are made here and logged in docs-v2/decisions.md.
 
@@ -300,7 +300,7 @@ Pool max grows toward the ceiling Potential sets, fast at first and slower as it
 | Extensive burns needing artificial skin | 15% |
 
 - **Checks:** one hand, one arm, one leg or both arms: no loss (Luke's hand, Anakin's arm). Both legs (34%): about 5%. All four limbs (44%): about 18%. Vader after Mustafar (both legs, the left arm, the earlier right forearm, burns, lungs: 61%): about 40%.
-- **Psychological part:** a further loss (about 20% for Vader) that story events can recover (*Dark Lord*: Sidious says Vader could regain his full power by facing his choices). Vader's total is about 60%: ceiling 0.397 × 2,305 = 915 against Palpatine's 1,138, about 0.8×, matching Lucas ("maybe 20 percent less than the Emperor") and the Legends "eight-tenths".
+- **Psychological part:** a further loss (about 14% for Vader; D-704: 20% before Palpatine's count moved from 17,300 to 19,000) that story events can recover (*Dark Lord*: Sidious says Vader could regain his full power by facing his choices). Vader's total is about 54%: ceiling (1 − 0.403 − 0.143) × 2,305 = 1,047 against Palpatine's 1,309 (19,000), 0.80×, matching Lucas ("maybe 20 percent less than the Emperor") and the Legends "eight-tenths". With 20% he would sit at 0.70×; only the recoverable part was moved (D-704).
 - **Lightning:** a cybernetic hand or arm blocks lightning-type powers (Legends: shorting the cybernetics). Separate from the ceiling.
 - **Pool max** is capped at the new ceiling. Potential itself does not change.
 - **Source of the event:** amputations and replacements come from the injury and health system. The loss applies when the cybernetic is fitted.
@@ -461,8 +461,8 @@ Canon characters get Potential from the lore docs first. Where the docs are sile
 | 7,000 | 40 | Jedi minimum |  |
 | 10,000 | 50 | Average Jedi | Most Knights and Lords |
 | 13,000 | 65 | Strong Master | Council-level talent |
-| 17,300 | 85 | Generational | Palpatine |
-| 19,000 to 19,500 | about 90 | Generational | Yoda |
+| 19,000 | about 90 | Generational | Palpatine (D-704; 17,300 before) |
+| 19,800 | about 90 | Generational | Yoda (D-704) |
 | 27,700 | 100 | Once in an age | Anakin, Luke, Leia |
 
 Potential is read off this table, straight-line between the anchor rows. The engine stores the count. Potential is the 1 to 100 label used for awakening, growth speed and the UI.
@@ -471,11 +471,13 @@ Potential is read off this table, straight-line between the anchor rows. The eng
 - Potential is not power. A Potential 55 Master with a worked pool, high efficiency and high conditioning beats a Potential 85 novice.
 - Already noted under section 15 of the M5 log: Kolar, Tiin, Fisto and Windu get canon levels, not pace estimates, when the Clone Wars roster is added. Their Potential goes through the same process.
 
+**The count as one curve (D-704, built 2026-12-01).** The count replaces the Force talent tier. One smooth curve on the count sets the Force pace (10,000 ×1.0, 13,000 ×1.25, 19,000 ×1.5, 27,700 ×1.8; nearly flat below 10,000) and another the Force-skill ceiling (7,000 118, 10,000 120, 19,000 130, 27,700 138). The pool ceiling above is unchanged. See src/data/midichlorians.config.ts.
+
 **Midi-chlorian counts (curve agreed 2026-11-20).** Legends gives Anakin "over 20,000". A 2016 canon reference book gives exact counts, and they are used only where they agree with Lucas and Legends. They are design anchors, not lore.
 
 - **Taken from the book:** Anakin 27,700; the Jedi minimum of 7,000; the average Jedi at 10,000.
 - **Rejected from the book:** Palpatine 20,500, Yoda 17,700 and Luke 14,500. These contradict Lucas's 2005 statements (Anakin's potential twice Palpatine's, and Luke able to become what Anakin could not) and *Yoda: Dark Rendezvous*.
-- **Set by design:** Palpatine at about 17,300, Yoda at 19,000 to 19,500, Luke and Leia at 27,700.
+- **Set by design:** Palpatine at 19,000 and Yoda at 19,800 (D-322 amended 26 Nov, built in D-704; Palpatine was 17,300), Luke and Leia at 27,700.
 - **Why the ceiling uses the count to the power 1.5:** a straight-line ceiling would make Anakin only 1.6× Palpatine. The curve makes connection matter more at the top end, and matches Lucas. Chosen because the published counts contradict Lucas's statements, and his statements are the closest thing to real measurements.
 
 **Exception to the Legends-only rule (logged 2026-11-21):** the midi-chlorian numbers taken from the 2016 canon book (Anakin's 27,700) are used as design anchors for the curve only, because Legends gives no exact counts. They set numbers, not lore.
@@ -485,11 +487,11 @@ Potential is read off this table, straight-line between the anchor rows. The eng
 | Jedi minimum | 7,000 | about 290 |
 | Average Jedi | 10,000 | 500 |
 | Strong Master | 13,000 | about 740 |
-| Palpatine | 17,300 | about 1,140 |
-| Yoda | 19,250 | about 1,340 |
+| Palpatine | 19,000 | about 1,310 |
+| Yoda | 19,800 | about 1,390 |
 | Anakin, Luke, Leia | 27,700 | about 2,300 |
 
-Checks: Anakin's ceiling is 2.03× Palpatine's. Vader, after the about 60% loss in section 7 (40% permanent, 20% psychological), sits at about 0.80×, matching Lucas's 80%. Yoda's ceiling is above Palpatine's, as *Dark Rendezvous* implies. Only the strongest clear the celestial feat gate of 900.
+Checks (D-704): Anakin's ceiling is 1.76× Palpatine's (the "twice the Emperor" ratio is no longer a hard rule, D-322 amended). Vader, after the loss in section 7 (40.3% permanent, 14.3% psychological), sits at 0.80×, matching Lucas's 80%. Yoda's ceiling is above Palpatine's, as *Dark Rendezvous* implies. Only the strongest clear the celestial feat gate of 900.
 
 - **In-world readings:** a blood test reports the count with a few percent of noise. Sense Force Potential describes the band in words unless the user is very skilled.
 

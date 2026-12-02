@@ -29,6 +29,20 @@ export interface CanonStatDeps {
   pastSheet?: (sheetBby: number) => { from: number; most: number };
   /** The body's cap for a physical stat at a date (D-494): the figure's species and body age. Absent = no cap. */
   capAt?: (stat: string, bby: number) => number | null;
+  /**
+   * The Force-skill ceiling of the figure's midi-chlorian count (D-704): its Force stats never pass it, nor their own highest
+   * sheet value, whichever is higher (a sheet is never cut). Absent = no ceiling.
+   */
+  forceCeiling?: number;
+}
+
+/** The skills the count's ceiling holds (engine/midichlorians CEILED_SKILLS; repeated here to keep canonStats free of data imports). */
+const CEILED = ['forceSense', 'forceControl', 'forceOutput'];
+
+/** The ceiling on a Force stat (D-704): the count's, or the stat's own highest sheet value if higher. */
+function ceilingOf(n: Pick<CanonNpc, 'anchors'>, stat: string, ceiling: number | undefined): number {
+  if (ceiling === undefined || !CEILED.includes(stat)) return Infinity;
+  return Math.max(ceiling, ...n.anchors.map((a) => a.levels[stat] ?? 0));
 }
 
 const EPS = 1e-9;
@@ -90,7 +104,7 @@ function floored(n: CanonNpc, bby: number, levels: Readonly<Record<string, numbe
   for (const s of new Set([...Object.keys(levels), ...Object.keys(line)])) {
     const cap = deps.capAt?.(s, bby) ?? null;
     const v = levels[s] ?? (line[s] ?? 0) * eventFactor(n, s, bby);
-    out[s] = Math.max(cap === null ? v : Math.min(v, cap), floorAt(n, s, bby, line));
+    out[s] = Math.min(ceilingOf(n, s, deps.forceCeiling), Math.max(cap === null ? v : Math.min(v, cap), floorAt(n, s, bby, line)));
   }
   const fights = FORM_IDS.filter((f) => f !== 'jarKai');
   // The sheet's own order settles a tie.
