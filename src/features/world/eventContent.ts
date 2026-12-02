@@ -140,7 +140,7 @@ export function significantContent(s: GameState, kind: string, day: number, base
     const news = vague(drawn) ? (latest ? `news of the galaxy: ${latest}` : pick(list.filter((x) => !vague(x)), u)) : drawn;
     // The same news is brought once (m9-playtest5b item 6: three visitors in a row brought the same timeline line): a line an earlier
     // visitor told is passed over for the next one not yet told; with none left, nobody comes with news (`none`).
-    const told = s.world.log.filter((x) => x.kind === 'visitor').map((x) => x.summary);
+    const told = s.world.log.filter((x) => x.kind === 'visitor' || x.kind === 'visitorNoted').map((x) => x.summary);
     const fresh = (x: string): boolean => !told.some((t) => t.endsWith(`with ${x}`));
     const order = [news, ...(latest ? [`news of the galaxy: ${latest}`] : []), ...list.slice(list.indexOf(drawn) + 1), ...list.slice(0, list.indexOf(drawn))].filter((x) => !vague(x) || x.includes(': '));
     const chosen = order.find(fresh);

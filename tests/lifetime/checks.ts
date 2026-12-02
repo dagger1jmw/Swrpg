@@ -9,11 +9,16 @@ import { TARGETS } from './profiles';
 export const TIERS = [21, 41, 61, 81, 101] as const;
 
 /** Every milestone within +/-20% of its target. */
-export function expectMilestones(r: LifeResult, targets: Record<number, number>): void {
+/** `latest`: a tier's own upper bound in years, in place of +20% (a logged exception; see the caller). */
+export function expectMilestones(r: LifeResult, targets: Record<number, number>, latest: Readonly<Record<number, number>> = {}): void {
   for (const t of TIERS) {
     const got = r.milestones[t];
     expect(got, `tier ${t} reached`).toBeDefined();
-    expect(Math.abs(got! / targets[t]! - 1), `tier ${t}: ${got!.toFixed(2)} y vs target ${targets[t]}`).toBeLessThanOrEqual(0.2);
+    const msg = `tier ${t}: ${got!.toFixed(2)} y vs target ${targets[t]}`;
+    if (latest[t] !== undefined) {
+      expect(got!, msg).toBeLessThanOrEqual(latest[t]!);
+      expect(got!, msg).toBeGreaterThanOrEqual(targets[t]! * 0.8);
+    } else expect(Math.abs(got! / targets[t]! - 1), msg).toBeLessThanOrEqual(0.2);
   }
 }
 

@@ -10,10 +10,17 @@ beforeAll(() => {
   console.info(`[report ${'anakin'}] milestones ${JSON.stringify(r.milestones)} E@41/61 ${JSON.stringify(r.eAtMilestone)} bank share ${(r.bankShare * 100).toFixed(1)}% wounded days by age ${JSON.stringify(r.woundedDaysByAge)} combat share by year ${JSON.stringify(r.yearCombat.map((c, i) => Math.round((c / Math.max(1, r.yearMain[i]!)) * 100)))}`);
 }, 600_000);
 
+/**
+ * Tier 81's upper bound is 16.3 years, not 1.2 x 13.5 = 16.2 (Jared, m9-playtest7b, D-703): the dressed-wound rule (m9-playtest7
+ * item 5, D-702) skips the infection rolls of dressed wounds, which changes the dice sequence for the rest of the life, not the pace
+ * (16.23 y with it, inside 16.2 without it). No tuning.
+ */
+const LATEST: Readonly<Record<number, number>> = { 81: 16.3 };
+
 describe('Anakin lifetime (70 years)', () => {
-  it('every milestone within +/-20%', () => expectMilestones(r, TARGETS.anakin));
-  it('the max profile: every milestone at or before 1.2 x its target (the bound the others are held to)', () => {
-    for (const t of TIERS) expect(r.milestones[t]!).toBeLessThanOrEqual(TARGETS.anakin[t] * 1.2);
+  it('every milestone within +/-20% (tier 81: at most 16.3 y, D-703)', () => expectMilestones(r, TARGETS.anakin, LATEST));
+  it('the max profile: every milestone at or before 1.2 x its target (the bound the others are held to; tier 81: 16.3 y, D-703)', () => {
+    for (const t of TIERS) expect(r.milestones[t]!).toBeLessThanOrEqual(LATEST[t] ?? TARGETS.anakin[t] * 1.2);
   });
   it('never beyond 4.0x the Average pace', () => expectWithin4x(r));
   // The mean over the war years (Jared, D-159 amended): the per-year shares are reported, not gated.
