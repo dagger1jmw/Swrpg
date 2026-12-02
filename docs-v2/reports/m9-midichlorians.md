@@ -199,7 +199,9 @@ A few seeded Sith opponents land one 10-point gap bucket away, because their cou
 - Stored counts 19,000-23,900: 2 -> 3 points.
 - Tier-only prodigy saves (anchor 19,000): 2 -> 3 points. These keep their pace and cross-talent, and now read as one of the greats.
 
-**Canon.** No figure gains or loses cross-talent. On the 186-figure roster, only Luke (27,700) and Vitiate (23,200) are at 13,000+, and both are already past 19,000. Canon generator lines run at the 10,000 anchor (D-414), so canon levels do not move.
+**Canon.** No figure gains or loses cross-talent, because canon lines never read a count for it. Every canon generator line runs at the fixed 10,000 anchor (`CANON_LINE_COUNT`, D-704, D-414): sheets set the levels, and a figure's own count sets only its Force ceiling. So canon levels do not move.
+- The roster checked is `CANON_BY_ID` (data/canonNpcs: the Great Galactic War era, Luke and Yularen), 198 figures, each read through `selectCanonForceCount`. On it only Luke (27,700) and Vitiate (23,200) are at 13,000+.
+- `CANON_COUNTS` also holds five counts for figures not yet on the roster: Anakin 27,700, Leia 27,700, Yoda 19,800, Palpatine 19,000, Obi-Wan 13,000. When they are added they will also run at the 10,000 line, with the count setting only the ceiling.
 
 **Gates.** The sweep's result lines are identical to §9's, line for line, once timings are stripped. No gate moved. Nothing tuned.
 - npm test: 2,769 green (123 s).
