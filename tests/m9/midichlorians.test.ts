@@ -9,7 +9,7 @@ import { CANON_BY_ID } from '../../src/data/canonNpcs';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { xpForLevel } from '../../src/engine/curve';
 import { smoothInterp } from '../../src/engine/interp';
-import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, crossTalentFrom, curveSigma, drawProbs, forceCeiling, forceCountOf, forcePace, generatedTier, npcCountDraw, npcCountOf, npcForceCount, shareFrom, snapCount } from '../../src/engine/midichlorians';
+import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, curveSigma, drawProbs, forceCeiling, forceCountOf, forcePace, npcCountDraw, npcCountOf, npcForceCount, shareFrom, snapCount } from '../../src/engine/midichlorians';
 import { rollNpcInputs } from '../../src/engine/npcGen';
 import { poolCeiling } from '../../src/engine/precogTrial';
 import { crossTalentMult, talentMult } from '../../src/engine/speed';
@@ -61,9 +61,10 @@ describe('item 1-2: the pace curve', () => {
     expect(talentMult({ force: 'exceptional' }, 'forceControl', 10_000)).toBe(1.0); // the count wins over a stale tier
     expect(talentMult({ combat: 'gifted' }, 'soresu', 27_700)).toBe(TALENT_MULT.gifted); // combat stays on its tier
   });
-  it('the cross-talent combat bonus (x1.1) applies from 19,000', () => {
-    expect(crossTalentMult({}, 'soresu', 18_900)).toBe(1);
-    expect(crossTalentMult({}, 'soresu', 19_000)).toBe(CROSS_TALENT);
+  it('the cross-talent combat bonus (x1.1) applies from 16,000, for everyone (D-707)', () => {
+    expect(crossTalentMult({}, 'soresu', 15_900)).toBe(1);
+    expect(crossTalentMult({}, 'soresu', 16_000)).toBe(CROSS_TALENT);
+    expect(crossTalentMult({ force: 'gifted' }, 'soresu')).toBe(1);
     expect(crossTalentMult({ force: 'prodigy' }, 'soresu')).toBe(CROSS_TALENT);
     expect(crossTalentMult({}, 'forceControl', 27_700)).toBe(1);
   });
@@ -113,15 +114,15 @@ describe('item 1, 3: the ceiling curve', () => {
 });
 
 describe('item 4: creation', () => {
-  it('talent points by band: up to 12,900 free; 13,000-18,900 1; 19,000-23,900 2; 24,000-27,700 3', () => {
-    expect([7_000, 12_900, 13_000, 18_900, 19_000, 23_900, 24_000, 27_700].map(countCost)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
-    expect([12_900, 13_000, 19_000, 24_000].map(countTier)).toEqual(['none', 'gifted', 'prodigy', 'exceptional']);
+  it('D-707: talent points by the one scale: up to 12,900 free; 13,000-15,900 1; 16,000-18,900 2; 19,000-27,700 3', () => {
+    expect([7_000, 12_900, 13_000, 15_900, 16_000, 18_900, 19_000, 27_700].map(countCost)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect([12_900, 13_000, 15_900, 16_000, 18_900, 19_000].map(countTier)).toEqual(['none', 'gifted', 'gifted', 'prodigy', 'prodigy', 'exceptional']);
     expect(talentCost({ combat: 'gifted', force: 'exceptional' }, 13_000)).toBe(2); // the count replaces the Force tier
     expect(talentCost({ force: 'prodigy' })).toBe(2); // no count: the tier as before
   });
   it('the talent limit applies as it does to tiers; ignoring it is allowed and flags the campaign', () => {
-    expect(computeCreation(make(24, { forceCount: 24_000, talents: { combat: 'gifted' } })).errors.join(' ')).toMatch(`limit is ${TALENT_POINTS}`);
-    expect(computeCreation(make(24, { forceCount: 24_000 })).errors).toEqual([]);
+    expect(computeCreation(make(24, { forceCount: 19_000, talents: { combat: 'gifted' } })).errors.join(' ')).toMatch(`limit is ${TALENT_POINTS}`);
+    expect(computeCreation(make(24, { forceCount: 19_000 })).errors).toEqual([]);
     const free = computeCreation(make(24, { forceCount: 27_700, talents: { combat: 'exceptional' }, ignoreTalentLimit: true }));
     expect(free.errors).toEqual([]);
     expect(free.unbalanced).toBe(true);
@@ -225,15 +226,11 @@ describe('item 5: canon figures and NPCs', () => {
         expect(gen.talents.force).not.toBe('exceptional');
       }
   });
-  it('D-706: the tier follows from the count (13,000+ gifted, 16,000+ prodigy); cross-talent from the derived prodigy tier', () => {
-    expect([12_900, 13_000, 15_900, 16_000, 18_900].map(generatedTier)).toEqual(['none', 'gifted', 'gifted', 'prodigy', 'prodigy']);
+  it('D-706, D-707: a generated NPC\'s tier follows from its count, on the one scale', () => {
     for (let i = 0; i < 2_000; i++) {
       const gen = rollNpcInputs({ campaignSeed: 'c', npcId: `k${i}`, role: 'jediKnight', faction: 'jediOrder', age: 35, year: -3661 });
-      expect(gen.talents.force ?? 'none').toBe(generatedTier(npcCountOf(gen)));
+      expect(gen.talents.force ?? 'none').toBe(countTier(npcCountOf(gen)));
     }
-    expect(crossTalentMult({}, 'soresu', 16_000, crossTalentFrom(true))).toBe(CROSS_TALENT);
-    expect(crossTalentMult({}, 'soresu', 15_900, crossTalentFrom(true))).toBe(1);
-    expect(crossTalentMult({}, 'soresu', 16_000, crossTalentFrom(false))).toBe(1); // the player and canon: from 19,000
   });
   it('D-706: career NPCs carry a hidden count: about 98% at 1,000-2,500, about 2% untrained sensitives at 5,000-15,900 skewed low', () => {
     const n = 20_000;

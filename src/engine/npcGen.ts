@@ -23,7 +23,7 @@ import { factionWarYears, WAR_YEAR_SHARE, WARS } from '../data/wars';
 import { TALENT_LEVELS, type TalentLevel } from '../data/progression.config';
 import { TALENT_DOMAINS, type TalentDomain } from '../data/skills';
 import { nextFloat, seedRng, type RngState } from './rng';
-import { generatedTier, npcForceCount, type NpcCountGroup } from './midichlorians';
+import { countTier, npcForceCount, type NpcCountGroup } from './midichlorians';
 import { closedFormLevel, phasesFor } from './closedForm';
 
 export const npcSeed = (campaignSeed: string, npcId: string): string => `${NPC_SEED_SALT}:${campaignSeed}:${npcId}`;
@@ -88,7 +88,7 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
   const group: NpcCountGroup = def.path === 'career' ? 'career' : order ? 'order' : 'other';
   const forceCount = npcForceCount(seed, group, input.standout === true);
   const talents: Partial<Record<TalentDomain, TalentLevel>> = {};
-  const forceTier = generatedTier(forceCount);
+  const forceTier = countTier(forceCount);
   if (forceTier !== 'none') talents.force = forceTier;
   for (const d of TALENT_DOMAINS) {
     if (d === 'force') continue;

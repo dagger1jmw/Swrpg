@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { FORM_IDS } from '../../src/data/skills';
 import { absDayFromDate } from '../../src/engine/calendar';
-import { forcePace, generatedTier, npcCountOf, npcForceCount } from '../../src/engine/midichlorians';
+import { countTier, forcePace, npcCountOf, npcForceCount } from '../../src/engine/midichlorians';
 import { rollNpcInputs } from '../../src/engine/npcGen';
 import { npcLevelsFor } from '../../src/features/npcs/selectors';
 
@@ -27,7 +27,7 @@ const counts = (role: string, faction: string, age: number) =>
     return { count: npcCountOf(gen), tier: gen.talents.force ?? 'none' };
   }));
 /** A group's curve read directly (the "other" curve has no generated user today: careers draw the hidden career count). */
-const curve = (g: 'order' | 'other') => stats(Array.from({ length: N }, (_, i) => { const c = npcForceCount(`c${i}`, g); return { count: c, tier: generatedTier(c) }; }));
+const curve = (g: 'order' | 'other') => stats(Array.from({ length: N }, (_, i) => { const c = npcForceCount(`c${i}`, g); return { count: c, tier: countTier(c) }; }));
 function stats(rows: Row[]) {
   const cs = rows.map((r) => r.count);
   const hist = new Map<number, number>();

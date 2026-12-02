@@ -54,6 +54,13 @@ export const CEILING_BY_COUNT: readonly (readonly [number, number])[] = [
 ];
 
 /**
+ * One tier scale for everyone (D-707, Jared, 2 Dec 2026): the player, canon figures and generated NPCs. Below 13,000 untalented;
+ * 13,000+ gifted; 16,000+ prodigy; 19,000+ the greats (canon and the player only, D-706; the 'exceptional' tier internally).
+ * A generated NPC's tier follows from its count (D-706): no separate tier roll.
+ */
+export const TIER_FROM = { gifted: 13_000, prodigy: 16_000, exceptional: 19_000 } as const;
+
+/**
  * Generated Force users' counts (D-706, Jared, 2 Dec 2026; replaces D-705's per-tier band draws): one positively skewed curve,
  * count = floor + a lognormal whose mode sits at `mode - floor`, truncated at `cap` (counts every 100; weights the lognormal's
  * density). The most common count is the average Jedi (10,000, D-321, read as the typical Jedi); the tail thins upward. The
@@ -63,14 +70,12 @@ export const CEILING_BY_COUNT: readonly (readonly [number, number])[] = [
  */
 export const NPC_CURVE = {
   floor: COUNT.jediMin,
-  cap: 18_900,
+  cap: TIER_FROM.exceptional - COUNT.step,
   mode: COUNT.average,
   /** The share at 13,000+ each group's spread is fitted to. */
   shareFrom13k: { order: 0.3, other: 0.202 },
 } as const;
 
-/** A generated NPC's tier follows from its count (D-706): no separate tier roll. Below 13,000 untalented. */
-export const NPC_TIER_FROM = { gifted: 13_000, prodigy: 16_000 } as const;
 
 /**
  * Generated career NPCs (D-706, Jared): not Force users. Most carry a hidden non-sensitive count (D-321: under about 2,500),
@@ -86,21 +91,21 @@ export const CAREER_COUNT = {
   sensitiveScale: 2_000,
 } as const;
 
-/**
- * The cross-talent combat bonus (x1.1, progression.config CROSS_TALENT) applies from this count (the prodigy anchor) for the
- * player and canon figures; a generated NPC takes it from its derived prodigy tier (NPC_TIER_FROM.prodigy, D-706).
- */
-export const CROSS_TALENT_FROM = 19_000;
+/** The cross-talent combat bonus (x1.1, progression.config CROSS_TALENT) applies from the prodigy tier, for everyone (D-707). */
+export const CROSS_TALENT_FROM = TIER_FROM.prodigy;
 
-/** Each tier's anchor (old saves and every tier-only input map here; D-704). */
+/**
+ * Each tier's pace anchor (old saves and every tier-only input map here; D-704). Unchanged by D-707's tier scale, so a tier-only
+ * prodigy (19,000) now reads as one of the greats.
+ */
 export const TIER_ANCHOR: Readonly<Record<TalentLevel, number>> = { none: 10_000, gifted: 13_000, prodigy: 19_000, exceptional: 27_700 };
 
-/** The talent-point bands (creation; the player's tier label): [lowest count, tier, points]. Up to 12,900 free. */
+/** The tier bands on the one scale (D-707), with creation's talent points: [lowest count, tier, points]. Up to 12,900 free. */
 export const COUNT_BANDS: readonly { from: number; to: number; tier: TalentLevel; points: number }[] = [
-  { from: COUNT.jediMin, to: 12_900, tier: 'none', points: 0 },
-  { from: 13_000, to: 18_900, tier: 'gifted', points: 1 },
-  { from: 19_000, to: 23_900, tier: 'prodigy', points: 2 },
-  { from: 24_000, to: COUNT.max, tier: 'exceptional', points: 3 },
+  { from: COUNT.jediMin, to: TIER_FROM.gifted - COUNT.step, tier: 'none', points: 0 },
+  { from: TIER_FROM.gifted, to: TIER_FROM.prodigy - COUNT.step, tier: 'gifted', points: 1 },
+  { from: TIER_FROM.prodigy, to: TIER_FROM.exceptional - COUNT.step, tier: 'prodigy', points: 2 },
+  { from: TIER_FROM.exceptional, to: COUNT.max, tier: 'exceptional', points: 3 },
 ];
 
 /**

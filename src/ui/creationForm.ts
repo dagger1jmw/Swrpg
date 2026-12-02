@@ -107,7 +107,7 @@ export function creationForm(): CreationForm {
     countNumber.value = String(c);
     const pts = countCost(c);
     const tier = countTier(c);
-    countLine.textContent = `Force pace x${forcePace(c).toFixed(2)} · Force ceiling ${Math.round(forceCeiling(c))} · ${pts} talent point${pts === 1 ? '' : 's'}${tier !== 'none' ? ` (${tier})` : ''}. Average Jedi 10,000; the Jedi minimum 7,000; the highest known 27,700.`;
+    countLine.textContent = `Force pace x${forcePace(c).toFixed(2)} · Force ceiling ${Math.round(forceCeiling(c))} · ${pts} talent point${pts === 1 ? '' : 's'}${tier !== 'none' ? ` (${tier === 'exceptional' ? 'one of the greats' : tier})` : ''}. Average Jedi 10,000; the Jedi minimum 7,000; the highest known 27,700.`;
     countBox.append(el('div', { class: 'row' }, [el('div', { class: 'field' }, [el('label', { text: 'Midi-chlorian count' }), countSlider]), el('div', { class: 'field' }, [el('label', { text: 'Count' }), countNumber])]), countLine);
   };
 
@@ -197,7 +197,7 @@ export function creationForm(): CreationForm {
 
   const refresh = (): void => {
     const used = talentCost(talents(), forceCount());
-    talentsLine.textContent = `Talent points: ${used} of ${TALENT_POINTS} used (gifted 1, prodigy 2, exceptional 3; the count: up to 12,900 free, 13,000 1, 19,000 2, 24,000 3).`;
+    talentsLine.textContent = `Talent points: ${used} of ${TALENT_POINTS} used (gifted 1, prodigy 2, exceptional 3; the count: up to 12,900 free, 13,000 1, 16,000 2, 19,000 3).`;
     talentsLine.className = used > TALENT_POINTS && !bypassConfirmed ? 'error' : 'hint';
     if (bypassConfirmed) talentsLine.textContent = `Talent points: ${used} used. The limit of ${TALENT_POINTS} is ignored (unbalanced campaign).`;
     preview.replaceChildren();

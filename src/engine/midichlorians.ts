@@ -1,7 +1,7 @@
 // Midi-chlorian counts as one curve (D-704; data/midichlorians.config.ts). Pure: the count's Force pace, its Force-skill
 // ceiling, the talent points it costs, the tier band it falls in, and the counts of NPCs (a seeded draw on one skewed curve,
 // D-706, the tier following from the count) and of canon figures (the design table, or their tier's anchor unless a sheet or the lore says otherwise).
-import { CANON_COUNTS, CAREER_COUNT, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, NPC_CURVE, NPC_TIER_FROM, PACE_BY_COUNT, TIER_ANCHOR } from '../data/midichlorians.config';
+import { CANON_COUNTS, CAREER_COUNT, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, NPC_CURVE, PACE_BY_COUNT, TIER_ANCHOR, TIER_FROM } from '../data/midichlorians.config';
 import type { TalentLevel } from '../data/progression.config';
 import { smoothInterp } from './interp';
 import { nextFloat, seedRng } from './rng';
@@ -14,10 +14,8 @@ export const isCeiledSkill = (skillId: string): boolean => CEILED_SKILLS.include
 export const forcePace = (count: number): number => smoothInterp(PACE_BY_COUNT, count);
 /** The Force-skill ceiling at a count. */
 export const forceCeiling = (count: number): number => smoothInterp(CEILING_BY_COUNT, count);
-/** The cross-talent combat bonus applies (x1.1 on combat skills): from 19,000, or from `from` (a generated NPC's prodigy tier, D-706). */
-export const hasCrossTalent = (count: number, from: number = CROSS_TALENT_FROM): boolean => count >= from;
-/** Where a character's cross-talent starts: a generated NPC's derived prodigy tier (16,000), else the prodigy anchor (19,000). */
-export const crossTalentFrom = (generated: boolean): number => (generated ? NPC_TIER_FROM.prodigy : CROSS_TALENT_FROM);
+/** The cross-talent combat bonus applies (x1.1 on combat skills): from the prodigy tier, 16,000, for everyone (D-707). */
+export const hasCrossTalent = (count: number): boolean => count >= CROSS_TALENT_FROM;
 
 /** A count as creation stores it: snapped to the step, inside [lo, hi]. */
 export const snapCount = (count: number, lo: number = COUNT.jediMin, hi: number = COUNT.max): number => Math.min(hi, Math.max(lo, Math.round(count / COUNT.step) * COUNT.step));
@@ -27,9 +25,9 @@ export function countBand(count: number): (typeof COUNT_BANDS)[number] {
   for (let i = COUNT_BANDS.length - 1; i >= 0; i--) if (count >= COUNT_BANDS[i]!.from) return COUNT_BANDS[i]!;
   return COUNT_BANDS[0]!;
 }
-/** Talent points the count costs (up to 12,900 free; 1, 2, 3 above). */
+/** Talent points the count costs (D-707: up to 12,900 free; 13,000 1; 16,000 2; 19,000 3). */
 export const countCost = (count: number): number => countBand(count).points;
-/** The tier label a count's band carries (descriptive only; the pace and ceiling read the count). */
+/** The tier on the one scale (D-707; player, canon and generated alike; descriptive and cross-talent only: the pace and ceiling read the count). */
 export const countTier = (count: number): TalentLevel => countBand(count).tier;
 
 /** The count of a character or input with no count stored: its Force tier's anchor (old saves; D-704). */
@@ -66,12 +64,10 @@ function within(d: CountDraw, lo: number, hi: number): CountDraw {
   return drawFrom(keep.map(([c]) => c), keep.map(([, w]) => w));
 }
 
-/** A generated NPC's tier from its count (D-706): 13,000+ gifted, 16,000+ prodigy, below untalented. No tier roll. */
-export const generatedTier = (count: number): TalentLevel => (count >= NPC_TIER_FROM.prodigy ? 'prodigy' : count >= NPC_TIER_FROM.gifted ? 'gifted' : 'none');
 const GENERATED_RANGE: Readonly<Record<'none' | 'gifted' | 'prodigy', readonly [number, number]>> = {
-  none: [NPC_CURVE.floor, NPC_TIER_FROM.gifted - COUNT.step],
-  gifted: [NPC_TIER_FROM.gifted, NPC_TIER_FROM.prodigy - COUNT.step],
-  prodigy: [NPC_TIER_FROM.prodigy, NPC_CURVE.cap],
+  none: [NPC_CURVE.floor, TIER_FROM.gifted - COUNT.step],
+  gifted: [TIER_FROM.gifted, TIER_FROM.prodigy - COUNT.step],
+  prodigy: [TIER_FROM.prodigy, NPC_CURVE.cap],
 };
 
 /** The skewed curve at a spread (D-706): floor + a lognormal with its mode at mode - floor, on the step, truncated at the cap. */
@@ -96,7 +92,7 @@ export function curveSigma(group: 'order' | 'other'): number {
   let hi = 5;
   for (let i = 0; i < 100; i++) {
     const mid = (lo + hi) / 2;
-    if (shareFrom(curveAt(mid), NPC_TIER_FROM.gifted) < target) lo = mid;
+    if (shareFrom(curveAt(mid), TIER_FROM.gifted) < target) lo = mid;
     else hi = mid;
   }
   return (lo + hi) / 2;
@@ -134,7 +130,7 @@ export function npcForceCount(seed: string, group: NpcCountGroup, standout = fal
   const [u1, r] = nextFloat(seedRng(`${seed}:midichlorians`));
   const c = pick(npcCountDraw(group), u1);
   if (!standout || group === 'career') return c;
-  const t = generatedTier(c);
+  const t = countTier(c);
   if (t === 'prodigy') return c;
   const [u2] = nextFloat(r);
   return pick(tierDraw(group, t === 'none' ? 'gifted' : 'prodigy'), u2);

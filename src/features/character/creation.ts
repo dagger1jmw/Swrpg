@@ -26,7 +26,7 @@ import { trackedSenseXp } from '../../engine/forceSense';
 import { ageLoss, bodyAgeFromH } from '../../engine/ageing';
 import { ageFromTraining, bodyCapAt, humanEquivalentAge, naturalLevel, speciesLearning, trainingAge, trainingAgeFactor, trainingIntegral } from '../../engine/species';
 import { crossTalentMult, isForceXpSkill, isOutsideForce, talentMult, type Talents } from '../../engine/speed';
-import { countCost, countFromTier, countTier, crossTalentFrom, forceCeiling, generatedTier, isCeiledSkill } from '../../engine/midichlorians';
+import { countCost, countFromTier, countTier, forceCeiling, isCeiledSkill } from '../../engine/midichlorians';
 
 
 /** War years are served from this age (the one constant in data/wars.ts, opt-2 A1; re-exported for the form). */
@@ -325,8 +325,6 @@ export function computeCreation(input: CreationInput): CreationResult {
   const hAges = { padawanAge: ages.padawanAge, knightAge: ages.knightAge };
   const talents: Talents = input.talents;
   const forceCount = input.forceCount ?? countFromTier(input.talents.force);
-  // A generated NPC's tier follows from its count (D-706): its cross-talent starts at the derived prodigy tier.
-  const crossFrom = crossTalentFrom(input.npc === true);
   const warYears = input.warYears ?? 0;
 
   // Outsiders and careers train in one phase at the Knight+ factor (M3 plan: same budget, same 0.5 share).
@@ -366,7 +364,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     // The daily-life blocks (D-427) are in the measured paces since D-431 (measured on the day loop with them).
     const tacticsRow = orderTactics && key === 'tactics';
     const pace = (ph: Phase): number => (tacticsRow ? (ph === 'initiate' ? 0 : ORDER_TACTICS_PACE[ph]) + ownPace(key, ph) : d ? d.share * ownPace(d.of, ph) : ownPace(key, ph));
-    const mult = talentMult(talents, skill, forceCount) * crossTalentMult(talents, skill, forceCount, crossFrom) * speciesLearning(species.id, skill) * (input.variance?.(skill) ?? 1) * (ownWillpower && skill === 'willpower' ? (NPC_WILLPOWER_PACE[a.id] ?? 1) : 1);
+    const mult = talentMult(talents, skill, forceCount) * crossTalentMult(talents, skill, forceCount) * speciesLearning(species.id, skill) * (input.variance?.(skill) ?? 1) * (ownWillpower && skill === 'willpower' ? (NPC_WILLPOWER_PACE[a.id] ?? 1) : 1);
     const youthPace = youth ? (d ? d.share * ownYouth(d.of) : ownYouth(key)) : undefined;
     const phases = phasesFor({ initiate: pace('initiate'), padawan: pace('padawan'), knight: pace('knight'), ...(youthPace !== undefined ? { youth: youthPace } : {}) }, hAges, ages.onePhase);
     for (const ph of phases) if (ph.to > hStart && ph.from < h) maxPace = Math.max(maxPace, Math.min(4, ph.pace * mult));
@@ -388,7 +386,7 @@ export function computeCreation(input: CreationInput): CreationResult {
   // instructors and master) are that many levels ahead, which sets the sparring E they give (D-163).
   const phaseEnd = { initiate: 0, padawan: 0 };
   if (hasForms) {
-    const formMult = (f: string): number => talentMult(talents, f, forceCount) * crossTalentMult(talents, f, forceCount, crossFrom) * speciesLearning(species.id, f) * (input.variance?.(f) ?? 1);
+    const formMult = (f: string): number => talentMult(talents, f, forceCount) * crossTalentMult(talents, f, forceCount) * speciesLearning(species.id, f) * (input.variance?.(f) ?? 1);
     // The Jedi Initiate lightsaber curriculum (D-459); the Sith acolyte row keeps Form I only.
     // The curriculum at the year of the survey (D-463: the forms that exist then).
     const curriculum = closedFormCurriculum(input.path, dateFromAbsDay(input.birthDay + Math.round(INITIATE_CURRICULUM.surveyFromAge * DAYS_PER_YEAR)).year);
@@ -593,7 +591,7 @@ function backstory(input: CreationInput, a: ArchetypeDef, rank: RankDef, h: numb
   if (rank.id === 'master') facts.push('Holds the rank of Jedi Master.');
   if ((input.warYears ?? 0) > 0) facts.push(`Served ${input.warYears} year${input.warYears === 1 ? '' : 's'} in the war.`);
   const tiers: Partial<Record<string, TalentLevel>> = { ...input.talents };
-  if (input.forceCount !== undefined) tiers['force'] = input.npc ? generatedTier(input.forceCount) : countTier(input.forceCount);
+  if (input.forceCount !== undefined) tiers['force'] = countTier(input.forceCount);
   for (const [domain, level] of Object.entries(tiers)) if (level && level !== 'none') facts.push(`Recognized as ${level === 'gifted' ? 'gifted' : `a ${level === 'prodigy' ? 'prodigy' : 'exceptional talent'}`} in ${domain === 'combat' ? 'combat' : domain === 'force' ? 'the Force' : domain === 'physical' ? 'physical training' : 'study'}.`);
   if (exception) facts.push(`Holds the rank of ${rank.name} as a story exception (a battlefield promotion) without meeting ${unmet.map((u) => `${SKILL_BY_ID.get(u.skillId)?.name ?? u.skillId} ${u.need}`).join(', ')}.`);
   return facts;

@@ -178,3 +178,30 @@ A few seeded Sith opponents land one 10-point gap bucket away, because their cou
 **Gates.** npm test 2,769 green (116 s). test:all 2,831 green (1,376 s). sweep 121 green (2,746 s). No tier gate moved. Nothing tuned.
 
 **Note.** Vitiate's 23,200 is a design value (the lowest count reaching his lore ~134), not a lore count. This is noted in D-704 and D-705.
+
+## 10. m9-midichlorians4 (D-707, 2 Dec 2026)
+
+**One tier scale** for the player, canon figures and generated NPCs:
+
+| Count | Tier | Creation points |
+| --- | --- | --- |
+| up to 12,900 | untalented | 0 (free) |
+| 13,000-15,900 | gifted | 1 |
+| 16,000-18,900 | prodigy | 2 |
+| 19,000-27,700 | the greats (canon and the player only, D-706) | 3 |
+
+- Was: 13,000 1, 19,000 2, 24,000 3. The talent limit applies as before, at creation only.
+- Cross-talent (x1.1 on combat skills) now applies from 16,000 for everyone, instead of 19,000 for the player and canon. Generated NPCs already took it from 16,000.
+- The pace curve and its anchors are unchanged (10,000 x1.0, 13,000 x1.25, 19,000 x1.5, 27,700 x1.8).
+
+**Old saves.** Each save keeps its count, and no save is re-checked against the limit. Saves that would now cost more points (none changed):
+- Stored counts 16,000-18,900: 1 -> 2 points.
+- Stored counts 19,000-23,900: 2 -> 3 points.
+- Tier-only prodigy saves (anchor 19,000): 2 -> 3 points. These keep their pace and cross-talent, and now read as one of the greats.
+
+**Canon.** No figure gains or loses cross-talent. On the 186-figure roster, only Luke (27,700) and Vitiate (23,200) are at 13,000+, and both are already past 19,000. Canon generator lines run at the 10,000 anchor (D-414), so canon levels do not move.
+
+**Gates.** The sweep's result lines are identical to §9's, line for line, once timings are stripped. No gate moved. Nothing tuned.
+- npm test: 2,769 green (123 s).
+- test:all: 2,831 green (1,378 s).
+- sweep: 121 green (2,664 s).
