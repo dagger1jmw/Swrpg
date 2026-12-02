@@ -1,8 +1,8 @@
 // Midi-chlorian counts as one curve (D-704; data/midichlorians.config.ts). Pure: the count's Force pace, its Force-skill
 // ceiling, the talent points it costs, the tier band it falls in, and the counts of NPCs (a seeded draw inside the tier's
 // band) and of canon figures (the design table, or their tier's anchor unless a sheet or the lore says otherwise).
-import { CANON_COUNTS, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, PACE_BY_COUNT, TIER_ANCHOR } from '../data/midichlorians.config';
-import type { TalentLevel } from '../data/progression.config';
+import { CANON_COUNTS, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, NPC_DRAW, PACE_BY_COUNT, TIER_ANCHOR } from '../data/midichlorians.config';
+import { TALENT_MULT, type TalentLevel } from '../data/progression.config';
 import { smoothInterp } from './interp';
 import { nextFloat, seedRng } from './rng';
 
@@ -36,20 +36,76 @@ export const countFromTier = (tier: TalentLevel | undefined): number => TIER_ANC
 /** A character's count: the stored one, else its Force tier's anchor. */
 export const forceCountOf = (c: { forceCount?: number | undefined; talents?: Partial<Record<string, TalentLevel>> | undefined }): number => c.forceCount ?? countFromTier(c.talents?.['force']);
 
+/** A band's draw as weights over its counts (every 100); its expected pace is exact over the grid. */
+export interface BandDraw {
+  counts: readonly number[];
+  /** Cumulative weights, normalized: the last is 1. */
+  cdf: readonly number[];
+  /** The expected pace of the draw. */
+  meanPace: number;
+}
+
+const bandGrid = (from: number, to: number): number[] => Array.from({ length: Math.round((to - from) / COUNT.step) + 1 }, (_, i) => from + i * COUNT.step);
+function drawFrom(counts: readonly number[], w: readonly number[]): BandDraw {
+  const total = w.reduce((x, y) => x + y, 0);
+  let acc = 0;
+  const cdf = w.map((x) => (acc += x / total));
+  cdf[cdf.length - 1] = 1;
+  return { counts, cdf, meanPace: counts.reduce((m, c, i) => m + (w[i]! / total) * forcePace(c), 0) };
+}
+
 /**
- * A generated NPC's count (D-704): a seeded draw inside its Force tier's band, so the tier shares stay as they are. Triangular,
- * peaked at the tier's anchor (none 10,000, gifted 13,000, prodigy 19,000, exceptional 27,700), so the average pace stays
- * near the tier's old multiplier (invented shape).
+ * Each band's draw (D-705, Jared): weights falling off with distance from the tier's anchor, exp(-d / scale).
+ * - Untalented (7,000-12,900, the anchor inside): the side below the anchor is tilted so the expected pace is exactly 1.00.
+ * - Gifted, prodigy, exceptional: the anchor is the band's edge (the lowest pace for gifted and prodigy, the highest for
+ *   exceptional), so an exact mean would leave no spread; the scale is solved so the expected pace sits `offTarget` (1%) from the
+ *   old multiplier, the most spread the 1% allows.
+ */
+function bandDraw(tier: TalentLevel): BandDraw {
+  const band = COUNT_BANDS.find((b) => b.tier === tier)!;
+  const anchor = TIER_ANCHOR[tier];
+  const counts = bandGrid(band.from, band.to);
+  const target = TALENT_MULT[tier];
+  if (tier === 'none') {
+    const w = counts.map((c) => Math.exp(-Math.abs(c - anchor) / NPC_DRAW.untalentedScale));
+    const below = counts.reduce((x, c, i) => x + (c < anchor ? w[i]! * (forcePace(c) - target) : 0), 0);
+    const above = counts.reduce((x, c, i) => x + (c > anchor ? w[i]! * (forcePace(c) - target) : 0), 0);
+    const k = below < 0 ? -above / below : 1;
+    return drawFrom(counts, counts.map((c, i) => (c < anchor ? k * w[i]! : w[i]!)));
+  }
+  const goal = target * (1 + (anchor === band.from ? 1 : -1) * NPC_DRAW.offTarget);
+  const at = (scale: number): BandDraw => drawFrom(counts, counts.map((c) => Math.exp(-Math.abs(c - anchor) / scale)));
+  // The mean moves away from the anchor's pace as the scale grows: bisect on the log of the scale.
+  let lo = Math.log(1);
+  let hi = Math.log(1e7);
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    const off = Math.abs(at(Math.exp(mid)).meanPace - target);
+    if (off < Math.abs(goal - target)) lo = mid;
+    else hi = mid;
+  }
+  return at(Math.exp(lo));
+}
+
+const BAND_DRAWS = new Map<TalentLevel, BandDraw>();
+/** A tier's band draw (computed once). */
+export function npcBandDraw(tier: TalentLevel | undefined): BandDraw {
+  const t = tier ?? 'none';
+  let d = BAND_DRAWS.get(t);
+  if (!d) BAND_DRAWS.set(t, (d = bandDraw(t)));
+  return d;
+}
+
+/**
+ * A generated NPC's count (D-704, D-705): a seeded draw inside its Force tier's band (the tier shares stay as they are), weighted
+ * toward the tier's anchor so the band's mean pace is the old multiplier (untalented exactly, the others within 1%).
  */
 export function npcForceCount(seed: string, tier: TalentLevel | undefined): number {
-  const band = COUNT_BANDS.find((b) => b.tier === (tier ?? 'none'))!;
-  const mode = TIER_ANCHOR[band.tier];
+  const d = npcBandDraw(tier);
   const [u] = nextFloat(seedRng(`${seed}:midichlorians`));
-  const a = band.from;
-  const b = band.to;
-  const fc = (mode - a) / (b - a);
-  const x = u < fc ? a + Math.sqrt(u * (b - a) * (mode - a)) : b - Math.sqrt((1 - u) * (b - a) * (b - mode));
-  return snapCount(x, a, b);
+  let i = 0;
+  while (i < d.cdf.length - 1 && u >= d.cdf[i]!) i++;
+  return d.counts[i]!;
 }
 
 /** The lowest count (on the step) whose ceiling reaches `level`; the maximum if none does. */

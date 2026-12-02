@@ -296,7 +296,7 @@ Each sheet: **Core Stats** (6) · **Force Stats** (5) · **Lightsaber Forms/Blad
 
 | Character | Affiliation | Primary Tier | Standout Stat(s) | Peak Form / Combat |
 |---|---|---|---|---|
-| Emperor Palpatine (reborn) | Dark Empire/Sith | **LEGENDARY — top of Tier A (~135)** | FOut 135 / FCtrl 130 / WIL 130 / FKnow 120 (Force Storm 138) | Juyo 98 (all 7) |
+| Emperor Palpatine (reborn) | Dark Empire/Sith | **LEGENDARY — top of Tier A (~135)** | FOut 135 / FCtrl 130 / WIL 130 / FKnow 120 (Force Storm 138) [note: Ruled, Jared 1 Dec 2026: no separate count; the clone bodies carry his essence (Transfer Essence), so he keeps his design count (19,000, ceiling 130) and this sheet stands above that ceiling, since sheets are never cut. D-705] | Juyo 98 (all 7) |
 | Luke Skywalker (New Republic) | New Jedi Order | **Legendary — near-apex (ascending)** | FOut 118 / FCtrl 108 — apex ~138 in Era 17 | Djem So 96 (all 7 mastered) |
 | Exar Kun (spirit) | (Era 04/05) | **Legendary** (spirit) | see Era 04/05 (Niman 110 / FCtrl 102 / WIL 105) | *(spirit — no body)* |
 | Thrawn | Imperial Remnant | **Legendary** (non-Force) | **INT 112** / CHA 88 (strategy) | Naval command 90 |

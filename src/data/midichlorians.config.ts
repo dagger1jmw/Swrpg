@@ -53,6 +53,13 @@ export const CEILING_BY_COUNT: readonly (readonly [number, number])[] = [
   [27_700, 138],
 ];
 
+/**
+ * Generated NPCs' count draws (D-705, Jared): weights exp(-distance from the anchor / scale) over the band's counts. Untalented:
+ * this scale (invented), tilted below the anchor so the mean pace is exactly 1.00. Gifted, prodigy and exceptional: the scale is
+ * solved so the mean pace sits `offTarget` from the old multiplier (their anchors are the band's edge: an exact mean leaves no spread).
+ */
+export const NPC_DRAW = { untalentedScale: 1_500, offTarget: 0.01 } as const;
+
 /** The cross-talent combat bonus (x1.1, progression.config CROSS_TALENT) applies from this count (the prodigy anchor). */
 export const CROSS_TALENT_FROM = 19_000;
 

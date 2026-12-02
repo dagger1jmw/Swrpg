@@ -9,7 +9,7 @@ import { CANON_BY_ID } from '../../src/data/canonNpcs';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { xpForLevel } from '../../src/engine/curve';
 import { smoothInterp } from '../../src/engine/interp';
-import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, forceCeiling, forceCountOf, forcePace, npcForceCount, snapCount } from '../../src/engine/midichlorians';
+import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, forceCeiling, forceCountOf, forcePace, npcBandDraw, npcForceCount, snapCount } from '../../src/engine/midichlorians';
 import { poolCeiling } from '../../src/engine/precogTrial';
 import { crossTalentMult, talentMult } from '../../src/engine/speed';
 import { computeCreation, talentCost, type CreationInput } from '../../src/features/character/creation';
@@ -199,6 +199,18 @@ describe('item 5: canon figures and NPCs', () => {
       expect(npcForceCount('same', t)).toBe(npcForceCount('same', t));
     }
     expect(npcForceCount('x', undefined)).toBe(npcForceCount('x', 'none'));
+  });
+  it('m9-midichlorians2 (D-705): each band mean pace is the old multiplier: untalented exactly, the others within 1% (20,000 seeds)', () => {
+    expect(npcBandDraw('none').meanPace).toBeCloseTo(1.0, 12);
+    expect(npcBandDraw('gifted').meanPace).toBeCloseTo(1.25 * 1.01, 6);
+    expect(npcBandDraw('prodigy').meanPace).toBeCloseTo(1.5 * 1.01, 6);
+    expect(npcBandDraw('exceptional').meanPace).toBeCloseTo(1.8 * 0.99, 6);
+    for (const t of TALENT_LEVELS) {
+      const n = 20_000;
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += forcePace(npcForceCount(`npc:${i}`, t));
+      expect(Math.abs(sum / n / TALENT_MULT[t] - 1), t).toBeLessThanOrEqual(0.011);
+    }
   });
 });
 

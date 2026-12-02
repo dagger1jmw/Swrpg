@@ -1,4 +1,7 @@
 // Obi-Wan lifetime test (70 years; progression-targets §2, §6 tests 1, 2, 5; combat-xp §5).
+// D-704, D-705 (Jared, 1 Dec 2026): this profile trains at the average pace (untalented tier, count 10,000) although its canon design count is
+// 13,000 (data/midichlorians.config CANON_COUNTS). The difference is on purpose: the canon training pace reflects the life lived
+// (Jared: late starts, interrupted training), not raw potential. Not to be "fixed" by moving the profile to its design count.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runLifetime, type LifeResult } from '../support/lifetime';
 import { combatShare, expectMilestones, expectNotFasterThanAnakin, expectWithin4x } from './checks';

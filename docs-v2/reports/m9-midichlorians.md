@@ -84,3 +84,26 @@ The state block carries one line for Force users: "Midi-chlorian count: N (the T
 ## Conflict for Jared
 
 **Palpatine's reborn sheet** (SW_Characters_14: Force Output 135, Force Storm 138) sits above the 130 ceiling at 19,000. Sheets win, so nothing is cut. But a clone body past his design count is a story question: let the clone exceed the ceiling, or treat it as its own figure with its own count.
+
+## 8. m9-midichlorians2 (D-705, 1 Dec 2026)
+
+**Generated NPC counts.** Each band's draw is weighted toward its anchor (weights exp(-distance / scale) over the band's counts).
+- **Untalented:** the side below 10,000 is tilted so the mean pace is exactly 1.00.
+- **Gifted, prodigy, exceptional:** each anchor is its band's edge, so an exact mean would leave no spread. As you chose, these sit within 1% (the scale is solved for exactly 1% off).
+
+Mean pace over 20,000 seeds:
+
+| Band | Before | After (sample) | Expected | After: p10 / p50 / p90 count |
+| --- | --- | --- | --- | --- |
+| Untalented | 1.0278 | 1.0004 | 1.0000 | 7,800 / 9,200 / 10,100 |
+| Gifted | 1.3436 | 1.2626 | 1.2625 | 13,000 / 13,100 / 13,600 |
+| Prodigy | 1.5610 | 1.5151 | 1.5150 | 19,000 / 19,300 / 20,000 |
+| Exceptional | 1.7617 | 1.7822 | 1.7820 | 26,300 / 27,300 / 27,700 |
+
+- **Side effect:** the pace is nearly flat below 10,000, so an exact 1.00 mean puts 89% of untalented NPCs below the anchor (median 9,200). Their ceiling there is about 119.5.
+- **The 1% bands are narrow:** 90% of gifted NPCs fall in 13,000–13,600.
+
+**Notes.**
+- The lifetime Luke, Anakin and Obi-Wan tests now say that their training pace differs from their design count on purpose.
+- The reborn Palpatine row in SW_Characters_14 carries the Transfer Essence note.
+- Vitiate's 23,200 and Vader's 14.3% are approved.
