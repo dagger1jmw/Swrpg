@@ -18,10 +18,13 @@ export function talentMult(talents: Talents, skillId: string, forceCount?: numbe
   return TALENT_MULT[talents[domain] ?? 'none'];
 }
 
-/** Cross-talent: a count at the prodigy anchor (19,000) or more gets x1.1 on combat (technique) skills (D-704). */
-export function crossTalentMult(talents: Talents, skillId: string, forceCount?: number): number {
+/**
+ * Cross-talent: a count at the prodigy anchor (19,000) or more gets x1.1 on combat (technique) skills (D-704); a generated NPC
+ * from its derived prodigy tier (`from` 16,000, D-706).
+ */
+export function crossTalentMult(talents: Talents, skillId: string, forceCount?: number, from?: number): number {
   const s = SKILL_BY_ID.get(skillId);
-  return s && CATEGORY_RULES[s.category].domain === 'combat' && hasCrossTalent(forceCount ?? countFromTier(talents.force)) ? CROSS_TALENT : 1;
+  return s && CATEGORY_RULES[s.category].domain === 'combat' && hasCrossTalent(forceCount ?? countFromTier(talents.force), from) ? CROSS_TALENT : 1;
 }
 
 /** Skills that take anger channeling: Force Output, dark-tagged abilities, aggressive forms (§17). */

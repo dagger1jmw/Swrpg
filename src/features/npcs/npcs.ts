@@ -16,6 +16,8 @@ export const npcGenSchema = z.object({
   rank: z.string(),
   seed: z.string(),
   minionGrade: z.number().int().min(1).max(5).nullable(),
+  /** The midi-chlorian count drawn at generation (D-706); absent on inputs stored before it (a draw for the path's group). */
+  forceCount: z.number().int().min(0).optional(),
 });
 export type NpcGen = z.infer<typeof npcGenSchema>;
 

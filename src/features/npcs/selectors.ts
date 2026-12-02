@@ -217,8 +217,8 @@ export function canonProgressionLineAt(canon: CanonNpc, bby: number, today: numb
 export const selectCanonForceCount = (canon: Pick<CanonNpc, 'canonId' | 'anchors'>): number =>
   canonForceCount(canon.canonId, Math.max(0, ...canon.anchors.flatMap((a) => CEILED_SKILLS.map((s) => a.levels[s] ?? 0))));
 
-/** A generated NPC's midi-chlorian count (D-704): a seeded draw inside its Force tier's band (minions: the anchor). */
-export const selectNpcForceCount = (gen: Pick<NpcGen, 'seed' | 'talents' | 'minionGrade'>): number => npcCountOf(gen);
+/** A generated NPC's midi-chlorian count (D-706): its draw on its group's curve, or the hidden career draw (minions: the anchor). */
+export const selectNpcForceCount = (gen: Pick<NpcGen, 'seed' | 'path' | 'forceCount' | 'minionGrade'>): number => npcCountOf(gen);
 
 /** A story NPC's per-character exception to the outside-the-Force block (D-453): its canon figure's flag (Onimi). */
 export const npcInsideForce = (n: { canonId?: string | null | undefined }): boolean => (n.canonId ? CANON_BY_ID.get(n.canonId)?.insideForce === true : false);

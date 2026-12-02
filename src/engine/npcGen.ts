@@ -23,6 +23,7 @@ import { factionWarYears, WAR_YEAR_SHARE, WARS } from '../data/wars';
 import { TALENT_LEVELS, type TalentLevel } from '../data/progression.config';
 import { TALENT_DOMAINS, type TalentDomain } from '../data/skills';
 import { nextFloat, seedRng, type RngState } from './rng';
+import { generatedTier, npcForceCount, type NpcCountGroup } from './midichlorians';
 import { closedFormLevel, phasesFor } from './closedForm';
 
 export const npcSeed = (campaignSeed: string, npcId: string): string => `${NPC_SEED_SALT}:${campaignSeed}:${npcId}`;
@@ -37,6 +38,8 @@ export interface NpcGenInputs {
   seed: string;
   /** Minion grade 1-5, or null for a named NPC. */
   minionGrade: number | null;
+  /** The midi-chlorian count (D-706); minions keep the anchor (midichlorians npcCountOf). */
+  forceCount?: number;
 }
 
 function pickWeighted<T>(rng: RngState, list: readonly (readonly [T, number])[]): [T, RngState] {
@@ -79,9 +82,16 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
     else archetype = DEFAULT_ARCHETYPE;
   }
   const def = archetypeDef(archetype);
-  const dist = ORDER_ROLES.includes(input.role) ? TALENT_ROLL_ORDERS.order : TALENT_ROLL_ORDERS.other;
+  const order = ORDER_ROLES.includes(input.role);
+  const dist = order ? TALENT_ROLL_ORDERS.order : TALENT_ROLL_ORDERS.other;
+  // The Force tier follows from the count (D-706): one skewed curve for Force users, a hidden draw for careers; no tier roll.
+  const group: NpcCountGroup = def.path === 'career' ? 'career' : order ? 'order' : 'other';
+  const forceCount = npcForceCount(seed, group, input.standout === true);
   const talents: Partial<Record<TalentDomain, TalentLevel>> = {};
+  const forceTier = generatedTier(forceCount);
+  if (forceTier !== 'none') talents.force = forceTier;
   for (const d of TALENT_DOMAINS) {
+    if (d === 'force') continue;
     let t: TalentLevel;
     [t, rng] = pickWeighted(rng, dist);
     // A rare commander, among the top of the field (m9-playtest4b item 3, D-667): every domain one talent step higher.
@@ -93,7 +103,7 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
   const startAge = Math.min(input.age, lo + u * (hi - lo));
   // An era-corrected role keeps the original role's rank (D-320).
   const rank = ROLE_RANK[input.rankRole ?? input.role] ?? (def.path === 'career' ? 'career' : 'none');
-  return { archetype, path: def.path, talents, startAge, warYears: warYearsFor(input.role, input.faction, input.age, startAge, input.year, archetype), rank, seed, minionGrade: null };
+  return { archetype, path: def.path, talents, startAge, warYears: warYearsFor(input.role, input.faction, input.age, startAge, input.year, archetype), rank, seed, minionGrade: null, forceCount };
 }
 
 /** Per-skill variance exp(N(0, 0.12)), seeded by the NPC and the skill (npc-generation §1). */

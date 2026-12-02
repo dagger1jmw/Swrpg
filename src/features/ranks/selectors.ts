@@ -12,6 +12,7 @@ import { FORM_IDS, SKILL_BY_ID, TALENT_DOMAINS } from '../../data/skills';
 import { ageFromTraining, speciesDef, trainingAge } from '../../data/species';
 import { dateFromAbsDay } from '../../engine/calendar';
 import { nextFloat, seedRng } from '../../engine/rng';
+import { npcForceCount } from '../../engine/midichlorians';
 import type { GameState } from '../../state/gameState';
 import { computeCreation, selectCharacter, selectExactAge, selectTrainingAge } from '../character/selectors';
 import { selectHasFlag, selectFlags } from '../flags/selectors';
@@ -104,6 +105,8 @@ export function initiatePopulationDetail(seed: string, age: number, size: number
     const start = 2 + 3 * u;
     const talents: Record<string, string> = {};
     for (const d of TALENT_DOMAINS) {
+      // The Force tier follows from the count (D-706): the Order's curve, below.
+      if (d === 'force') continue;
       [u, rng] = nextFloat(rng);
       let x = u;
       for (const [t, w] of TALENT_ROLL_ORDERS.order) {
@@ -114,7 +117,7 @@ export function initiatePopulationDetail(seed: string, age: number, size: number
         x -= w;
       }
     }
-    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, dominantHand: 'right', npc: true, ignoreTalentLimit: true } as Parameters<typeof computeCreation>[0]);
+    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, forceCount: npcForceCount(`initiates:${draw}:${i}`, 'order'), dominantHand: 'right', npc: true, ignoreTalentLimit: true } as Parameters<typeof computeCreation>[0]);
     const l = r.levels as Record<string, number>;
     const form = Math.max(0, ...FORM_IDS.map((f) => l[f] ?? 0));
     const force = ((l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 2;

@@ -54,19 +54,48 @@ export const CEILING_BY_COUNT: readonly (readonly [number, number])[] = [
 ];
 
 /**
- * Generated NPCs' count draws (D-705, Jared): weights exp(-distance from the anchor / scale) over the band's counts. Untalented:
- * this scale (invented), tilted below the anchor so the mean pace is exactly 1.00. Gifted, prodigy and exceptional: the scale is
- * solved so the mean pace sits `offTarget` from the old multiplier (their anchors are the band's edge: an exact mean leaves no spread).
+ * Generated Force users' counts (D-706, Jared, 2 Dec 2026; replaces D-705's per-tier band draws): one positively skewed curve,
+ * count = floor + a lognormal whose mode sits at `mode - floor`, truncated at `cap` (counts every 100; weights the lognormal's
+ * density). The most common count is the average Jedi (10,000, D-321, read as the typical Jedi); the tail thins upward. The
+ * spread is solved per group so the share at 13,000 or more is today's gifted-or-better share (the Order 22 + 7 + 1 = 30%;
+ * everyone else 17 + 3 + 0.2 = 20.2%). 19,000 and above belong only to canon figures and the player (Legends: Yoda second
+ * only to Anakin; D-322 amended), so the cap is 18,900. The shape is invented.
  */
-export const NPC_DRAW = { untalentedScale: 1_500, offTarget: 0.01 } as const;
+export const NPC_CURVE = {
+  floor: COUNT.jediMin,
+  cap: 18_900,
+  mode: COUNT.average,
+  /** The share at 13,000+ each group's spread is fitted to. */
+  shareFrom13k: { order: 0.3, other: 0.202 },
+} as const;
 
-/** The cross-talent combat bonus (x1.1, progression.config CROSS_TALENT) applies from this count (the prodigy anchor). */
+/** A generated NPC's tier follows from its count (D-706): no separate tier roll. Below 13,000 untalented. */
+export const NPC_TIER_FROM = { gifted: 13_000, prodigy: 16_000 } as const;
+
+/**
+ * Generated career NPCs (D-706, Jared): not Force users. Most carry a hidden non-sensitive count (D-321: under about 2,500),
+ * drawn evenly in `nonSensitive`; `sensitiveShare` are untrained Force-sensitives, drawn in `sensitive` with weights
+ * exp(-(count - 5,000) / `sensitiveScale`), skewed low (Legends' mildly sensitive is about 5,000; D-321 Nova Stihl). They keep
+ * the small Force Control their line measures (uncanny instinct or luck); none reaches 16,000, so no career NPC takes the
+ * cross-talent bonus. The share and the scale are invented.
+ */
+export const CAREER_COUNT = {
+  nonSensitive: [1_000, COUNT.nonSensitiveMax],
+  sensitive: [COUNT.sensitiveMin, 15_900],
+  sensitiveShare: 0.02,
+  sensitiveScale: 2_000,
+} as const;
+
+/**
+ * The cross-talent combat bonus (x1.1, progression.config CROSS_TALENT) applies from this count (the prodigy anchor) for the
+ * player and canon figures; a generated NPC takes it from its derived prodigy tier (NPC_TIER_FROM.prodigy, D-706).
+ */
 export const CROSS_TALENT_FROM = 19_000;
 
 /** Each tier's anchor (old saves and every tier-only input map here; D-704). */
 export const TIER_ANCHOR: Readonly<Record<TalentLevel, number>> = { none: 10_000, gifted: 13_000, prodigy: 19_000, exceptional: 27_700 };
 
-/** The talent-point bands (creation; NPC draws): [lowest count, tier, points]. Up to 12,900 free. */
+/** The talent-point bands (creation; the player's tier label): [lowest count, tier, points]. Up to 12,900 free. */
 export const COUNT_BANDS: readonly { from: number; to: number; tier: TalentLevel; points: number }[] = [
   { from: COUNT.jediMin, to: 12_900, tier: 'none', points: 0 },
   { from: 13_000, to: 18_900, tier: 'gifted', points: 1 },
@@ -87,5 +116,5 @@ export const CANON_COUNTS: Readonly<Record<string, { count: number; source: stri
   'lore:palpatine': { count: 19_000, source: 'D-322 amended (26 Nov 2026): about 19,000, just below Yoda (replaces 17,300)' },
   'lore:obi-wan-kenobi': { count: 13_000, source: 'D-322: the strong Master row' },
   'lore:orgus-din': { count: 7_000, source: 'D-322: the Jedi minimum (force-xp-rework §6)' },
-  'lore:vitiate': { count: 23_200, source: 'lore: "Vitiate (~134)" above the Emperor (SW_Characters_13, the apex cluster); the lowest count whose ceiling reaches 134 (D-704; for Jared)' },
+  'lore:vitiate': { count: 23_200, source: 'lore: "Vitiate (~134)" above the Emperor (SW_Characters_13, the apex cluster); the lowest count whose ceiling reaches 134 (D-704). A design value, not a lore count (D-706)' },
 };

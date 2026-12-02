@@ -107,3 +107,74 @@ Mean pace over 20,000 seeds:
 - The lifetime Luke, Anakin and Obi-Wan tests now say that their training pace differs from their design count on purpose.
 - The reborn Palpatine row in SW_Characters_14 carries the Transfer Essence note.
 - Vitiate's 23,200 and Vader's 14.3% are approved.
+
+## 9. m9-midichlorians3 (D-706, 2 Dec 2026)
+
+**Lore rule.** Counts of 19,000 and above belong only to canon figures and the player. No generated NPC draws one, in any era or faction. Tests check this over the Order and "other" curves, standouts, and every generated role.
+
+**One curve.** A generated Force user's count is 7,000 + a lognormal with its mode at 3,000, on the 100 step, truncated at 18,900. The spread is solved so the share at 13,000+ is today's gifted-or-better share. The tier follows from the count: 13,000+ gifted, 16,000+ prodigy. Cross-talent applies from the derived prodigy tier (16,000). Generated "exceptional" Force talent no longer exists.
+
+Counts over 20,000 seeds (exact curve values in brackets):
+
+| | Order before | Order after | "Other" before (careers) | "Other" curve after |
+| --- | --- | --- | --- | --- |
+| Spread (sigma) | - | 0.660 | - | 0.523 |
+| Mean | 10,930 | 11,868 [11,871] | 10,182 | 11,341 [11,345] |
+| Median | 9,700 | 11,400 [11,400] | 9,500 | 10,900 [10,900] |
+| Mode | 13,000 | 10,300 sample [10,000] | 13,000 | 10,300 sample [10,000] |
+| 5th-95th percentile | 7,600-19,200 | 8,500-17,000 | 7,500-13,600 | 8,700-15,700 |
+| 13,000+ | 29.7% | 29.8% [30.0%] | 19.9% | 20.2% [20.2%] |
+| 16,000+ | 7.8% | 9.0% [9.1%] | 3.2% | 4.3% [4.2%] |
+| 19,000+ | 7.8% | 0 | 3.2% | 0 |
+| Mean pace | 1.101 | 1.144 | 1.061 | 1.110 |
+
+Mean pace by tier (Order: before by the rolled tier, after by the derived tier):
+- Untalented: 1.000 (70.3%) -> 1.057 (70.2%).
+- Gifted: 1.262 (21.9%) -> 1.313 (20.7%).
+- Prodigy: 1.516 (6.8%) -> 1.436 (9.0%).
+- Exceptional: 1.783 (1.0%) -> none.
+
+On the "other" curve: untalented 1.054 (79.8%), gifted 1.307 (15.9%), prodigy 1.430 (4.3%).
+
+- **Side effect:** the overall mean pace rises (Order 1.101 -> 1.144). The mode at 10,000 puts more of the untalented mass between 10,000 and 12,900, where the pace curve rises, where D-705's tilt held it at 1.00.
+
+**Careers (Jared).** Career NPCs are not Force users:
+- 98% draw a hidden 1,000-2,500.
+- 2% are untrained sensitives at 5,000-15,900, weighted exp(-(count - 5,000) / 2,000).
+
+Result over 20,000 soldiers: 2.0% sensitive, 0.06% at 13,000+, none at 16,000+. Mean pace 1.061 -> 0.961; no cross-talent. Before this change, careers drew in the "other" tier bands, with 3.2% at 19,000+. The "other" curve has no generated user today. It stays fitted for non-Order Force users.
+
+**Generated Masters and Lords** (2,000 each, 3,661 BBY; mean / p90 / p99, before -> after):
+
+| | Highest form | Force Control | Force Sense |
+| --- | --- | --- | --- |
+| Jedi Master, 55 | 77.0 / 98.2 / 113.9 -> 77.0 / 98.4 / 113.0 | 61.1 / 75.8 / 89.3 -> 62.5 / 76.8 / 87.8 | 66.4 / 77.3 / 88.9 -> 67.9 / 78.7 / 88.2 |
+| Sith Lord, 50 | 66.8 / 85.8 / 103.2 -> 66.8 / 86.0 / 101.3 | 49.9 / 59.0 / 67.7 -> 51.0 / 59.5 / 65.7 | 49.3 / 58.1 / 66.7 -> 50.3 / 58.7 / 64.8 |
+
+- The typical Master is slightly stronger in the Force (+1.4 to +1.5 mean).
+- The very top is slightly weaker, since the 19,000+ draws are gone: maximum form 124.6 -> 119.0 for the Lords.
+- Forms barely move.
+
+**Career top of the field** (2,000 each; p90 / p99, before -> after):
+
+| | Skill | Before | After |
+| --- | --- | --- | --- |
+| Pilots, 40 | Piloting | 73.2 / 85.9 | 72.9 / 85.2 |
+| Soldiers, 35 | Blaster | 62.1 / 72.4 | 61.3 / 71.8 |
+| Bounty hunters, 40 | Blaster | 64.8 / 75.1 | 63.8 / 74.2 |
+| Mandalorians, 35 | Blaster | 79.1 / 90.9 | 79.3 / 91.2 |
+
+- Losing cross-talent moves the aces and duelists by 1 point or less.
+- Career Force Control falls from about 2-3 to 0 for the non-sensitive 98%. The 2% keep about 2-4.
+
+**Duel sweep.** No gate fails. Per-gap win rates hold within sampling noise. Overall wins before -> after:
+- padawan16: 19.4% -> 20.4%
+- knight30: 41.7% -> 43.9%
+- knight50: 72.8% -> 70.7%
+- master50: 54.4% -> 54.8%
+
+A few seeded Sith opponents land one 10-point gap bucket away, because their counts were redrawn. Withdrawals: 22.1% -> 20.6% of won duels.
+
+**Gates.** npm test 2,769 green (116 s). test:all 2,831 green (1,376 s). sweep 121 green (2,746 s). No tier gate moved. Nothing tuned.
+
+**Note.** Vitiate's 23,200 is a design value (the lowest count reaching his lore ~134), not a lore count. This is noted in D-704 and D-705.

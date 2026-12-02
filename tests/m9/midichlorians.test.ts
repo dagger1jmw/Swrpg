@@ -3,13 +3,14 @@
 // and generated NPCs get theirs; the narrator sees it in the state block only.
 import { describe, expect, it } from 'vitest';
 import { makeEstimator } from '../../src/ai/tokenRatio';
-import { CANON_COUNTS, COUNT, TIER_ANCHOR } from '../../src/data/midichlorians.config';
+import { CANON_COUNTS, COUNT, NPC_CURVE, TIER_ANCHOR } from '../../src/data/midichlorians.config';
 import { CROSS_TALENT, TALENT_LEVELS, TALENT_MULT, TALENT_POINTS } from '../../src/data/progression.config';
 import { CANON_BY_ID } from '../../src/data/canonNpcs';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { xpForLevel } from '../../src/engine/curve';
 import { smoothInterp } from '../../src/engine/interp';
-import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, forceCeiling, forceCountOf, forcePace, npcBandDraw, npcForceCount, snapCount } from '../../src/engine/midichlorians';
+import { canonForceCount, countCost, countForCeiling, countRange, countTier, creationCount, crossTalentFrom, curveSigma, drawProbs, forceCeiling, forceCountOf, forcePace, generatedTier, npcCountDraw, npcCountOf, npcForceCount, shareFrom, snapCount } from '../../src/engine/midichlorians';
+import { rollNpcInputs } from '../../src/engine/npcGen';
 import { poolCeiling } from '../../src/engine/precogTrial';
 import { crossTalentMult, talentMult } from '../../src/engine/speed';
 import { computeCreation, talentCost, type CreationInput } from '../../src/features/character/creation';
@@ -187,30 +188,69 @@ describe('item 5: canon figures and NPCs', () => {
     expect([at(43)['forceControl'], at(43)['forceOutput']]).toEqual([138, 138]);
     for (const aby of [44, 50, 60]) for (const s of ['forceSense', 'forceControl', 'forceOutput']) expect(at(aby)[s]!).toBeLessThanOrEqual(138);
   });
-  it('generated NPCs draw a seeded count inside their tier\'s band (the tier roll and its shares are unchanged)', () => {
-    const band = { none: [7_000, 12_900], gifted: [13_000, 18_900], prodigy: [19_000, 23_900], exceptional: [24_000, 27_700] } as const;
-    for (const t of TALENT_LEVELS) {
-      for (let i = 0; i < 300; i++) {
-        const c = npcForceCount(`npc${i}`, t);
-        expect(c).toBeGreaterThanOrEqual(band[t][0]);
-        expect(c).toBeLessThanOrEqual(band[t][1]);
-        expect(c % 100).toBe(0);
-      }
-      expect(npcForceCount('same', t)).toBe(npcForceCount('same', t));
+  it('m9-midichlorians3 (D-706): generated Force users draw one skewed curve: floor 7,000, cap 18,900, mode 10,000, the 13,000+ share fitted', () => {
+    for (const g of ['order', 'other'] as const) {
+      const d = npcCountDraw(g);
+      const p = drawProbs(d);
+      expect(d.counts[0]).toBe(7_000);
+      expect(d.counts[d.counts.length - 1]).toBe(18_900);
+      expect(d.counts[p.indexOf(Math.max(...p))]).toBe(10_000);
+      expect(shareFrom(d, 13_000)).toBeCloseTo(NPC_CURVE.shareFrom13k[g], 6);
+      // The tail thins upward from the mode.
+      for (let i = p.indexOf(Math.max(...p)); i < p.length - 1; i++) expect(p[i + 1]!).toBeLessThan(p[i]!);
     }
-    expect(npcForceCount('x', undefined)).toBe(npcForceCount('x', 'none'));
+    expect(curveSigma('order')).toBeGreaterThan(curveSigma('other'));
+    const n = 20_000;
+    let at13 = 0;
+    for (let i = 0; i < n; i++) {
+      const c = npcForceCount(`npc:${i}`, 'order');
+      expect(c % 100).toBe(0);
+      if (c >= 13_000) at13++;
+    }
+    expect(Math.abs(at13 / n - 0.3)).toBeLessThan(0.01);
+    expect(npcForceCount('same', 'order')).toBe(npcForceCount('same', 'order'));
   });
-  it('m9-midichlorians2 (D-705): each band mean pace is the old multiplier: untalented exactly, the others within 1% (20,000 seeds)', () => {
-    expect(npcBandDraw('none').meanPace).toBeCloseTo(1.0, 12);
-    expect(npcBandDraw('gifted').meanPace).toBeCloseTo(1.25 * 1.01, 6);
-    expect(npcBandDraw('prodigy').meanPace).toBeCloseTo(1.5 * 1.01, 6);
-    expect(npcBandDraw('exceptional').meanPace).toBeCloseTo(1.8 * 0.99, 6);
-    for (const t of TALENT_LEVELS) {
-      const n = 20_000;
-      let sum = 0;
-      for (let i = 0; i < n; i++) sum += forcePace(npcForceCount(`npc:${i}`, t));
-      expect(Math.abs(sum / n / TALENT_MULT[t] - 1), t).toBeLessThanOrEqual(0.011);
+  it('D-706: no generated NPC reaches 19,000 (any group, standouts included); careers never reach 16,000', () => {
+    for (let i = 0; i < 5_000; i++) {
+      for (const g of ['order', 'other'] as const) {
+        expect(npcForceCount(`x${i}`, g)).toBeLessThan(19_000);
+        expect(npcForceCount(`x${i}`, g, true)).toBeLessThan(19_000);
+      }
+      expect(npcForceCount(`x${i}`, 'career', true)).toBeLessThan(16_000);
     }
+    for (const role of ['jediMaster', 'sithLord', 'padawan', 'soldier', 'pilot', 'civilian'])
+      for (let i = 0; i < 500; i++) {
+        const gen = rollNpcInputs({ campaignSeed: 'c', npcId: `${role}${i}`, role, faction: 'republic', age: 40, year: -3661, standout: i % 2 === 0 });
+        expect(npcCountOf(gen)).toBeLessThan(19_000);
+        expect(gen.talents.force).not.toBe('exceptional');
+      }
+  });
+  it('D-706: the tier follows from the count (13,000+ gifted, 16,000+ prodigy); cross-talent from the derived prodigy tier', () => {
+    expect([12_900, 13_000, 15_900, 16_000, 18_900].map(generatedTier)).toEqual(['none', 'gifted', 'gifted', 'prodigy', 'prodigy']);
+    for (let i = 0; i < 2_000; i++) {
+      const gen = rollNpcInputs({ campaignSeed: 'c', npcId: `k${i}`, role: 'jediKnight', faction: 'jediOrder', age: 35, year: -3661 });
+      expect(gen.talents.force ?? 'none').toBe(generatedTier(npcCountOf(gen)));
+    }
+    expect(crossTalentMult({}, 'soresu', 16_000, crossTalentFrom(true))).toBe(CROSS_TALENT);
+    expect(crossTalentMult({}, 'soresu', 15_900, crossTalentFrom(true))).toBe(1);
+    expect(crossTalentMult({}, 'soresu', 16_000, crossTalentFrom(false))).toBe(1); // the player and canon: from 19,000
+  });
+  it('D-706: career NPCs carry a hidden count: about 98% at 1,000-2,500, about 2% untrained sensitives at 5,000-15,900 skewed low', () => {
+    const n = 20_000;
+    const cs = Array.from({ length: n }, (_, i) => npcCountOf(rollNpcInputs({ campaignSeed: 'c', npcId: `s${i}`, role: 'soldier', faction: 'republic', age: 35, year: -3661 })));
+    const non = cs.filter((c) => c <= 2_500);
+    const sens = cs.filter((c) => c > 2_500);
+    for (const c of non) expect(c).toBeGreaterThanOrEqual(1_000);
+    for (const c of sens) expect(c >= 5_000 && c <= 15_900).toBe(true);
+    expect(Math.abs(sens.length / n - 0.02)).toBeLessThan(0.004);
+    expect(sens.filter((c) => c < 8_000).length).toBeGreaterThan(sens.length / 2);
+  });
+  it('D-706: minions keep the anchor; inputs stored before D-706 draw for their path\'s group', () => {
+    const gen = rollNpcInputs({ campaignSeed: 'c', npcId: 'm', role: 'jediKnight', faction: 'jediOrder', age: 30, year: -3661 });
+    expect(npcCountOf({ ...gen, minionGrade: 2 })).toBe(10_000);
+    const { forceCount, ...old } = gen;
+    expect(npcCountOf(old)).toBe(forceCount);
+    expect(npcCountOf({ ...old, path: 'career' })).toBeLessThan(16_000);
   });
 });
 

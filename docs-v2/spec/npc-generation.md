@@ -100,6 +100,10 @@ The measured Jedi and Sith paces have no Tactics row, so a generated Jedi Master
     exceptional (x1.8) 1%
   Everyone else: none 80% | gifted 17% | prodigy 3% | exceptional 0.2%
   Named story NPCs may have talent set by hand.
+  The Force domain is not rolled (D-706): a generated Force user's tier follows from its midi-chlorian count, drawn on one
+  skewed curve (7,000 to 18,900, most common 10,000) whose spread keeps these shares at 13,000+ (Orders 30%, everyone else
+  20.2%): 13,000+ gifted, 16,000+ prodigy. No generated NPC reaches 19,000 or the exceptional tier. Career NPCs carry a hidden
+  count (98% 1,000-2,500; 2% untrained sensitives 5,000-15,900).
 
 ## 3. Archetypes (shares of one feasible daily budget)
 Amended by D-44 (row 10), D-41 and D-51. The old weights were paces relative to the Average

@@ -1,8 +1,8 @@
 // Midi-chlorian counts as one curve (D-704; data/midichlorians.config.ts). Pure: the count's Force pace, its Force-skill
-// ceiling, the talent points it costs, the tier band it falls in, and the counts of NPCs (a seeded draw inside the tier's
-// band) and of canon figures (the design table, or their tier's anchor unless a sheet or the lore says otherwise).
-import { CANON_COUNTS, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, NPC_DRAW, PACE_BY_COUNT, TIER_ANCHOR } from '../data/midichlorians.config';
-import { TALENT_MULT, type TalentLevel } from '../data/progression.config';
+// ceiling, the talent points it costs, the tier band it falls in, and the counts of NPCs (a seeded draw on one skewed curve,
+// D-706, the tier following from the count) and of canon figures (the design table, or their tier's anchor unless a sheet or the lore says otherwise).
+import { CANON_COUNTS, CAREER_COUNT, CEILING_BY_COUNT, COUNT, COUNT_BANDS, CROSS_TALENT_FROM, NPC_CURVE, NPC_TIER_FROM, PACE_BY_COUNT, TIER_ANCHOR } from '../data/midichlorians.config';
+import type { TalentLevel } from '../data/progression.config';
 import { smoothInterp } from './interp';
 import { nextFloat, seedRng } from './rng';
 
@@ -14,8 +14,10 @@ export const isCeiledSkill = (skillId: string): boolean => CEILED_SKILLS.include
 export const forcePace = (count: number): number => smoothInterp(PACE_BY_COUNT, count);
 /** The Force-skill ceiling at a count. */
 export const forceCeiling = (count: number): number => smoothInterp(CEILING_BY_COUNT, count);
-/** The cross-talent combat bonus applies (x1.1 on combat skills). */
-export const hasCrossTalent = (count: number): boolean => count >= CROSS_TALENT_FROM;
+/** The cross-talent combat bonus applies (x1.1 on combat skills): from 19,000, or from `from` (a generated NPC's prodigy tier, D-706). */
+export const hasCrossTalent = (count: number, from: number = CROSS_TALENT_FROM): boolean => count >= from;
+/** Where a character's cross-talent starts: a generated NPC's derived prodigy tier (16,000), else the prodigy anchor (19,000). */
+export const crossTalentFrom = (generated: boolean): number => (generated ? NPC_TIER_FROM.prodigy : CROSS_TALENT_FROM);
 
 /** A count as creation stores it: snapped to the step, inside [lo, hi]. */
 export const snapCount = (count: number, lo: number = COUNT.jediMin, hi: number = COUNT.max): number => Math.min(hi, Math.max(lo, Math.round(count / COUNT.step) * COUNT.step));
@@ -36,76 +38,106 @@ export const countFromTier = (tier: TalentLevel | undefined): number => TIER_ANC
 /** A character's count: the stored one, else its Force tier's anchor. */
 export const forceCountOf = (c: { forceCount?: number | undefined; talents?: Partial<Record<string, TalentLevel>> | undefined }): number => c.forceCount ?? countFromTier(c.talents?.['force']);
 
-/** A band's draw as weights over its counts (every 100); its expected pace is exact over the grid. */
-export interface BandDraw {
+/** A seeded draw over counts on the step: the counts and their cumulative weights, normalized (the last is 1). */
+export interface CountDraw {
   counts: readonly number[];
-  /** Cumulative weights, normalized: the last is 1. */
   cdf: readonly number[];
-  /** The expected pace of the draw. */
-  meanPace: number;
 }
 
-const bandGrid = (from: number, to: number): number[] => Array.from({ length: Math.round((to - from) / COUNT.step) + 1 }, (_, i) => from + i * COUNT.step);
-function drawFrom(counts: readonly number[], w: readonly number[]): BandDraw {
+const stepGrid = (from: number, to: number): number[] => Array.from({ length: Math.round((to - from) / COUNT.step) + 1 }, (_, i) => from + i * COUNT.step);
+function drawFrom(counts: readonly number[], w: readonly number[]): CountDraw {
   const total = w.reduce((x, y) => x + y, 0);
   let acc = 0;
   const cdf = w.map((x) => (acc += x / total));
   cdf[cdf.length - 1] = 1;
-  return { counts, cdf, meanPace: counts.reduce((m, c, i) => m + (w[i]! / total) * forcePace(c), 0) };
+  return { counts, cdf };
 }
-
-/**
- * Each band's draw (D-705, Jared): weights falling off with distance from the tier's anchor, exp(-d / scale).
- * - Untalented (7,000-12,900, the anchor inside): the side below the anchor is tilted so the expected pace is exactly 1.00.
- * - Gifted, prodigy, exceptional: the anchor is the band's edge (the lowest pace for gifted and prodigy, the highest for
- *   exceptional), so an exact mean would leave no spread; the scale is solved so the expected pace sits `offTarget` (1%) from the
- *   old multiplier, the most spread the 1% allows.
- */
-function bandDraw(tier: TalentLevel): BandDraw {
-  const band = COUNT_BANDS.find((b) => b.tier === tier)!;
-  const anchor = TIER_ANCHOR[tier];
-  const counts = bandGrid(band.from, band.to);
-  const target = TALENT_MULT[tier];
-  if (tier === 'none') {
-    const w = counts.map((c) => Math.exp(-Math.abs(c - anchor) / NPC_DRAW.untalentedScale));
-    const below = counts.reduce((x, c, i) => x + (c < anchor ? w[i]! * (forcePace(c) - target) : 0), 0);
-    const above = counts.reduce((x, c, i) => x + (c > anchor ? w[i]! * (forcePace(c) - target) : 0), 0);
-    const k = below < 0 ? -above / below : 1;
-    return drawFrom(counts, counts.map((c, i) => (c < anchor ? k * w[i]! : w[i]!)));
-  }
-  const goal = target * (1 + (anchor === band.from ? 1 : -1) * NPC_DRAW.offTarget);
-  const at = (scale: number): BandDraw => drawFrom(counts, counts.map((c) => Math.exp(-Math.abs(c - anchor) / scale)));
-  // The mean moves away from the anchor's pace as the scale grows: bisect on the log of the scale.
-  let lo = Math.log(1);
-  let hi = Math.log(1e7);
-  for (let i = 0; i < 100; i++) {
-    const mid = (lo + hi) / 2;
-    const off = Math.abs(at(Math.exp(mid)).meanPace - target);
-    if (off < Math.abs(goal - target)) lo = mid;
-    else hi = mid;
-  }
-  return at(Math.exp(lo));
-}
-
-const BAND_DRAWS = new Map<TalentLevel, BandDraw>();
-/** A tier's band draw (computed once). */
-export function npcBandDraw(tier: TalentLevel | undefined): BandDraw {
-  const t = tier ?? 'none';
-  let d = BAND_DRAWS.get(t);
-  if (!d) BAND_DRAWS.set(t, (d = bandDraw(t)));
-  return d;
-}
-
-/**
- * A generated NPC's count (D-704, D-705): a seeded draw inside its Force tier's band (the tier shares stay as they are), weighted
- * toward the tier's anchor so the band's mean pace is the old multiplier (untalented exactly, the others within 1%).
- */
-export function npcForceCount(seed: string, tier: TalentLevel | undefined): number {
-  const d = npcBandDraw(tier);
-  const [u] = nextFloat(seedRng(`${seed}:midichlorians`));
+const pick = (d: CountDraw, u: number): number => {
   let i = 0;
   while (i < d.cdf.length - 1 && u >= d.cdf[i]!) i++;
   return d.counts[i]!;
+};
+/** The draw's probability of each count. */
+export const drawProbs = (d: CountDraw): number[] => d.cdf.map((c, i) => c - (i > 0 ? d.cdf[i - 1]! : 0));
+/** The draw kept to counts in [lo, hi], renormalized. */
+function within(d: CountDraw, lo: number, hi: number): CountDraw {
+  const p = drawProbs(d);
+  const keep = d.counts.map((c, i) => [c, p[i]!] as const).filter(([c]) => c >= lo && c <= hi);
+  return drawFrom(keep.map(([c]) => c), keep.map(([, w]) => w));
+}
+
+/** A generated NPC's tier from its count (D-706): 13,000+ gifted, 16,000+ prodigy, below untalented. No tier roll. */
+export const generatedTier = (count: number): TalentLevel => (count >= NPC_TIER_FROM.prodigy ? 'prodigy' : count >= NPC_TIER_FROM.gifted ? 'gifted' : 'none');
+const GENERATED_RANGE: Readonly<Record<'none' | 'gifted' | 'prodigy', readonly [number, number]>> = {
+  none: [NPC_CURVE.floor, NPC_TIER_FROM.gifted - COUNT.step],
+  gifted: [NPC_TIER_FROM.gifted, NPC_TIER_FROM.prodigy - COUNT.step],
+  prodigy: [NPC_TIER_FROM.prodigy, NPC_CURVE.cap],
+};
+
+/** The skewed curve at a spread (D-706): floor + a lognormal with its mode at mode - floor, on the step, truncated at the cap. */
+export function curveAt(sigma: number): CountDraw {
+  const m = NPC_CURVE.mode - NPC_CURVE.floor;
+  const counts = stepGrid(NPC_CURVE.floor, NPC_CURVE.cap);
+  // The lognormal density up to a constant: mu = ln(mode) + sigma^2.
+  const w = counts.map((c) => {
+    const x = c - NPC_CURVE.floor;
+    return x <= 0 ? 0 : Math.exp(-((Math.log(x / m) - sigma * sigma) ** 2) / (2 * sigma * sigma)) / x;
+  });
+  return drawFrom(counts, w);
+}
+/** The draw's share at `from` or more. */
+export const shareFrom = (d: CountDraw, from: number): number => drawProbs(d).reduce((a, p, i) => a + (d.counts[i]! >= from ? p : 0), 0);
+
+export type NpcCountGroup = 'order' | 'other' | 'career';
+/** A Force-user group's spread, solved so the share at 13,000+ is its target (the share grows with the spread: bisection). */
+export function curveSigma(group: 'order' | 'other'): number {
+  const target = NPC_CURVE.shareFrom13k[group];
+  let lo = 0.01;
+  let hi = 5;
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    if (shareFrom(curveAt(mid), NPC_TIER_FROM.gifted) < target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+const DRAWS = new Map<string, CountDraw>();
+const cached = (key: string, make: () => CountDraw): CountDraw => {
+  let d = DRAWS.get(key);
+  if (!d) DRAWS.set(key, (d = make()));
+  return d;
+};
+/** A group's draw (computed once): the curve for Force users, the hidden career draw for career NPCs. */
+export function npcCountDraw(group: NpcCountGroup): CountDraw {
+  if (group !== 'career') return cached(group, () => curveAt(curveSigma(group)));
+  return cached('career', () => {
+    const [nlo, nhi] = CAREER_COUNT.nonSensitive;
+    const [slo, shi] = CAREER_COUNT.sensitive;
+    const non = stepGrid(nlo, nhi);
+    const sens = stepGrid(slo, shi);
+    const sw = sens.map((c) => Math.exp(-(c - slo) / CAREER_COUNT.sensitiveScale));
+    const swTotal = sw.reduce((a, b) => a + b, 0);
+    return drawFrom([...non, ...sens], [...non.map(() => (1 - CAREER_COUNT.sensitiveShare) / non.length), ...sw.map((w) => (CAREER_COUNT.sensitiveShare * w) / swTotal)]);
+  });
+}
+
+/** The draw kept to a generated tier's counts (a standout's one step up). */
+const tierDraw = (group: 'order' | 'other', tier: 'gifted' | 'prodigy'): CountDraw => cached(`${group}:${tier}`, () => within(npcCountDraw(group), ...GENERATED_RANGE[tier]));
+
+/**
+ * A generated NPC's count (D-706): a seeded draw on its group's curve (the tier follows from the count). A standout (a rare
+ * commander, D-667: every domain one talent step higher) draws again inside the next tier up, prodigy staying prodigy; a career
+ * NPC's hidden count is not a talent and does not step.
+ */
+export function npcForceCount(seed: string, group: NpcCountGroup, standout = false): number {
+  const [u1, r] = nextFloat(seedRng(`${seed}:midichlorians`));
+  const c = pick(npcCountDraw(group), u1);
+  if (!standout || group === 'career') return c;
+  const t = generatedTier(c);
+  if (t === 'prodigy') return c;
+  const [u2] = nextFloat(r);
+  return pick(tierDraw(group, t === 'none' ? 'gifted' : 'prodigy'), u2);
 }
 
 /** The lowest count (on the step) whose ceiling reaches `level`; the maximum if none does. */
@@ -126,8 +158,14 @@ export function canonForceCount(canonId: string, sheetForceMax: number): number 
   return forceCeiling(TIER_ANCHOR.none) >= sheetForceMax ? TIER_ANCHOR.none : countForCeiling(sheetForceMax);
 }
 
-/** A generated NPC's count from its generation inputs: minions keep the anchor (pace 1.0, no talents); others draw in their band. */
-export const npcCountOf = (gen: { seed: string; talents: Partial<Record<string, TalentLevel>>; minionGrade: number | null }): number => (gen.minionGrade !== null ? TIER_ANCHOR.none : npcForceCount(gen.seed, gen.talents['force']));
+/**
+ * A generated NPC's count from its generation inputs: minions keep the anchor (pace 1.0, no talents, D-704); others the count
+ * generation stored, else (inputs stored before D-706) a draw for the path's group (the Order's curve for the Jedi and Sith).
+ */
+export const npcCountOf = (gen: { seed: string; path: string; forceCount?: number | undefined; minionGrade: number | null }): number =>
+  gen.minionGrade !== null ? TIER_ANCHOR.none : (gen.forceCount ?? npcForceCount(gen.seed, pathGroup(gen.path)));
+/** A path's count group when no role says otherwise: careers the career draw, outsiders "other", the Jedi and Sith the Order. */
+export const pathGroup = (path: string): NpcCountGroup => (path === 'career' ? 'career' : path === 'outsider' ? 'other' : 'order');
 
 /** Force-sensitive (shown on the sheet, trains the Force). */
 export const isForceSensitiveCount = (count: number): boolean => count > COUNT.nonSensitiveMax;

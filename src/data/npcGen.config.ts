@@ -101,7 +101,9 @@ export const ROLE_MIN_AGE: Readonly<Record<string, number>> = {
   other: 0,
 };
 
-// ---- Talents (npc-generation Â§2) ----
+// ---- Talents (npc-generation §2) ----
+// The combat, physical and mind rolls. The Force tier is not rolled: it follows from the midi-chlorian count (D-706,
+// data/midichlorians.config NPC_CURVE), whose spread keeps these tables' gifted-or-better Force share (30%, 20.2%).
 export const TALENT_ROLL_ORDERS: Readonly<Record<'order' | 'other', readonly (readonly ['none' | 'gifted' | 'prodigy' | 'exceptional', number])[]>> = {
   /** Force-trained orders (Jedi, Sith). */
   order: [['none', 0.7], ['gifted', 0.22], ['prodigy', 0.07], ['exceptional', 0.01]],
