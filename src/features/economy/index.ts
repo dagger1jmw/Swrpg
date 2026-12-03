@@ -67,7 +67,7 @@ import {
 } from '../../engine/economy';
 import { modelForPriceRow, modelRefusal, priceRowOf } from '../../engine/droids';
 import { efficiency } from '../../engine/fatigue';
-import { basicRoll, checkRating, type LevelInputs } from '../../engine/rolls';
+import { basicRoll, checkRating, effectiveLevel, effectiveLevelTerms, type LevelInputs } from '../../engine/rolls';
 import { nextFloat, type RngState } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import { traitStartMoney } from '../traits/selectors';
@@ -155,7 +155,8 @@ function logged(slice: EconomySlice, day: number, credits: number, currency: Cur
 function levelOf(s: GameState, skill: string): LevelInputs {
   return {
     level: selectPerformance(s, skill),
-    woundPenalty: 1 - (1 - selectWoundPenalty(s, skill)) * (1 - selectLastingPenalty(s, skill)),
+    woundPenalty: selectWoundPenalty(s, skill),
+    lasting: selectLastingPenalty(s, skill),
     rust: selectRust(s, skill),
     vitalitySpent: selectIsSpent(s),
     fatigueEfficiency: efficiency(selectFatigue(s).p),
@@ -166,8 +167,7 @@ function levelOf(s: GameState, skill: string): LevelInputs {
 function charismaContest(s: GameState, rng: RngState, npcId: string | null): { margin: number; rng: RngState; note: string } {
   const own = levelOf(s, 'charisma');
   const theirs = npcId && s.npcs.byId[npcId] ? selectNpcLevel(s, npcId, 'charisma') : MERCHANT_LEVEL;
-  const effOwn = own.level * (1 - own.woundPenalty) * (1 - own.rust) * (own.vitalitySpent ? 0.9 : 1) * (1 - 0.25 * (1 - own.fatigueEfficiency));
-  const [a, r1] = basicRoll(rng, effOwn, []);
+  const [a, r1] = basicRoll(rng, effectiveLevel(own), [], effectiveLevelTerms(own));
   const [b, r2] = basicRoll(r1, theirs, []);
   const margin = a.total - b.total;
   return { margin, rng: r2, note: `haggle (Charisma): ${a.total.toFixed(1)} vs ${b.total.toFixed(1)}, margin ${margin.toFixed(1)}` };

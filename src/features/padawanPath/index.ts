@@ -19,7 +19,7 @@ import { selectSettlingIn } from './settling';
 import { pronounsForName, selectNpcPronouns } from '../npcs/selectors';
 import { CAVE_APPROACHES, TEMPER_KINDS, emptyGathering, emptyPadawanPath, hiltDesignSchema, padawanPathSliceSchema, roundStatsSchema, type Bond, type CaveApproach, type TemperKind, type PadawanPathSlice, type Profile, type TournamentRecord } from './padawanPath';
 import {
-  buildRoll, caveNudge, creationMasterEvents, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
+  buildRoll, caveNudge, creationMasterEvents, creationSithMasterEvents, caveObstacle, chooseCrystal, chooseMaster, corpsEncounterFor, corpsResolve, earlyChoice, gatheringAge, gatheringSite, masterEvents, roundOpponents, runTournament, teachingMaster,
   temperTrack, tournamentDay, tournamentEntrants, type MasterCandidate,
 } from './rules';
 import { selectGathering, selectMasterMeeting, selectMasterReason, selectSelectionEligible, selectTournamentEligible, selectTournamentOpen, selectTournaments } from './selectors';
@@ -113,7 +113,8 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
       schema: z.object({ type: z.literal('startMasterPicked') }),
       sources: ['engine'],
       handle: (slice, _e, ctx) => {
-        const emit = creationMasterEvents(ctx.state);
+        // A Sith apprentice gets a stand-in master the same way (m9-adaptation H20).
+        const emit = [...creationMasterEvents(ctx.state), ...creationSithMasterEvents(ctx.state)];
         return emit.length ? { slice, emit } : { slice };
       },
     },

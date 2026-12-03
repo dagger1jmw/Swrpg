@@ -60,13 +60,14 @@ import { forceSensePrecog, stackedSkill, styleEdge } from './martialStyles';
 import type { StyleEdgeKind } from '../data/martialStyles';
 import { isFittedAid, lastingPenalty, lastingState, limbState, type LastingInjury } from './lasting';
 import { aidHit, causeOfWeapon, withCondition } from './medicine';
-import { basicRoll, type BasicRoll, type Modifier } from './rolls';
+import { basicRoll, levelTermsOf, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
 import { effectiveSeverity, isDying, isIncapacitated, killsWhileDying, takesMinionOut, woundPenalty, type Wound } from './wounds';
 import type { ForceActionRecord } from './combatForce';
 import { barEnd, barWound, breakOff } from './powerBar';
 import { FORCE_USER_MIN_LEVEL, type BodySize, type ForceTrait } from '../data/forceResistance.config';
 import { rollBoutHazards, type TerrainHazard } from './terrainHazard';
+import { growRead, readModifier, reads } from './reads';
 
 export type SideId = 'A' | 'B';
 
@@ -192,6 +193,15 @@ export interface Fighter {
   yielded?: 'fled' | 'surrendered' | 'withdrew';
   /** The M6 precognition trial's pool (engine/precogTrial.ts): set only while the harness-only trial flag is on. */
   precogTrial?: PrecogTrialState;
+  /** Tactics level (m9-adaptation C8): speeds the read on an opponent, like Force Sense. Absent = 0. */
+  tactics?: number;
+  /**
+   * Reads on opponents (m9-adaptation C, engine/reads.ts): exchanges' worth of read per `${opponentId}|${style}`; the floor lasting
+   * familiarity set at the start (D11); the raw exchanges faced per key (the lasting record, D10). Absent = none yet.
+   */
+  reads?: Readonly<Record<string, number>>;
+  readFloor?: Readonly<Record<string, number>>;
+  faced?: Readonly<Record<string, number>>;
 }
 
 export interface DuelContext {
@@ -398,6 +408,28 @@ export function fighterEffectiveLevel(f: Fighter, rested = false): number {
   return stackedSkill(f.level, 1, f.style?.bonus ?? 0) * offHand * (1 - wound) * (1 - lasting) * (1 - f.rust) * (f.vitality <= 0 ? SPENT_LEVEL_FACTOR : 1) * fat;
 }
 
+/**
+ * The effective level as named terms (m9-adaptation A1): the skill level, the style's bonus, then each cut in
+ * fighterEffectiveLevel's order (the off hand, wounds, lasting injuries, rust, Spent, fatigue). They sum to its / 10.
+ */
+export function fighterLevelTerms(f: Fighter, rested = false): Modifier[] {
+  const offHand = !f.minion && weaponArmState(f) === 'offHand' ? 1 - WOUND_FIGHTING.offHandPenalty : 1;
+  const wound = woundPenalty(f.wounds, f.skillId, { willpower: f.willpower, suppression: f.suppression ?? 0 });
+  const lasting = lastingPenalty(f.lasting, f.skillId);
+  const fat = rested ? 1 : fatigueLevelFactor(strainOf(f));
+  const style = f.style?.bonus ?? 0;
+  const head: Modifier[] = [{ source: 'level', value: f.level / 10 }, ...(style ? [{ source: `${f.style!.id} style`, value: style / 10 }] : [])];
+  const rest = levelTermsOf(stackedSkill(f.level, 1, style), [
+    { source: 'off hand', factor: offHand },
+    { source: 'wounds', factor: 1 - wound },
+    { source: 'lasting injuries', factor: 1 - lasting },
+    { source: 'rust', factor: 1 - f.rust },
+    { source: 'Spent', factor: f.vitality <= 0 ? SPENT_LEVEL_FACTOR : 1 },
+    { source: 'fatigue', factor: fat },
+  ]).slice(1);
+  return [...head, ...rest];
+}
+
 /** A fighter's trait edges on one roll (M8 item 16): held to +-2 together. */
 function traitMods(f: Fighter, roll: 'buildUp' | 'strikeBy' | 'strikeAgainst', exchange: number, surprise: boolean): Modifier[] {
   const t = f.traits;
@@ -500,6 +532,11 @@ function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: numb
   // tag) defends at +COVER_DEFENSE against a ranged attack. A fighter closing with a blade is not in cover (D-192's rule).
   if (ctx.cover && isRanged(f) && isRanged(opp)) defense.push({ source: 'cover', value: COVER_DEFENSE });
   return { attack: [...attack, ...both], defense: [...defense, ...both] };
+}
+
+/** A side's modifiers with its read added once, to attack and defense alike (one object, so a build-up counts it once). */
+function withRead(m: Mods, read: Modifier | null): Mods {
+  return read ? { attack: [...m.attack, read], defense: [...m.defense, read] } : m;
 }
 
 /**
@@ -684,7 +721,8 @@ export function disengageContest(d: DuelState): { ok: boolean; mine: BasicRoll; 
   // opponent is ahead on the advantage track; being ahead gives no bonus (the position bonus is the fighter's edge).
   const behind = Math.max(0, -d.advantage) * DISENGAGE.advantagePenaltyPerStep;
   const mods = [...(d.a.position ? [{ source: 'position', value: d.a.position }] : []), ...(behind ? [{ source: 'losing ground', value: -behind }] : [])];
-  const [mine, r1] = basicRoll(d.rng, fighterAgility(d.a), mods);
+  const lame = lastingPenalty(d.a.lasting, 'agility');
+  const [mine, r1] = basicRoll(d.rng, fighterAgility(d.a), mods, levelTermsOf(d.a.agility, [{ source: 'lasting injuries', factor: 1 - lame }], 'agility'));
   const [theirs, r2] = basicRoll(r1, target.level, []);
   return { ok: mine.total > theirs.total, mine, theirs, duel: { ...d, rng: r2 } };
 }
@@ -818,8 +856,9 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const extra = engaged(s).filter((o) => o.id !== B.id).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
   // A defender caught by surprise gets no numbers modifier for that strike (D-170): the others cannot cover them.
   const numbersOnA = s.surprise === 'A' ? 0 : Math.min(CIRCUMSTANCE.maxNumbers, Math.floor(extra + 1e-9));
-  const baseA = sideMods(A, B, ctx, 0, nEngaged);
-  const baseB = sideMods(B, A, ctx, numbersOnA, 1);
+  // Each side's read on the other's Form or style (m9-adaptation C): on its attack and defense alike.
+  const baseA = withRead(sideMods(A, B, ctx, 0, nEngaged), readModifier(A, B));
+  const baseB = withRead(sideMods(B, A, ctx, numbersOnA, 1), readModifier(B, A));
   // The redirect action (m9-fix-deflect): the form's redirect modifier on top of its vs-blaster matchup.
   const redirecting = extras.redirect === true && extras.duringForce !== true && hasSaber(A) && !A.saberLost && BLASTER_WEAPONS.includes(B.weapon);
   const redirectMod = redirecting && A.form ? (REDIRECT.formMod[A.form] ?? 0) : 0;
@@ -828,6 +867,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const modsB: Mods = { attack: baseB.attack, defense: [...baseB.defense, ...(extras.bDefense ?? [])] };
   const effA = fighterEffectiveLevel(A);
   const effB = fighterEffectiveLevel(B);
+  const termsA = fighterLevelTerms(A);
+  const termsB = fighterLevelTerms(B);
   const strainBefore = strainOf(A);
   const advBefore = s.advantage;
   const surprise = s.surprise !== null;
@@ -850,8 +891,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const exNo = s.log.length;
   const nOpp = engaged(s).length;
   if (striker === null) {
-    [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false)]);
-    [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false)]);
+    [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false)], termsA);
+    [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false)], termsB);
     margin = rollA.total - rollB.total;
   } else {
     // An aimed strike costs AIMED_STRIKE.attackPenalty on the strike roll (D-171).
@@ -865,11 +906,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     const def = [...(striker === 'A' ? modsB.defense : modsA.defense), ...(striker === 'A' ? styleMods(B, A, ctx, exNo, 'strikeAgainst', surprise, 1) : styleMods(A, B, ctx, exNo, 'strikeAgainst', surprise, nOpp)), ...traitMods(striker === 'A' ? B : A, 'strikeAgainst', exNo, surprise)];
     // Build-up rolls use attack AND defense (net); a strike uses attack vs defense.
     if (striker === 'A') {
-      [rollA, rng] = basicRoll(rng, effA, atk);
-      [rollB, rng] = basicRoll(rng, effB, def);
+      [rollA, rng] = basicRoll(rng, effA, atk, termsA);
+      [rollB, rng] = basicRoll(rng, effB, def, termsB);
     } else {
-      [rollA, rng] = basicRoll(rng, effA, def);
-      [rollB, rng] = basicRoll(rng, effB, atk);
+      [rollA, rng] = basicRoll(rng, effA, def, termsA);
+      [rollB, rng] = basicRoll(rng, effB, atk, termsB);
     }
     margin = striker === 'A' ? rollA.total - rollB.total : rollB.total - rollA.total;
   }
@@ -1215,6 +1256,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     notes.push(`no outcome after ${FIGHT_SAFETY_CAP.exchanges} exchanges: an exhausted stalemate, both sides Spent`);
   }
 
+  // The exchange faced (m9-adaptation C): each side's read on the other's current style grows; the other styles fade.
+  {
+    const bNow = next.opponents.find((o) => o.id === B.id);
+    if (bNow && reads(A, B)) next = withSide({ ...next, a: growRead(next.a, B) }, 'B', growRead(bNow, A));
+  }
   if (next.opponents.some((o) => o.id === B.id && o.aboveBar && o.out && o.yielded === 'withdrew') && !notes.some((n) => n.includes('withdraws:'))) notes.push(`${B.name} breaks off and gets away: the player cannot beat them, out of the fight`);
   const rec: ExchangeRecord = {
     n: s.exchange + 1,

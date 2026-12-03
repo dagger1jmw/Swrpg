@@ -58,7 +58,8 @@ export const activeFightSchema = z.object({
   }),
   duel: z.any(),
   /** Sequence state: pattern uses and the remaining throwable objects (D-146). */
-  patternUses: z.record(z.string(), z.number().int().min(0)),
+  // Fractional since m9-adaptation B (a new bout halves the counts).
+  patternUses: z.record(z.string(), z.number().min(0)),
   objects: z.record(z.string(), z.number().int().min(0)),
   objectSizes: z.record(z.string(), z.enum(['small', 'medium', 'large'])),
   meta: z.record(z.string(), fighterMetaSchema),

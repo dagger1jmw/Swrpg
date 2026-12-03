@@ -28,7 +28,8 @@ export function tryEscape(state: GameState, intent: Intent): EscapeTurn | { refu
     skillId: e.skillId,
     levelInputs: {
       level: selectPerformance(state, e.skillId),
-      woundPenalty: 1 - (1 - selectWoundPenalty(state, e.skillId)) * (1 - selectLastingPenalty(state, e.skillId)),
+      woundPenalty: selectWoundPenalty(state, e.skillId),
+      lasting: selectLastingPenalty(state, e.skillId),
       rust: selectRust(state, e.skillId),
       vitalitySpent: selectIsSpent(state),
       fatigueEfficiency: efficiency(selectFatigue(state).p),

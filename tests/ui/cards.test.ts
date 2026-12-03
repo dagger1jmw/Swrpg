@@ -24,7 +24,8 @@ describe('roll card headlines and numbers (issue 20)', () => {
   });
   it('one entry per modifier source; "numbers" without its value repeated', () => {
     const roll = { d20: 12, natural: null, naturalBonus: 0, levelBonus: 5.4, modifiers: [{ source: 'aggressive stance', value: 1 }, { source: 'aggressive stance', value: -1 }, { source: 'numbers', value: 3 }], total: 20.4 } as never;
-    expect(rollText('Kael Voss', roll)).toBe('Kael Voss: d20 12 +5.4 level +3 numbers = 20.4');
+    // m9-adaptation A1: every term named, sign first ("+ level 5.4"); an old record with no level terms reads one "level" term.
+    expect(rollText('Kael Voss', roll)).toBe('Kael Voss: d20 12 + level 5.4 + numbers 3 = 20.4');
   });
 });
 

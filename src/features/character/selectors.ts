@@ -3,6 +3,7 @@ import { speciesDef } from '../../data/species';
 import { humanEquivalentAge, trainingAge } from '../../engine/species';
 import type { GameState } from '../../state/gameState';
 import type { CharacterSlice } from './character';
+import { planOrder as planOrderOf } from './creation';
 
 /** A dev-only test character (D-178): the dev sandbox (D-180) works only in these campaigns. */
 export const selectIsTestCharacter = (s: GameState): boolean => s.character.testCharacter === true;
@@ -45,3 +46,9 @@ export const PC_REF = 'pc';
 // (npc-generation §1: NPC and created-character levels share the closed form).
 export { computeCreation, defaultFocus, ranksFor, talentCost, ageAt, VALIDATION_OPTIONS, type CreationInput, type CreationResult, type UnmetMinimum } from './creation';
 export { DEFAULT_FORM_PLAN, defaultFormPlan, PADAWAN_PLAN_HOURS, FORMS_KEY, planOrder } from './creation';
+
+/** The saved form plan's largest form: the main form from Padawan on (m9-formplan G19, D-708), or null with no plan. */
+export const selectPlannedMainForm = (s: GameState): string | null => {
+  const plan = s.character.formPlan;
+  return plan ? (planOrderOf(plan.padawan)[0] ?? null) : null;
+};

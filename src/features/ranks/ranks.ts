@@ -11,6 +11,8 @@ export const ranksSliceSchema = z.object({
   since: z.number().int().nullable(),
   /** The master (an NPC ref), set by the player or the engine; never by the AI (rank-gating, D-33). */
   masterId: z.string().nullable(),
+  /** The master is a stand-in until Sith apprentice selection is designed (m9-adaptation H21; backlog). Absent = not one. */
+  masterStandIn: z.boolean().optional(),
   /** Trial records by trial id ('initiate' and the five Knight Trials). */
   trials: z.record(z.string(), trialRecordSchema),
   /** The Council of Reassignment's assignment (ranks.md §1), or null. */

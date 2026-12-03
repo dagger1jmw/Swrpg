@@ -1,6 +1,7 @@
 // Side panel (D-100): tabs Character, Possessions and Tactics (m8-ship-life), People (with the review queue, architecture §7), Places,
 // Threads, Memory, Debug (M2 debug view). Rendering and player actions only: reads state through
 // selectors, sends player events back to the app.
+import { decayedExchanges, familiarityBonus, familiarityWord, styleName, type FamiliarityEntry } from '../engine/reads';
 import { CAVE_APPROACHES, selectAfterTrialsLine, selectCorpsEncounter, selectGathering, selectLastMasterReason, selectLastTemperNote, selectMasterStatusLine, selectTournamentOpen, selectTournamentRun } from '../features/padawanPath/selectors';
 import { CORPS_APPROACHES, HILT_DESIGN } from '../data/padawanPath.config';
 import { formPlanEditor } from './formPlanEditor';
@@ -19,7 +20,7 @@ import { SPECIES_BY_ID, speciesDef } from '../data/species';
 import { FACTIONS, NPC_ROLES, SPECIES as SPECIES_IDS } from '../data/entities.config';
 import type { ReviewItem } from '../features/memory/selectors';
 import { traitsOf } from '../data/speciesTraits';
-import { selectCharacter } from '../features/character/selectors';
+import { selectCharacter, selectPlannedMainForm } from '../features/character/selectors';
 import { selectFatigue } from '../features/health/selectors';
 import { selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
@@ -311,7 +312,7 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
       kv('Standing', selectStanding(s).toFixed(0)),
       // Held (m9-playtest6 item 5).
       kv('Held', selectPrisonerLine(s)),
-      kv('Master', s.ranks.masterId ? nameOf(s, s.ranks.masterId) : null),
+      kv('Master', s.ranks.masterId ? `${nameOf(s, s.ranks.masterId)}${s.ranks.masterStandIn ? ' (a stand-in until Sith apprentice selection is designed)' : ''}` : null),
       // The Knight who chose the character, offered as the master in one press (A9, D-599).
       !s.ranks.masterId && s.ranks.chosenBy && s.npcs.byId[s.ranks.chosenBy] ? el('button', { text: `Accept ${nameOf(s, s.ranks.chosenBy)} as your master`, on: { click: () => send({ type: 'masterSet', npcRef: s.ranks.chosenBy! }) } }) : null,
       !s.ranks.masterId && (s.ranks.rank === 'padawan' || s.ranks.rank === 'apprentice') ? select('Set your master', masters, (id) => send({ type: 'masterSet', npcRef: id })) : null,
@@ -420,6 +421,19 @@ function character(p: SidePanelProps): HTMLElement[] {
   ];
 }
 
+/** The People card's familiarity line (m9-adaptation D13): "knows your Soresu well; you know Joran's Shii-Cho a little". */
+export function duelFamiliarity(n: { name: string; familiarity?: { knowsYou: Record<string, FamiliarityEntry>; youKnow: Record<string, FamiliarityEntry> } | undefined }, day: number): string | undefined {
+  const f = n.familiarity;
+  if (!f) return undefined;
+  const words = (rec: Record<string, FamiliarityEntry>): [string, string][] =>
+    Object.entries(rec)
+      .map(([k, e]) => [k, familiarityBonus(decayedExchanges(e, day))] as const)
+      .sort((a, b) => b[1] - a[1])
+      .flatMap(([k, b]) => { const w = familiarityWord(b); return w ? [[styleName(k), w] as [string, string]] : []; });
+  const parts = [...words(f.knowsYou).map(([k, w]) => `knows your ${k} ${w}`), ...words(f.youKnow).map(([k, w]) => `you know ${n.name}'s ${k} ${w}`)];
+  return parts.length ? parts.join('; ') : undefined;
+}
+
 function people(p: SidePanelProps): HTMLElement[] {
   const s = p.state;
   const present = new Set(selectPresentNpcIds(s));
@@ -442,6 +456,8 @@ function people(p: SidePanelProps): HTMLElement[] {
       n.description ? el('p', { text: n.description }) : null,
       kv('Also known as', n.aliases.join(', ')),
       kv('Last change', rel?.lastReason),
+      // Lasting familiarity (m9-adaptation D13): what each knows of the other's Forms from fighting.
+      kv('Duels', duelFamiliarity(n, s.clock.now.day)),
       // Where the code has put them (m9-playtest3 item 1b): a master on their mission's world is shown there, not where last seen.
       n.whereabouts ? kv('Where now', `${n.whereabouts.why}${n.whereabouts.untilDay !== null ? ` (until about ${formatDate(n.whereabouts.untilDay)})` : ''}`) : companions.has(n.id) ? kv('Where now', `with you${here ? `, at ${here}` : ''}`) : null,
       kv('Last seen', `${formatDate(n.lastSeenDay)}${n.lastLocationId ? `, ${nameOf(s, n.lastLocationId)}` : ''}`),
@@ -712,6 +728,8 @@ function formPlanRows(s: GameState, p: { playerEvents(events: GameEvent[]): void
   ]);
   return [
     young ? kv('Training now', s.character.path === 'sith' ? 'the warblade class (Form I)' : 'Shii-Cho; survey of Forms I-VI from 10') : null,
+    // The plan's largest form becomes the main form at the promotion (m9-formplan G19, D-708).
+    young && selectPlannedMainForm(s) ? kv('Main form from Padawan', SKILL_BY_ID.get(selectPlannedMainForm(s)!)?.name ?? selectPlannedMainForm(s)!) : null,
     plan ? kv(young ? 'Form plan (from Padawan)' : 'Form plan', words(plan)) : null,
     // As the day trains it now (m9-playtest5b item 2): the solo hour is 0.5 h to 17 (D-431).
     today.length ? kv('Trained daily now', today.map((x) => `${SKILL_BY_ID.get(x.form)?.name ?? x.form} ${Math.round(x.hours * 100) / 100} h ${x.with === 'master' ? 'with the master' : 'solo'}`).join(', ')) : null,

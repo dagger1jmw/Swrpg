@@ -35,7 +35,7 @@ import { combatFacts, fightHighlights, narrationParagraphs, toldExchanges, weapo
 import { partText } from '../engine/duel';
 import { lastingState, type LastingInjury, type LastingState } from '../engine/lasting';
 import type { Wound } from '../engine/wounds';
-import type { CheckCard } from '../engine/rolls';
+import { rollLine, type CheckCard } from '../engine/rolls';
 import { ACTIVITIES } from '../data/activities';
 import { archetypeDef } from '../data/archetypes';
 import { SKILL_BY_ID, SKILL_IDS } from '../data/skills';
@@ -556,11 +556,10 @@ export function describeJump(r: MontageReport): string[] {
 const fmt = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 export function describeCheck(c: CheckCard): string {
-  const mods = c.modifiers.map((m) => `${m.value >= 0 ? '+' : ''}${fmt(m.value)} ${m.source}`).join(', ');
-  const natural = c.natural === 'nat20' ? ' (natural 20, +5)' : c.natural === 'nat1' ? ' (natural 1, -5)' : '';
   return [
     `Check: ${c.label}, difficulty ${c.difficulty} (DC ${fmt(c.dc)}).`,
-    `Roll ${c.d20}${natural} + level bonus ${fmt(c.levelBonus)}${mods ? ` + modifiers (${mods})` : ''} = ${fmt(c.total)}.`,
+    // Every term with its source (m9-adaptation A2).
+    `Roll ${rollLine(c)}.`,
     `Margin ${c.margin >= 0 ? '+' : ''}${fmt(c.margin)}: ${c.grade.toUpperCase()}.`,
   ].join(' ');
 }

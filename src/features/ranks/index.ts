@@ -53,7 +53,13 @@ const RANK_IDS = [...RANK_BY_ID.keys()] as [string, ...string[]];
 function initiateTactics(from: string, to: string): { emit?: GameEvent[] } {
   if (from !== 'initiate' && from !== 'acolyte') return {};
   const set = PAST_INITIATE[to];
-  return set ? { emit: [{ type: 'tacticsLearned', sets: [set], source: from === 'initiate' ? 'the Order: the initiate years' : 'the Academy: the acolyte years' }] } : {};
+  const emit: GameEvent[] = [...(set ? [{ type: 'tacticsLearned', sets: [set], source: from === 'initiate' ? 'the Order: the initiate years' : 'the Academy: the acolyte years' }] : []), ...formPlanAt(from, to)];
+  return emit.length ? { emit } : {};
+}
+
+/** The saved form plan becomes the main and second form at the promotion to Padawan or apprentice (m9-formplan, D-708). */
+function formPlanAt(from: string, to: string): GameEvent[] {
+  return (from === 'initiate' || from === 'acolyte') && (to === 'padawan' || to === 'apprentice') ? [{ type: 'formPlanApplied' }] : [];
 }
 const TRIAL_ID_LIST = ['initiate', ...KNIGHT_TRIAL_IDS] as [TrialId, ...TrialId[]];
 
@@ -175,7 +181,8 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
     },
     /** The master (an NPC), set by the player or the engine (a start option); never by the AI (rank-gating, D-33). */
     masterSet: {
-      schema: z.object({ type: z.literal('masterSet'), npcRef: z.string() }),
+      // standIn (m9-adaptation H21): a Sith apprentice's master at creation, until Sith apprentice selection is designed. Engine only.
+      schema: z.object({ type: z.literal('masterSet'), npcRef: z.string(), standIn: z.boolean().optional() }),
       sources: ['player', 'engine'],
       targetField: 'npcRef',
       refFields: ['npcRef'],
@@ -183,8 +190,9 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
       handle: (slice, e, ctx) => {
         const id = String(e['npcRef']);
         if (!ctx.state.npcs.byId[id]) return { reject: `unknown npc ${id}` };
-        const { chosenBy: _offer, ...rest } = slice;
-        return { slice: { ...rest, masterId: id }, notes: [`master: ${ctx.state.npcs.byId[id]!.name}`] };
+        const { chosenBy: _offer, masterStandIn: _was, ...rest } = slice;
+        const standIn = e['standIn'] === true && ctx.source === 'engine';
+        return { slice: { ...rest, masterId: id, ...(standIn ? { masterStandIn: true } : {}) }, notes: [`master: ${ctx.state.npcs.byId[id]!.name}${standIn ? ' (a stand-in until Sith apprentice selection is designed)' : ''}`] };
       },
     },
     /**
@@ -296,7 +304,7 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
         const ref = typeof e['knightRef'] === 'string' ? e['knightRef'] : null;
         const knight = ref ? (ctx.state.npcs.byId[ref] ? ref : resolveNpcRef(ctx.state, ref)) : null;
         const promoted = promote(slice, to, ctx.state.clock.now.day);
-        return { slice: knight ? { ...promoted, chosenBy: knight } : promoted, notes: [`chosen: now a ${RANK_BY_ID.get(to)!.name}${knight ? ` (chosen by ${ctx.state.npcs.byId[knight]?.name ?? knight})` : ''}`] };
+        return { slice: knight ? { ...promoted, chosenBy: knight } : promoted, notes: [`chosen: now a ${RANK_BY_ID.get(to)!.name}${knight ? ` (chosen by ${ctx.state.npcs.byId[knight]?.name ?? knight})` : ''}`], ...(formPlanAt(slice.rank, to).length ? { emit: formPlanAt(slice.rank, to) } : {}) };
       },
     },
     /** Engine: not chosen by 13, the Council of Reassignment sends the Initiate to the Service Corps (ranks.md §1). */

@@ -38,5 +38,9 @@ export const SEQUENCE_CHAIN = {
   maxStepSuccess: 0.9,
 } as const;
 
-/** Opponent adaptation: +1 defense per earlier use of the same pattern (Force ability + maneuver) this fight. */
-export const SEQUENCE_ADAPTATION = { perUse: 1, max: 3 } as const;
+/**
+ * Opponent adaptation: +1 defense per earlier use of the same pattern (Force ability + maneuver) this fight, at most `max`. It
+ * fades (m9-adaptation B, invented): each step of another pattern takes `fadePerOtherStep` use off every other pattern's count,
+ * and a new bout of a spar multiplies every count by `newBoutShare`.
+ */
+export const SEQUENCE_ADAPTATION = { perUse: 1, max: 3, fadePerOtherStep: 1, newBoutShare: 0.5 } as const;

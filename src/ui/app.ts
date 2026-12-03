@@ -27,7 +27,7 @@ import { calibrate, type TokenRatios } from '../ai/tokenRatio';
 import { markLimitReached, recordRequest, summarizeUsage, type UsageLog } from '../ai/usage';
 import { LORE_INDEX } from '../lore';
 import { absDayFromDate, ageInYears, formatClock, formatDate, formatYear, isValidDate, timeOfDayLabel, type CalendarDate } from '../engine/calendar';
-import type { CheckCard } from '../engine/rolls';
+import { rollLine, type CheckCard } from '../engine/rolls';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocation } from '../features/locations/selectors';
 import { selectPacingLevel } from '../features/pacing/selectors';
@@ -1517,13 +1517,10 @@ export class App {
   /** rolls.md §7 roll card: die, bonuses, each modifier with its source, DC, margin, outcome. */
   private renderRoll(c: CheckCard): HTMLElement {
     const f = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-    const parts = [`d20 ${c.d20}`];
-    if (c.naturalBonus) parts.push(`${c.naturalBonus > 0 ? '+' : ''}${c.naturalBonus} natural ${c.d20}`);
-    parts.push(`+${f(c.levelBonus)} level ${f(c.effectiveLevel)}/10`);
-    for (const m of c.modifiers) parts.push(`${m.value >= 0 ? '+' : ''}${f(m.value)} ${m.source}`);
     return el('div', { class: `roll ${c.success ? 'success' : 'failure'}` }, [
       el('div', { text: `${c.label} check · ${c.difficulty} (DC ${f(c.dc)})` }),
-      el('div', { text: `${parts.join(' ')} = ${f(c.total)}` }),
+      // Every term with its source (m9-adaptation A1): nothing folded into "level".
+      el('div', { text: rollLine(c) }),
       el('div', {}, [`Margin ${c.margin >= 0 ? '+' : ''}${f(c.margin)} · `, el('span', { class: 'outcome', text: c.grade })]),
       ...c.notes.map((n) => el('div', { class: 'hint', text: n })),
     ]);

@@ -34,7 +34,7 @@ import { pickMissionType, sameNamed, selectHomeBase, worldOpen } from '../duty/s
 import { creationSpecies, npcLevelsFor, selectNpcs } from '../npcs/selectors';
 import { selectLevelExact, selectPerformance } from '../progression/selectors';
 import { TRIALS } from '../../data/ranks.config';
-import { buildTrial, rollTrial, selectRecordPercentiles, selectStanding, trialRollLine } from '../ranks/selectors';
+import { buildTrial, rollTrial, selectRecordPercentiles, selectSide, selectStanding, trialRollLine } from '../ranks/selectors';
 import { selectTraitHoldings } from '../traits/selectors';
 import type { CaveApproach, CorpsEncounter, Gathering, PadawanPathSlice, Profile } from './padawanPath';
 
@@ -607,6 +607,59 @@ export function creationMasterEvents(s: GameState): GameEvent[] {
   const m = drawn.master ?? rollingMasters(s, null, new Set(), { recordOnly: true, k: 0 }).ranked[0]?.m ?? null;
   if (!m) return [];
   return masterEvents(m, s.character.name, 'took {who} as a Padawan', true).filter((e) => e.type !== 'padawanChosen');
+}
+
+/** Sith Lords who never take a new apprentice as a stand-in master: the Emperor and his Wrath (m9-adaptation H20). */
+const SITH_STAND_IN_EXCLUDED: readonly string[] = ['lore:vitiate', 'lore:scourge'];
+/** Rank titles above taking an Academy apprentice: the Emperor and the Dark Council. */
+const SITH_STAND_IN_TOO_HIGH: readonly string[] = ['Sith Emperor', 'Dark Councilor'];
+
+/**
+ * The canon Sith Lords who could be a stand-in master at the date (m9-adaptation H20): Sith Lords of the character's Sith order
+ * at the date, on the board, below the Dark Council, with no canon apprentice of their own then, 25+ in training years; the
+ * character's own archetype (warrior, inquisitor) first. Exported for tests.
+ */
+export function sithStandInCandidates(s: GameState): { canonId: string; name: string; species: string; age: number; archetype: string }[] {
+  const bby = -yearOf(s);
+  const side = selectSide(s);
+  const met = new Map(selectNpcs(s).filter((n) => n.canonId).map((n) => [n.canonId!, n] as const));
+  const arch = selectCharacter(s).archetype;
+  return CANON_NPCS.filter((n) => {
+    if (SITH_STAND_IN_EXCLUDED.includes(n.canonId) || canonOffBoard(n, bby) !== null || canonRoleAt(n, bby) !== 'sithLord') return false;
+    if (side !== null && canonFactionAt(n, bby) !== side) return false;
+    if (SITH_STAND_IN_TOO_HIGH.includes(canonRankAt(n, bby)?.title ?? '')) return false;
+    if (canonSlotClosed(n.canonId, bby) || met.get(n.canonId)?.status === 'deceased') return false;
+    return trainingAge(speciesDef(creationSpecies(n.speciesId)), canonAgeAt(n, bby)) >= 25;
+  })
+    .map((n) => ({ canonId: n.canonId, name: n.name, species: creationSpecies(n.speciesId), age: canonAgeAt(n, bby), archetype: n.archetype }))
+    .sort((a, b) => Number(b.archetype === arch) - Number(a.archetype === arch) || a.name.localeCompare(b.name));
+}
+
+/**
+ * A Sith apprentice created at that rank (m9-adaptation H20, D-708): a stand-in master at once, as a Padawan gets one, until Sith
+ * apprentice selection is designed (backlog). A canon Sith Lord of the era's order where the lore has a fitting one free (seeded
+ * by the campaign, the character's archetype first), else a generated Lord of that order (the generator's count rule holds: no
+ * generated count of 19,000+). Introduced, set as master (marked a stand-in) and at the apprentice's side.
+ */
+export function creationSithMasterEvents(s: GameState): GameEvent[] {
+  if (s.character.path !== 'sith' || s.ranks.rank !== 'apprentice' || s.ranks.masterId !== null) return [];
+  const side = selectSide(s) ?? 'sithEmpire';
+  const all = sithStandInCandidates(s);
+  const arch = selectCharacter(s).archetype;
+  const fit = all.filter((c) => c.archetype === arch);
+  const pool = fit.length ? fit : all;
+  const why = `took ${s.character.name || 'you'} as an apprentice (a stand-in master until Sith apprentice selection is designed)`;
+  const set = (ref: string): GameEvent[] => [{ type: 'masterSet', npcRef: ref, standIn: true }, { type: 'npcJoinedCharacter', npcRef: ref }];
+  if (pool.length) {
+    const c = pool[Math.floor(uniform(`${s.meta.campaignId}:sithMaster`) * pool.length)]!;
+    const known = selectNpcs(s).find((n) => n.canonId === c.canonId);
+    if (known) return set(known.id);
+    return [{ type: 'npcIntroduced', name: c.name, species: c.species, faction: side, role: 'sithLord', ageApprox: Math.round(c.age), description: `a Sith Lord who ${why}` }, { type: 'npcCanonLinked', npcRef: c.name, canonId: c.canonId }, ...set(c.name)];
+  }
+  const seed = `${s.meta.campaignId}:sithMaster:generated`;
+  const names = [...MASTER_NAMES_BY_SEX.male, ...MASTER_NAMES_BY_SEX.female];
+  const name = `Lord ${names[Math.floor(uniform(seed) * names.length)]!.split(' ').pop()}`;
+  return [{ type: 'npcIntroduced', name, species: 'human', faction: side, role: 'sithLord', ageApprox: 35 + Math.floor(uniform(`${seed}:a`) * 25), description: `a Sith Lord who ${why}` }, ...set(name)];
 }
 
 // ---------------------------------------------------------------- early selection by an absent master (D-610 a)

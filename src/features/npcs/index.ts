@@ -1,5 +1,6 @@
 // npcs feature (architecture §2, M2: identity only; generation inputs and health arrive in M5).
 // New NPCs enter only through npcIntroduced (AI) or a player's review-queue resolution.
+import { addFamiliarity } from '../../engine/reads';
 import { z } from 'zod';
 import { inventedRelative } from '../traits/selectors';
 import { STYLE_BY_ID } from '../../data/martialStyles';
@@ -413,6 +414,26 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
      * A melee style an NPC holds and can teach (m8-skills, D-513): the player names a teacher's art (a Royal Guard's military
      * Echani, a Follower's Teräs Käsi), or the engine sets one. Proficiency 0-1; 0 removes it.
      */
+    /**
+     * Engine: a fight's exchanges between the player and this NPC by Form or style (m9-adaptation D10), added to the lasting record.
+     * knowsYou: the NPC's exchanges against the player's styles; youKnow: the player's against the NPC's.
+     */
+    familiarityRecorded: {
+      schema: z.object({ type: z.literal('familiarityRecorded'), npcRef: z.string(), knowsYou: z.record(z.string(), z.number().min(0)), youKnow: z.record(z.string(), z.number().min(0)) }),
+      sources: ['engine'],
+      targetField: 'npcRef',
+      refFields: ['npcRef'],
+      refKinds: npcRefKinds,
+      handle: (slice, e, ctx) => {
+        const id = String(e['npcRef']);
+        const npc = slice.byId[id];
+        if (!npc) return { reject: `unknown npc ${id}` };
+        const day = ctx.state.clock.now.day;
+        const was = npc.familiarity ?? { knowsYou: {}, youKnow: {} };
+        const familiarity = { knowsYou: addFamiliarity(was.knowsYou, e['knowsYou'] as Record<string, number>, day), youKnow: addFamiliarity(was.youKnow, e['youKnow'] as Record<string, number>, day) };
+        return { slice: { ...slice, byId: { ...slice.byId, [id]: { ...npc, familiarity } } } };
+      },
+    },
     npcStyleSet: {
       schema: z.object({ type: z.literal('npcStyleSet'), npcRef: z.string(), styleId: z.string(), p: z.number().min(0).max(1) }),
       sources: ['player', 'engine', 'dev'],

@@ -55,6 +55,41 @@ export function patternOf(step: SequenceStep, next?: SequenceStep): string {
   return step.kind;
 }
 
+/**
+ * A pattern used (m9-adaptation B3): its count grows by one; every other pattern's count fades by one use (a stance is a setting,
+ * not a pattern step: it fades nothing). Counts at 0 are dropped.
+ */
+export function usePattern(uses: Readonly<Record<string, number>>, pattern: string, setting = false): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(uses)) {
+    const v = k === pattern || setting ? n : Math.max(0, n - SEQUENCE_ADAPTATION.fadePerOtherStep);
+    if (v > 0) out[k] = v;
+  }
+  out[pattern] = (uses[pattern] ?? 0) + 1;
+  return out;
+}
+
+/** A new bout of a spar (m9-adaptation B4): every pattern's count halves. */
+export function halvePatterns(uses: Readonly<Record<string, number>>): Record<string, number> {
+  return Object.fromEntries(Object.entries(uses).map(([k, n]) => [k, n * SEQUENCE_ADAPTATION.newBoutShare] as const).filter(([, n]) => n > 0.01));
+}
+
+/** The adaptation bonus a count gives (capped at SEQUENCE_ADAPTATION.max). */
+export const adaptationOf = (count: number): number => Math.min(SEQUENCE_ADAPTATION.max, count * SEQUENCE_ADAPTATION.perUse);
+
+/** A pattern in words, for the roll and the Tactics card: "strikes", "feints", "Force push then a strike". */
+export function patternText(p: string): string {
+  if (p === 'strike') return 'strikes';
+  if (p === 'defend') return 'parries';
+  if (p === 'redirect') return 'redirects';
+  if (p === 'stance') return 'stance changes';
+  if (p.startsWith('maneuver:')) return `${p.slice(9)} attempts`;
+  if (p.startsWith('tactic:')) return `${p.slice(7)}s`;
+  const [a, b] = p.split('+');
+  const then = !b || b === 'none' ? '' : b === 'strike' ? ' then a strike' : b === 'maneuver' ? ' then a maneuver' : ` then ${b}`;
+  return `Force ${a === 'saberThrow' ? 'saber throws' : a === 'mindTrick' ? 'mind tricks' : a}${then}`;
+}
+
 export interface SequenceState {
   duel: DuelState;
   /** Uses of each pattern this fight (adaptation). */
@@ -125,12 +160,12 @@ export function runSequence(
     const pattern = patternOf(step, used[i + 1]);
     const prior = st.patternUses[pattern] ?? 0;
     const firstUse = prior === 0;
-    const adapt = Math.min(SEQUENCE_ADAPTATION.max, prior * SEQUENCE_ADAPTATION.perUse);
+    const adapt = Math.round(adaptationOf(prior) * 100) / 100;
     const bonus: Modifier[] = [];
     if (pressure) bonus.push({ source: 'building pressure', value: pressure });
     if (splitDefense && (step.kind === 'strike' || step.kind === 'maneuver')) bonus.push({ source: 'split defense', value: SEQUENCE_CHAIN.splitDefense });
-    const defense: Modifier[] = adapt ? [{ source: `adapted to ${pattern}`, value: adapt }] : [];
-    st = { ...st, patternUses: { ...st.patternUses, [pattern]: prior + 1 } };
+    const defense: Modifier[] = adapt ? [{ source: `adapted to ${patternText(pattern)}`, value: adapt }] : [];
+    st = { ...st, patternUses: usePattern(st.patternUses, pattern, step.kind === 'stance') };
     let success: boolean;
     let held = false;
     let note: string;

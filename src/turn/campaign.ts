@@ -289,7 +289,8 @@ export async function createCampaign(
     }
   }
   // A Padawan at creation has a master (m9-playtest6 item 2, D-701): picked by the normal selection rules, never left unset.
-  if (cr?.path === 'jedi' && cr.rank === 'padawan') {
+  // A Sith apprentice at creation has a stand-in master too (m9-adaptation H20).
+  if ((cr?.path === 'jedi' && cr.rank === 'padawan') || (cr?.path === 'sith' && cr.rank === 'apprentice')) {
     const r = applyEvents(registry, state, [{ type: 'startMasterPicked' }], { source: 'engine' });
     if (r.rejected.length) throw new Error(`The master could not be set: ${r.rejected.map((x) => x.reason).join('; ')}`);
     state = r.state;

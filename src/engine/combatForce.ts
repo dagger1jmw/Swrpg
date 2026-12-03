@@ -27,7 +27,7 @@ import { applyDamage, damageOf, hazardDamage, rollLocation, severityOf } from '.
 import { applyForceLoad, forceLoadPerUse, rollCollapse } from './forceMeter';
 import { basicRoll, dcForRating, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
-import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, hasSaber, isRanged, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
+import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, isRanged, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
@@ -105,6 +105,8 @@ export interface ForceContestInput {
   /** The user's effective ability level and roll modifiers. */
   level: number;
   modifiers: readonly Modifier[];
+  /** The level as named terms (m9-adaptation A1); absent = one "level" term. */
+  levelTerms?: readonly Modifier[];
   target: ForceTarget | null;
   objectSize?: ObjectSize;
   /** A Force-null bubble (ysalamiri). */
@@ -151,7 +153,7 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   // lightning, with its variants such as Electric Judgment, and Force Net were the only powers known to affect the Vong).
   if (t?.traits.includes('forceInvisible') && i.kind !== 'throw' && i.kind !== 'saberThrow' && i.kind !== 'lightning') return none('forceInvisible');
   if (i.group === 'mind' && t && (t.traits.includes('mindImmune') || t.traits.includes('droid'))) return none('immune');
-  const [user, rngAfterUser] = basicRoll(rng0, i.level, i.modifiers);
+  const [user, rngAfterUser] = basicRoll(rng0, i.level, i.modifiers, i.levelTerms);
   let rng = rngAfterUser;
   const base = forceDifficulty(i.kind, i.group, t, i.objectSize);
   // A species' own resistance (D-473): the mind group for the mind-resistant, everything but a thrown object for the Force-resistant.
@@ -362,6 +364,8 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       kind: input.kind,
       group: asObject ? 'object' : group,
       level: ci.effectiveLevel,
+      // The skill and the combat-integration cut, named (m9-adaptation A1).
+      levelTerms: [{ source: 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
       modifiers: input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : [],
       target: asObject ? null : tgt,
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
@@ -394,9 +398,9 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       for (const victim of minionArc) {
         let roll: BasicRoll;
         let defense: BasicRoll;
-        [roll, rng] = basicRoll(rng, formLevel, []);
+        [roll, rng] = basicRoll(rng, formLevel, [], fighterLevelTerms(user));
         // A duelist deflects with their own fighting skill; a Force user may interrupt it with their own Force.
-        [defense, rng] = basicRoll(rng, fighterEffectiveLevel(victim), []);
+        [defense, rng] = basicRoll(rng, fighterEffectiveLevel(victim), [], fighterLevelTerms(victim));
         let margin = roll.total - defense.total;
         if (!victim.minion && (victim.forceResistance ?? 0) > 0 && contest.user) {
           let grab: BasicRoll;

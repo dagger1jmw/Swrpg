@@ -91,6 +91,8 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
     armor: loadout.armor,
     saberResistant: loadout.saberResistant,
     forceSense: selectLevelExact(s, 'forceSense'),
+    // Tactics speeds the read on an opponent (m9-adaptation C8).
+    tactics: selectLevelExact(s, 'tactics'),
     willpower: selectLevelExact(s, 'willpower'),
     suppression: selectSuppression(s),
     agility: selectPerformance(s, 'agility'),
@@ -161,6 +163,7 @@ export function fighterFromLevels(id: string, name: string, levels: Readonly<Rec
     armor: loadout.armor,
     saberResistant: loadout.saberResistant,
     forceSense: lv('forceSense'),
+    tactics: lv('tactics'),
     willpower: lv('willpower'),
     agility: body('agility'),
     endurance: body('endurance'),

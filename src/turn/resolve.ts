@@ -809,7 +809,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
         levelInputs: {
           level: validSkill ? selectPerformance(state, skillId) : 0,
           // M5: wounds (status + location, less Willpower) and lasting injuries combine multiplicatively (rolls §1).
-          woundPenalty: validSkill ? 1 - (1 - selectWoundPenalty(state, skillId)) * (1 - selectLastingPenalty(state, skillId)) : 0,
+          // Named apart on the roll (m9-adaptation A1).
+          woundPenalty: validSkill ? selectWoundPenalty(state, skillId) : 0,
+          lasting: validSkill ? selectLastingPenalty(state, skillId) : 0,
           rust: validSkill ? selectRust(state, skillId) : 0,
           vitalitySpent: selectIsSpent(state),
           fatigueEfficiency: efficiency(selectFatigue(state).p),
@@ -917,6 +919,7 @@ function mindContestCard(state: GameState, abilityId: string, npcId: string): { 
     naturalBonus: r.user?.naturalBonus ?? 0,
     effectiveLevel: level,
     levelBonus: r.user?.levelBonus ?? 0,
+    ...(r.user?.levelTerms ? { levelTerms: r.user.levelTerms } : {}),
     modifiers: r.user?.modifiers ?? [],
     total,
     difficulty: 'moderate',

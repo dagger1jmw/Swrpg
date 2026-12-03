@@ -22,6 +22,8 @@ export interface Modifier {
 export interface LevelInputs {
   level: number;
   woundPenalty: number;
+  /** Lasting injuries' penalty on the skill, named apart from the wounds (m9-adaptation A1); absent = 0. */
+  lasting?: number;
   rust: number;
   vitalitySpent: boolean;
   /** e(f_phys) from the progression spec §3; 1 = rested. */
@@ -32,6 +34,7 @@ export function effectiveLevel(i: LevelInputs): number {
   return (
     i.level *
     (1 - i.woundPenalty) *
+    (1 - (i.lasting ?? 0)) *
     (1 - i.rust) *
     (i.vitalitySpent ? 0.9 : 1) *
     (1 - 0.25 * (1 - i.fatigueEfficiency))
@@ -48,10 +51,15 @@ export interface BasicRoll {
   levelBonus: number;
   modifiers: Modifier[];
   total: number;
+  /**
+   * The level bonus term by term (m9-adaptation A1): the base level and each cut or gain folded into the effective level
+   * (wounds, fatigue, rust, Spent, a style...), named. They sum to levelBonus. Absent on records from before m9-adaptation.
+   */
+  levelTerms?: Modifier[];
 }
 
 /** Total = d20 + effective level / 10 + modifiers; natural 20 +5, natural 1 -5. */
-export function basicRoll(rng: RngState, effLevel: number, modifiers: readonly Modifier[]): [BasicRoll, RngState] {
+export function basicRoll(rng: RngState, effLevel: number, modifiers: readonly Modifier[], levelTerms?: readonly Modifier[]): [BasicRoll, RngState] {
   const [d20, next] = rollD20(rng);
   const natural = d20 === 20 ? 'nat20' : d20 === 1 ? 'nat1' : null;
   const naturalBonus = natural === 'nat20' ? NATURAL_BONUS : natural === 'nat1' ? -NATURAL_BONUS : 0;
@@ -66,9 +74,68 @@ export function basicRoll(rng: RngState, effLevel: number, modifiers: readonly M
       levelBonus,
       modifiers: [...modifiers],
       total: d20 + naturalBonus + levelBonus + modSum,
+      levelTerms: levelTerms ? [...levelTerms] : [{ source: 'level', value: levelBonus }],
     },
     next,
   ];
+}
+
+/**
+ * A level folded from factors, split into named terms (m9-adaptation A1): the base level / 10, then each factor's change in
+ * turn (the level before it x (factor - 1) / 10), so the terms telescope to the final level / 10. Zero terms are left out.
+ */
+export function levelTermsOf(base: number, factors: readonly { source: string; factor: number }[], baseSource = 'level'): Modifier[] {
+  const out: Modifier[] = [{ source: baseSource, value: base / 10 }];
+  let cur = base;
+  for (const f of factors) {
+    const next = cur * f.factor;
+    if (Math.abs(next - cur) > 1e-12) out.push({ source: f.source, value: (next - cur) / 10 });
+    cur = next;
+  }
+  return out;
+}
+
+/** The terms of effectiveLevel (rolls.md §1), in its order: wounds, rust, Spent, fatigue. */
+export function effectiveLevelTerms(i: LevelInputs): Modifier[] {
+  return levelTermsOf(i.level, [
+    { source: 'wounds', factor: 1 - i.woundPenalty },
+    { source: 'lasting injuries', factor: 1 - (i.lasting ?? 0) },
+    { source: 'rust', factor: 1 - i.rust },
+    { source: 'Spent', factor: i.vitalitySpent ? 0.9 : 1 },
+    { source: 'fatigue', factor: 1 - 0.25 * (1 - i.fatigueEfficiency) },
+  ]);
+}
+
+/** Every term of a roll with its source (m9-adaptation A2): the die, the natural bonus, the level terms, the modifiers. They sum to the total. */
+export function rollTerms(r: Pick<BasicRoll, 'd20' | 'naturalBonus' | 'levelBonus' | 'levelTerms' | 'modifiers'>): Modifier[] {
+  return [
+    { source: 'd20', value: r.d20 },
+    ...(r.naturalBonus ? [{ source: r.naturalBonus > 0 ? 'natural 20' : 'natural 1', value: r.naturalBonus }] : []),
+    ...(r.levelTerms ?? [{ source: 'level', value: r.levelBonus }]),
+    ...r.modifiers,
+  ];
+}
+
+/** A term in words: "+ level 2.5", "- fatigue 0.2" (one decimal; whole numbers bare). */
+export function termText(m: Modifier, first = false): string {
+  const v = Math.abs(m.value);
+  const n = Number.isInteger(v) ? String(v) : v.toFixed(1);
+  return `${m.value < 0 ? (first ? '-' : '- ') : first ? '' : '+ '}${m.source} ${n}`;
+}
+
+/** A roll line: every term with its source, then the total (m9-adaptation A1): "d20 9 + level 2.5 - fatigue 0.2 + aggressive stance 1 = 12.3". */
+export function rollLine(r: Pick<BasicRoll, 'd20' | 'naturalBonus' | 'levelBonus' | 'levelTerms' | 'modifiers' | 'total'>, merge = false): string {
+  const terms = rollTerms(r);
+  const shown = merge ? mergeTerms(terms) : terms;
+  const t = r.total;
+  return `${shown.map((m, i) => termText(m, i === 0)).join(' ')} = ${Number.isInteger(t) ? t : t.toFixed(1)}`;
+}
+
+/** The same source summed into one term, zero terms left out (a stance's attack and defense on a build-up roll, net 0). */
+export function mergeTerms(terms: readonly Modifier[]): Modifier[] {
+  const by = new Map<string, number>();
+  for (const m of terms) by.set(m.source, (by.get(m.source) ?? 0) + m.value);
+  return [...by].filter(([k, v]) => k === 'd20' || Math.abs(v) > 1e-9).map(([source, value]) => ({ source, value }));
 }
 
 /** DC = 10 + difficulty rating / 10 (rating 40 -> 14; 80 -> 18). */
@@ -115,7 +182,7 @@ export function check(rng: RngState, input: CheckInput): [CheckCard, RngState] {
 /** A check against any rating (a blockade's own, D-469); the card names the nearest difficulty. */
 export function checkRating(rng: RngState, input: Omit<CheckInput, 'difficulty'> & { rating: number; difficulty?: Difficulty }): [CheckCard, RngState] {
   const eff = effectiveLevel(input.levelInputs);
-  const [roll, next] = basicRoll(rng, eff, input.modifiers);
+  const [roll, next] = basicRoll(rng, eff, input.modifiers, effectiveLevelTerms(input.levelInputs));
   const { rating } = input;
   const nearest = [...DIFFICULTIES].sort((a, b) => Math.abs(DIFFICULTY_RATING[a] - rating) - Math.abs(DIFFICULTY_RATING[b] - rating))[0]!;
   const dc = dcForRating(rating);

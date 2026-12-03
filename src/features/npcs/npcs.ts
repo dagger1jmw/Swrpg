@@ -76,6 +76,17 @@ export const npcSchema = z.object({
   /** Melee styles the NPC holds and can teach (m8-skills, D-513): proficiency 0-1 by style id (npcStyleSet). */
   styles: z.record(z.string(), z.number().min(0).max(1)).optional(),
   /**
+   * Lasting familiarity between this NPC and the player (m9-adaptation D10, engine/reads.ts): the exchanges each has faced against
+   * each Form or style of the other, as of a day (they fade by half every FAMILIARITY.halfLifeDays). knowsYou: this NPC against the
+   * player's Forms; youKnow: the player against this NPC's. Absent = never fought.
+   */
+  familiarity: z
+    .object({
+      knowsYou: z.record(z.string(), z.object({ n: z.number().min(0), day: z.number().int() })),
+      youKnow: z.record(z.string(), z.object({ n: z.number().min(0), day: z.number().int() })),
+    })
+    .optional(),
+  /**
    * The role whose rank and default age the NPC keeps after an era correction (D-320): a Sith acolyte made a Dark Jedi
    * keeps the acolyte's rank, so the correction never changes balance. Absent = the role itself.
    */

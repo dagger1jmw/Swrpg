@@ -135,7 +135,8 @@ const fmt = (n: number): string => Math.round(n).toLocaleString('en-US');
 function standIn(s: GameState): LevelInputs {
   return {
     level: selectPerformance(s, REPAIR_SKILL),
-    woundPenalty: 1 - (1 - selectWoundPenalty(s, REPAIR_SKILL)) * (1 - selectLastingPenalty(s, REPAIR_SKILL)),
+    woundPenalty: selectWoundPenalty(s, REPAIR_SKILL),
+    lasting: selectLastingPenalty(s, REPAIR_SKILL),
     rust: selectRust(s, REPAIR_SKILL),
     vitalitySpent: selectIsSpent(s),
     fatigueEfficiency: efficiency(selectFatigue(s).p),

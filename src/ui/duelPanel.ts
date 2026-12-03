@@ -4,7 +4,10 @@ import type { Choice } from '../ai/schemas/compose';
 import { collapseRiskPerUse, forceFraction } from '../engine/forceMeter';
 import { isNarratedBeat, MANEUVERS, PRECOG, STANCES, STRIKE_AT, type BeatReason, type Stance } from '../data/combat.config';
 import { FORM_IDS, SKILL_BY_ID } from '../data/skills';
-import type { BasicRoll } from '../engine/rolls';
+import { rollLine, type BasicRoll } from '../engine/rolls';
+import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads';
+import { adaptationOf, patternText } from '../engine/sequence';
+import { READ } from '../data/adaptation.config';
 import { canThrowSaber, type ForceOutcome } from '../engine/combatForce';
 import { CARD_ONLY_NOTE, partText, type DuelState, type ExchangeRecord } from '../engine/duel';
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
@@ -58,23 +61,44 @@ export function endText(outcome: string, reason: string): string {
 export const FATE_WORDS: Readonly<Record<string, string>> = { killingStrike: 'a killing strike', captured: 'taken captive', left: 'left where you fell' };
 
 /**
- * Modifiers for display (issue 20): the same source summed into one entry ("+1 aggressive stance -1 aggressive stance"
- * on a build-up roll is the stance's attack and defense, net 0), zero entries left out.
+ * One side's roll as text (rolls §7; m9-adaptation A1): every term with its source, none folded into "level" (base level, fatigue,
+ * wounds, stance, adaptation, reads...), the same source summed once, then the total.
  */
-function mergedModifiers(mods: BasicRoll['modifiers']): { source: string; value: number }[] {
-  const by = new Map<string, number>();
-  for (const m of mods) by.set(m.source, (by.get(m.source) ?? 0) + m.value);
-  return [...by].filter(([, v]) => Math.abs(v) > 1e-9).map(([source, value]) => ({ source, value }));
-}
-
-/** One side's roll as text: die, natural bonus, level bonus, each modifier with its source, total (rolls §7). */
 export function rollText(label: string, r: BasicRoll | null): string {
   if (!r) return `${label}: no roll`;
-  const parts = [`d20 ${r.d20}`];
-  if (r.naturalBonus) parts.push(`${r.naturalBonus > 0 ? '+' : ''}${r.naturalBonus} natural`);
-  parts.push(`+${f1(r.levelBonus)} level`);
-  for (const m of mergedModifiers(r.modifiers)) parts.push(`${signed(m.value)} ${m.source}`);
-  return `${label}: ${parts.join(' ')} = ${f1(r.total)}`;
+  return `${label}: ${rollLine(r, true)}`;
+}
+
+/**
+ * The fight's Tactics card (m9-adaptation E15): both sides' current reads against the opponent faced. The opponent's adaptation
+ * to the player's patterns ("Joran is reading your strikes (+3)"), each side's read on the other's Form or style, and what lasting
+ * familiarity began the fight with. Empty when nothing is being read.
+ */
+export function readLines(d: DuelState, patternUses: Readonly<Record<string, number>>): string[] {
+  const t = d.opponents[d.target] && !d.opponents[d.target]!.out ? d.opponents[d.target]! : d.opponents.find((o) => !o.out && !o.engagedElsewhere);
+  if (!t) return [];
+  const one = (v: number): string => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  const out: string[] = [];
+  for (const [p, n] of Object.entries(patternUses).sort((x, y) => y[1] - x[1])) {
+    const v = adaptationOf(n);
+    if (v >= 0.05) out.push(`${t.name} is reading your ${patternText(p)} (+${one(v)})`);
+  }
+  if (!reads(d.a, t)) return out;
+  const began = (f: typeof d.a, key: string): string => {
+    const fl = (f.readFloor?.[key] ?? 0) / READ.perPoint;
+    return fl >= 0.05 ? `; began the fight at +${one(fl)} from earlier fights` : '';
+  };
+  const mine = styleKey(d.a);
+  const theirs = styleKey(t);
+  const theyRead = readBonus(t, d.a);
+  out.push(`${t.name} is reading your ${styleName(mine)} (+${one(theyRead)}${began(t, readKey(d.a.id, mine))})`);
+  // A Form of the player's they know from earlier fights, not the one in use now: the switch catches them unprepared (D12).
+  for (const [k, fl] of Object.entries(t.readFloor ?? {})) {
+    const [who, style] = k.split('|');
+    if (who === d.a.id && style !== mine && fl / READ.perPoint >= 0.05) out.push(`${t.name} knows your ${styleName(style!)} from earlier fights (+${one(fl / READ.perPoint)}); your ${styleName(mine)} is ${t.readFloor?.[readKey(d.a.id, mine)] ? 'known too' : 'new to them'}`);
+  }
+  out.push(`You're reading ${t.name}'s ${styleName(theirs)} (+${one(readBonus(d.a, t))}${began(d.a, readKey(t.id, theirs))})`);
+  return out;
 }
 
 /** The headline of a roll card (exported for tests). */
@@ -510,6 +534,11 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         facing ? vitalityRow(facing.name, facing.vitality, facing.maxVitality, status(facing), facing.out) : null,
       ]),
       trackBar(d.advantage, d.a.name, facing?.name ?? 'Opponent'),
+      // The Tactics card (m9-adaptation E15): who is reading whom, and by how much.
+      ...(() => {
+        const lines = readLines(d, active.patternUses);
+        return lines.length ? [el('details', { class: 'duel-reads' }, [el('summary', { class: 'hint', text: 'Tactics: reads' }), ...lines.map((t) => el('div', { class: 'hint', text: t }))])] : [];
+      })(),
       el('div', { class: 'beat-status' }, [
         el('span', { class: 'hint', text: beatNow ? `Beat: ${BEAT_LABEL[beatNow] ?? beatNow}` : 'Your move' }),
         beatNow ? tagChip(beatTag) : null,

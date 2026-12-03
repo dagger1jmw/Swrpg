@@ -73,6 +73,21 @@ export const characterFeature: FeatureModule<CharacterSlice, GameState> = {
         return { slice: { ...slice, formPlan: { padawan, knight }, ...forms2 }, notes: [`form plan: ${forms.map((f) => `${f} ${padawan[f]} h`).join(', ')}`] };
       },
     },
+    /**
+     * Engine, at the promotion to Padawan or Sith apprentice (m9-formplan, D-708): the saved plan's largest form becomes the main
+     * form and the next the second, before the first Padawan training session (the D-460 specialty transfer, missions' "main form"
+     * and the mentor's dueling field read it). With no saved plan nothing changes.
+     */
+    formPlanApplied: {
+      schema: z.object({ type: z.literal('formPlanApplied') }),
+      sources: ['engine'],
+      handle: (slice) => {
+        if (!slice.formPlan) return { slice };
+        const forms = planOrder(slice.formPlan.padawan);
+        if (!forms[0]) return { slice };
+        return { slice: { ...slice, mainFormId: forms[0], secondFormId: forms[1] ?? null }, notes: [`the form plan applies from now: main form ${forms[0]}${forms[1] ? `, second ${forms[1]}` : ''}`] };
+      },
+    },
     /** Losing the dominant hand or arm switches the hand (Q39; health §5). Engine only. */
     dominantHandSwitched: {
       schema: z.object({ type: z.literal('dominantHandSwitched'), reason: z.string().max(120) }),

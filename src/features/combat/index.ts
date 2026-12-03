@@ -24,7 +24,8 @@ import { cannotDuel, cannotStandText, disengageContest, startDuel, tryShatterpoi
 import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
 import { nextFloat, nextInt, type RngState } from '../../engine/rng';
-import { runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
+import { facedAgainst, seedReads } from '../../engine/reads';
+import { halvePatterns, runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
 import { isDying, isIncapacitated, type Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { ApplyCtx, FeatureModule, GameEvent } from '../../state/types';
@@ -165,7 +166,16 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     objects[t] = n;
     objectSizes[t] = tag.objects.size;
   }
-  const duel0 = startDuel(player, fightOpps, rng, surprise);
+  // Lasting familiarity (m9-adaptation D11): each side's read on the other's Forms already seen starts from the record.
+  const today = selectNow(s).day;
+  let seededPlayer = player;
+  const seededOpps = fightOpps.map((o) => {
+    const fam = meta[o.id]?.npcId ? selectNpc(s, meta[o.id]!.npcId!)?.familiarity : undefined;
+    if (!fam) return o;
+    seededPlayer = seedReads(seededPlayer, o.id, fam.youKnow, today);
+    return seedReads(o, seededPlayer.id, fam.knowsYou, today);
+  });
+  const duel0 = startDuel(seededPlayer, seededOpps, rng, surprise);
   // The first bout's terrain accidents (D-144, D-184); a real fight is one bout. Health syncs like any duel damage.
   const hz = rollBoutHazards(duel0, ctx.hazards ?? [], selectNow(s).day);
   const duel = hz.duel;
@@ -266,6 +276,14 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   if (active.stakes === 'lethal' && outcome === 'won') {
     const heroic = faced.some((o) => o.level - duel.a.level >= HEROIC_ACT.gapAtLeast || HEROIC_ACT.ranks.includes(active.meta[o.id]?.rank ?? ''));
     if (heroic) emit.push({ type: 'flagSet', flag: `heroicAct:${active.id}` });
+  }
+  // The lasting record (m9-adaptation D10): the exchanges each side faced against the other's Forms, both ways, per named opponent.
+  for (const o of duel.opponents) {
+    const npcId = active.meta[o.id]?.npcId;
+    if (!npcId) continue;
+    const knowsYou = facedAgainst(o, duel.a.id);
+    const youKnow = facedAgainst(duel.a, o.id);
+    if (Object.keys(knowsYou).length || Object.keys(youKnow).length) emit.push({ type: 'familiarityRecorded', npcRef: npcId, knowsYou, youKnow });
   }
   const fates = [...slice.fates];
   for (const o of duel.opponents) {
@@ -436,7 +454,8 @@ function settle(slice: CombatSlice, s: GameState, active: ActiveFight, before: D
     if (r.next) {
       // The next bout's terrain accidents (D-144, D-184).
       const hz = rollBoutHazards(r.next, active.ctx.hazards ?? [], selectNow(s).day);
-      return { slice: { ...slice, active: { ...nextActive, duel: hz.duel, session: r.session, beat: 'boutEnded', lastNarrated: after.exchange } }, emit: [...emit, ...syncEmits(s, r.next, hz.duel, active.meta)], notes: [...extraNotes, boutNote, ...hz.notes], rng: hz.duel.rng };
+      // A new bout halves the opponent's adaptation to the player's patterns (m9-adaptation B4); the reads halve in afterBout.
+      return { slice: { ...slice, active: { ...nextActive, duel: hz.duel, session: r.session, beat: 'boutEnded', lastNarrated: after.exchange, patternUses: halvePatterns(nextActive.patternUses) } }, emit: [...emit, ...syncEmits(s, r.next, hz.duel, active.meta)], notes: [...extraNotes, boutNote, ...hz.notes], rng: hz.duel.rng };
     }
     const c = conclude(slice, s, { ...nextActive, session: r.session }, sessionOutcome(r.session), `sparring session (${r.session.ended})`);
     return { ...c, emit: [...emit, ...c.emit], notes: [...extraNotes, boutNote, ...c.notes] };

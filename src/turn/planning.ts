@@ -40,7 +40,8 @@ export function tryPlan(state: GameState, intent: Intent): PlanTurn | { refused:
     skillId,
     levelInputs: {
       level: selectPerformance(state, skillId),
-      woundPenalty: 1 - (1 - selectWoundPenalty(state, skillId)) * (1 - selectLastingPenalty(state, skillId)),
+      woundPenalty: selectWoundPenalty(state, skillId),
+      lasting: selectLastingPenalty(state, skillId),
       rust: selectRust(state, skillId),
       vitalitySpent: selectIsSpent(state),
       fatigueEfficiency: efficiency(selectFatigue(state).p),

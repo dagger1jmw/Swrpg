@@ -8,6 +8,7 @@ import { SPAR_SESSION } from '../data/combat.config';
 import { collapsedFromExhaustion, runUntilBeat, startDuel, type DuelContext, type DuelState, type Fighter, type SideId } from './duel';
 import { isDying, isIncapacitated } from './wounds';
 import { rollBoutHazards } from './terrainHazard';
+import { halveReads } from './reads';
 
 export interface BoutRecord {
   /** Null: the session's exchange count ran out mid-bout. */
@@ -34,10 +35,13 @@ export const sessionBudget = (d: DuelState): number => Math.max(0, SPAR_SESSION.
 
 const hurt = (f: Fighter): boolean => f.dead || isDying(f.wounds) || isIncapacitated(f.wounds);
 
-/** A fighter back on their feet for the next bout: part of their Vitality back, nothing else reset but the bout state. */
+/**
+ * A fighter back on their feet for the next bout: part of their Vitality back, nothing else reset but the bout state. The
+ * fighters square off again: every read halves (m9-adaptation C7), never below lasting familiarity's floor.
+ */
 function recovered(f: Fighter): Fighter {
   return {
-    ...f,
+    ...halveReads(f),
     vitality: Math.min(f.maxVitality, f.vitality + SPAR_SESSION.recoverBetweenBouts * f.maxVitality),
     out: false,
     position: 0,
