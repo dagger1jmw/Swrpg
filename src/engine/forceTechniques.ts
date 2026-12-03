@@ -6,6 +6,7 @@ import {
   DISCIPLINE_NAMES,
   DISCIPLINE_WEIGHTS,
   FIRST_USE,
+  KNOWN_PRACTICE_MULT,
   SOURCE_MULT,
   STEP_FACTOR,
   STEP_HOURS_BASIC,
@@ -107,6 +108,12 @@ export function convertOldLevel(oldLevel: number, discipline: number, tier: Tech
 /** Practice hours a session gives, by its source (section B). */
 export const sourceHours = (hours: number, source: TechniqueSource): number => Math.max(0, hours) * SOURCE_MULT[source];
 
+/**
+ * The rate practice hours count at (D-710): a teacher x1.0 always; a technique already known, practised without a teacher (alone or
+ * from a holocron or text), x0.8; a new technique learned from a holocron or text x0.7, alone x0.3.
+ */
+export const practiceRate = (source: TechniqueSource, learning: boolean): number => (source === 'teacher' ? SOURCE_MULT.teacher : learning ? SOURCE_MULT[source] : KNOWN_PRACTICE_MULT);
+
 /** Whether a technique may be started from this source (section B, D): self-discovery opens Basic techniques only; locks hold. */
 export function sourceRefusal(t: TechniqueDef, source: TechniqueSource, ctx: { sithSource: boolean; tradition: string | null; teacherKnows: boolean }): string | null {
   if (source === 'self' && t.tier !== 'basic') return `${t.name} is ${t.tier}: it cannot be found alone (a teacher or a holocron or text is needed)`;
@@ -178,4 +185,17 @@ export function splitPlan(hours: number, plan: Readonly<Record<string, number>>,
   const total = list.reduce((a, [, w]) => a + w, 0);
   if (total <= 0 || hours <= 0) return {};
   return Object.fromEntries(list.map(([id, w]) => [id, (hours * w) / total]));
+}
+
+/**
+ * The Knight's technique block (D-710): hours split over the techniques already known, each at its curriculum weight (the
+ * archetype's, both phases; a technique known from outside the curriculum at weight 1).
+ */
+export function splitKnown(hours: number, curriculum: readonly CurriculumEntry[], known: readonly string[]): Record<string, number> {
+  if (hours <= 0 || !known.length) return {};
+  const w = new Map<string, number>();
+  for (const e of curriculum) w.set(e.id, (w.get(e.id) ?? 0) + e.weight);
+  const list = known.map((id) => [id, w.get(id) ?? 1] as const).filter(([, x]) => x > 0);
+  const total = list.reduce((a, [, x]) => a + x, 0);
+  return total > 0 ? Object.fromEntries(list.map(([id, x]) => [id, (hours * x) / total])) : {};
 }

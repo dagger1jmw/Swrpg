@@ -41,6 +41,18 @@ export const STEP_NAMES: Readonly<Record<Step, string>> = { learning: 'learning'
 export const TECHNIQUE_SOURCES = ['teacher', 'text', 'self'] as const;
 export type TechniqueSource = (typeof TECHNIQUE_SOURCES)[number];
 export const SOURCE_MULT: Readonly<Record<TechniqueSource, number>> = { teacher: 1.0, text: 0.7, self: 0.3 };
+/**
+ * Practising a technique already known without a teacher (Jared, 3 Dec 2026; D-710): x0.8, alone or from a holocron or text. The
+ * self rate (x0.3) is only for learning a new technique with no source; a text's x0.7 only for learning one from the text.
+ */
+export const KNOWN_PRACTICE_MULT = 0.8;
+/**
+ * The Knight's technique block (Jared, 3 Dec 2026; D-710; invented): from Knighthood on, up to this many hours a day of an Order
+ * member's Force work (the routine's Force Control, Force Sense and Force Output sessions) also count as practice of the techniques
+ * already known, split by the archetype's curriculum weights (or the player's practice plan). The same hours count for both: the
+ * core stats train as before.
+ */
+export const KNIGHT_TECHNIQUE_HOURS = 1;
 export const SOURCE_NAMES: Readonly<Record<TechniqueSource, string>> = { teacher: 'a teacher', text: 'a holocron or text', self: 'self-discovery' };
 
 /** Use in play counts as practice (section B): hours per meaningful use in a scene or a fight, at no source rate. */
@@ -49,9 +61,8 @@ export const USE_PRACTICE_HOURS = 0.25;
 /** The Order's Initiate and Padawan Force blocks (and the Sith acolyte and apprentice rows): this share of their hours goes to curriculum techniques (section E). */
 export const ORDER_TECHNIQUE_SHARE = 0.25;
 /**
- * Whether the curriculum share comes out of the core stats' XP (false: it rides on the block, which keeps training the core stats
- * in full). Section E says "the rest to core stats as now"; section H assumes the core stats unchanged. Off until Jared rules
- * (D-709): turning it on cuts every Order Force block's core XP by the share and moves the lifetime gates.
+ * Whether the curriculum share comes out of the core stats' XP. Ruled false (Jared, 3 Dec 2026; D-710): practising a technique also
+ * exercises the core stats it reads, so the same hours count for both; the block keeps training the core stats in full.
  */
 export const ORDER_SHARE_CUTS_CORE = false;
 
@@ -371,6 +382,86 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('fogAndWind', 'Fog and Whirlwind', 'alterEnvironment', 40, 'complex'),
   app('darkEnergyTrap', 'Dark Energy Trap', 'alterEnvironment', 60, 'complex', 'dark'),
   app('elementalShaping', 'Elemental Shaping', 'alterEnvironment', 55, 'complex', 'neutral', tradApp('Shapers of Kro Var')),
+
+  // ---- m9-force-rework2 (D-710): the sorted inventory's applications (docs-v2/spec/force-power-inventory.md) that the catalog sort
+  // lacked, placed as the inventory places them. Thresholds and tiers invented, in line with their neighbours.
+  // Move Object
+  app('sandLevitation', 'Sand Levitation', 'moveObject', 5, 'basic'),
+  // Push
+  app('forcePunch', 'Force Punch', 'push', 25, 'moderate'),
+  app('forceKick', 'Force Kick', 'push', 25, 'moderate'),
+  // Grip
+  app('forceStick', 'Force-stick', 'grip', 25, 'moderate'),
+  // Jump
+  app('artOfMovement', 'Art of Movement', 'jump', 25, 'moderate'),
+  // Enhance Attribute
+  app('contortEscape', 'Contort/Escape', 'enhanceAttribute', 20, 'basic'),
+  app('memoryEnhancement', 'Short-term Memory Enhancement', 'enhanceAttribute', 25, 'moderate'),
+  // Control Pain
+  app('remainConscious', 'Remain Conscious', 'controlPain', 20, 'moderate'),
+  app('controlDisease', 'Control Disease', 'controlPain', 35, 'complex'),
+  app('returnToConsciousness', 'Return to Consciousness', 'controlPain', 40, 'complex'),
+  // Hibernation Trance
+  app('restfulSleep', 'Restful Sleep in Danger', 'hibernation', 30, 'moderate'),
+  app('placeInHibernation', 'Place in Hibernation Trance', 'hibernation', 45, 'complex'),
+  // Force Stealth
+  app('quyTekMeditation', "Quy'Tek Meditation", 'forceStealth', 40, 'complex'),
+  app('meditationOfEmptiness', 'Meditation of Emptiness', 'forceStealth', 50, 'complex'),
+  // Heal Others
+  app('controlAnothersPain', "Control Another's Pain", 'healOthers', 20, 'moderate', 'light'),
+  app('removeAnothersFatigue', "Remove Another's Fatigue", 'healOthers', 25, 'moderate', 'light'),
+  app('detoxifyAnother', 'Detoxify Poison in Another', 'healOthers', 30, 'moderate', 'light'),
+  app('controlAnothersDisease', "Control Another's Disease", 'healOthers', 35, 'complex', 'light'),
+  app('purification', 'Purification (healing)', 'healOthers', 55, 'complex', 'light'),
+  app('curatoSalva', 'Curato Salva', 'healOthers', 60, 'advanced', 'light'),
+  // Life Sense
+  app('lifeDetection', 'Life Detection', 'lifeSense', 10, 'basic'),
+  app('clearMind', 'Clear Mind', 'lifeSense', 15, 'basic'),
+  app('weatherSense', 'Weather Sense', 'lifeSense', 20, 'basic'),
+  app('predictDisaster', 'Predict Natural Disaster', 'lifeSense', 50, 'complex'),
+  app('lifeWeb', 'Life Web', 'lifeSense', 55, 'complex'),
+  app('senseOfTheVeshet', 'Sense of the Veshet', 'lifeSense', 35, 'moderate', 'neutral', tradApp('Nightsisters')),
+  // Magnify Senses
+  app('forceSmell', 'Force Smell', 'magnifySenses', 15, 'basic'),
+  app('shiftSense', 'Shift Sense', 'magnifySenses', 30, 'moderate'),
+  app('shadowVision', 'Shadow Vision', 'magnifySenses', 35, 'moderate'),
+  app('eyesOfTheForce', 'Eyes of the Force', 'magnifySenses', 40, 'complex'),
+  app('earsOfTheChiroptix', 'Ears of the Chiroptix', 'magnifySenses', 30, 'moderate', 'neutral', tradApp('Nightsisters')),
+  app('poisonSense', 'Poison Sense', 'magnifySenses', 25, 'moderate', 'neutral', tradApp('tasar crystal bearers')),
+  app('hyperthermia', 'Hyperthermia', 'magnifySenses', 35, 'moderate', 'neutral', tradApp('tasar crystal bearers')),
+  // Precognition
+  app('sensePath', 'Sense Path', 'precognition', 45, 'complex'),
+  // Farsight
+  app('thoughtfulLooking', 'Thoughtful Looking', 'farsight', 35, 'moderate'),
+  app('iceImage', 'Ice Image', 'farsight', 45, 'complex', 'neutral', tradApp('the Doomed')),
+  // Receptive Telepathy
+  app('animalTelepathy', 'Animal Telepathy', 'receptiveTelepathy', 20, 'moderate'),
+  app('beastLanguage', 'Beast Language', 'receptiveTelepathy', 30, 'moderate'),
+  app('truthSense', 'Truth-sense', 'receptiveTelepathy', 35, 'moderate'),
+  app('mergeSenses', 'Merge Senses', 'receptiveTelepathy', 45, 'complex'),
+  // Projective Telepathy
+  app('forceCall', 'Force Call', 'projectiveTelepathy', 30, 'moderate'),
+  app('mindTouch', 'Mind-touch', 'projectiveTelepathy', 50, 'complex'),
+  app('ionGeneration', 'Ion Generation', 'projectiveTelepathy', 35, 'moderate', 'neutral', tradApp('tasar crystal bearers')),
+  // Mind Trick
+  app('dimOthersSenses', "Dim Other's Senses", 'mindTrick', 30, 'moderate'),
+  app('mnemotherapy', 'Mnemotherapy', 'mindTrick', 60, 'advanced'),
+  app('dreamscape', 'Dreamscape', 'mindTrick', 65, 'advanced'),
+  app('mesmerism', 'Mesmerism', 'mindTrick', 40, 'complex', 'neutral', tradApp('Nightsisters')),
+  app('mirrorIllusion', 'Mirror Illusion', 'mindTrick', 55, 'complex', 'neutral', tradApp('Fallanassi')),
+  // Lightning
+  app('lightningBurst', 'Lightning Burst', 'lightning', 50, 'complex', 'dark'),
+  app('sickeningBlast', 'Sickening Blast', 'lightning', 55, 'complex', 'dark'),
+  app('hassatDurr', 'Hassat-durr', 'lightning', 65, 'advanced', 'dark'),
+  app('lightningBomb', 'Lightning Bomb', 'lightning', 65, 'advanced', 'dark'),
+  app('lightningStorm', 'Lightning Storm', 'lightning', 70, 'advanced', 'dark'),
+  // Pyrokinesis
+  app('convection', 'Convection', 'pyrokinesis', 40, 'moderate'),
+  app('fireballBelch', 'Fireball Belch', 'pyrokinesis', 30, 'moderate', 'neutral', tradApp('Thok')),
+  // Alter Environment
+  app('noiseDampening', 'Noise-dampening Bubble', 'alterEnvironment', 35, 'moderate'),
+  app('soundMimicry', 'Sound Mimicry', 'alterEnvironment', 40, 'moderate'),
+  app('adiabaticShield', 'Adiabatic Shield', 'alterEnvironment', 45, 'complex'),
 ];
 
 function RARE_APP(): Partial<ApplicationDef> {
@@ -450,7 +541,7 @@ const JEDI: readonly CurriculumEntry[] = [
 ];
 /**
  * The Sith academies (section E): Push, Grip, Lightning (if Force Output allows), Speed, Jump, Enhance Attribute. Move Object is
- * added (D-709, for Jared's approval): Push is a Telekinesis base, and a Sith with no Move Object has no throw or saber throw.
+ * added (D-709; kept by Jared, 3 Dec 2026, D-710: thrown objects and the saber throw, Vader's style).
  */
 const SITH_LIST: readonly CurriculumEntry[] = [
   c('moveObject', 1.5, 'initiate'),

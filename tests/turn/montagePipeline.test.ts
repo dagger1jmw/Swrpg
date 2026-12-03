@@ -103,7 +103,9 @@ describe('montage turns', () => {
       return;
     }
     throw new Error('no seed interrupted a 120-day montage');
-  });
+    // 7 s, not Vitest's 5 s (m9-force-rework2, D-710): up to 30 montages of 120 days each, about 1.3 s alone, ran 5.3-5.5 s under
+    // npm test's 8 workers on today's slower machine, on the base commit too. Not a real failure.
+  }, 7_000);
 
   it('a jump starts its own chapter, even a short one (Q56)', async () => {
     const { deps } = setup([

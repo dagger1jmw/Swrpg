@@ -58,6 +58,17 @@ export const mainShareOf = (a: Pick<ArchetypeDef, 'mainShare'>): number => a.mai
 // (data/forceTechniques, curriculumFor).
 
 /**
+ * A Jedi's Force Output (m9-force-rework2, Jared, 3 Dec 2026; D-710). Raw Force strength is not a dark side trait in Legends (Yoda
+ * lifts the X-wing), but no Jedi routine has an Output block, so generated Jedi had Force Output 0 and Telekinesis and Energy read
+ * Force Control alone. The Order's Force work trains Output with Control: every Force Control XP a Jedi gains also gives this share
+ * to Force Output, on top (no hours moved, the D-191 share rule); the closed form takes the same share of Force Control's phase
+ * pace. From the brief's example split of the Force blocks (Control 50%, Sense 30%, Output 20%: Output 0.4 of Control),
+ * archetype-weighted: Guardians more Output, Consulars less (more Sense). Invented, to tune. Level ~ share^0.571 x Control's.
+ */
+export const JEDI_OUTPUT_SHARE: Readonly<Record<string, number>> = { jediGuardian: 0.6, jediSentinel: 0.4, jediConsular: 0.25 };
+export const jediOutputShare = (path: string, archetype: string): number => (path === 'jedi' ? (JEDI_OUTPUT_SHARE[archetype] ?? 0.4) : 0);
+
+/**
  * The Order's Tactics (m8-audit A2, Jared's rule, 26 Nov 2026: harder manoeuvres are taught by a master or learned in the field;
  * targets: a generated Knight about Tactics 15-25, a Master 30-40, a Jedi who served at the front in a war 50 or more). The
  * measured paces have no Tactics row (the routine has no tactics block), so a generated Jedi Master had Tactics 0 and could teach
@@ -162,7 +173,9 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     paces: {
       initiate: { strength: 0.118, agility: 0.089, endurance: 0.059, forceControl: 0.482, forceSense: 0.086, willpower: 0.773, forceKnowledge: 0.558, meditation: 0.197, forceOutput: 0.015, melee: 0.059 },
       padawan: { strength: 0.021, agility: 0.048, endurance: 0.033, forceControl: 1.231, forceSense: 0.207, willpower: 1.442, meditation: 0.114, forceOutput: 1.082, forceKnowledge: 0.099 },
-      knight: { endurance: 0.031, forceControl: 0.356, forceSense: 0.15, willpower: 0.648, forceKnowledge: 0.556, meditation: 0.236, forceOutput: 1.815, strength: 0.005, agility: 0.012 },
+      // Re-measured with Lightning known and drilled (D-710; npm run paces, base 5f57736 vs m9-force-rework, the ratio applied;
+      // Force Sense's own pace kept: its rise on the loop is the D-495 track of Force Control, which the closed form models).
+      knight: { endurance: 0.032, forceControl: 0.458, forceSense: 0.15, willpower: 1.127, forceKnowledge: 0.405, meditation: 0.213, forceOutput: 1.815, strength: 0.005, agility: 0.012 },
     },
     formPaces: {
       initiate: { order: 1.107 },

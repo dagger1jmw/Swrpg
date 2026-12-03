@@ -1,7 +1,7 @@
 // The Force card and the routine's technique practice (m9-force-rework, D-709, section G): each discipline's level and, under it,
 // each started technique with its step and progress; the practice plan the Order's curriculum share and technique practice follow,
 // editable (techniquePlanSet). Reads selectors only; every change is a player event the engine checks.
-import { CURRICULUM_PHASE_OF_ROW, ORDER_TECHNIQUE_SHARE, STEP_NAMES, TECHNIQUE_BY_ID, TECHNIQUES } from '../data/forceTechniques';
+import { CURRICULUM_PHASE_OF_ROW, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, ORDER_TECHNIQUE_SHARE, STEP_NAMES, TECHNIQUE_BY_ID, TECHNIQUES } from '../data/forceTechniques';
 import { selectDisciplineViews, selectForceCountShown, selectTechniquePlan, type TechniqueView } from '../features/progression/selectors';
 import type { GameState } from '../state/gameState';
 import type { GameEvent } from '../state/types';
@@ -44,7 +44,12 @@ export function techniquePracticeRows(s: GameState, send: (events: GameEvent[]) 
   const words = Object.entries(plan).filter(([, w]) => w > 0).map(([id, w]) => `${TECHNIQUE_BY_ID.get(id)?.name ?? id} ${w}`).join(', ');
   const rows: HTMLElement[] = [
     el('div', { class: 'hint', text: `Technique practice (${own ? 'your plan' : 'the curriculum'}): ${words || 'none'}` }),
-    el('div', { class: 'hint', text: trainee ? `The Order's Force blocks give ${Math.round(ORDER_TECHNIQUE_SHARE * 100)}% of their hours to these; a "Force technique practice" block gives all of its hours.` : 'A "Force technique practice" block in the routine (or the Train list) gives its hours to these; use in play adds 0.25 h a use.' }),
+    el('div', {
+      class: 'hint',
+      text: trainee
+        ? `The Order's Force blocks give ${Math.round(ORDER_TECHNIQUE_SHARE * 100)}% of their hours to these; a "Force technique practice" block gives all of its hours.`
+        : `Technique block: the first ${KNIGHT_TECHNIQUE_HOURS} h of each day's Force work also practises the techniques you know (x${KNOWN_PRACTICE_MULT} without a teacher). A "Force technique practice" block in the routine (or the Train list) gives all its hours; use in play adds 0.25 h a use.`,
+    }),
   ];
   const inputs = new Map<string, HTMLInputElement>();
   const known = TECHNIQUES.filter((t) => (s.progression.techniques?.[t.id]?.h ?? 0) > 0 || (plan[t.id] ?? 0) > 0);

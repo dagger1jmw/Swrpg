@@ -48,8 +48,8 @@ import { conditionedCap, conditionedM, crossTalentMult, isAcceleratedSkill, isCh
 import { selectCurrentLocationId, selectLocationChain } from '../locations/selectors';
 import { forceBonusAt, type NexusLeaning } from '../../data/forceNexus';
 import { speciesDef } from '../../data/species';
-import { APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, SOURCE_NAMES, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type TechniqueDef, type TechniqueSource } from '../../data/forceTechniques';
-import { sourceHours, sourceRefusal, splitCurriculum, splitPlan, stepOf } from '../../engine/forceTechniques';
+import { APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, KNOWN_PRACTICE_MULT, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, SOURCE_NAMES, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type TechniqueDef, type TechniqueSource } from '../../data/forceTechniques';
+import { practiceRate, sourceRefusal, splitCurriculum, splitKnown, splitPlan, stepOf } from '../../engine/forceTechniques';
 import { selectForceCountShown, selectTechniqueHours, selectTechniquePlan } from './selectors';
 import type { GameState } from '../../state/gameState';
 import type { GameEvent } from '../../state/types';
@@ -110,6 +110,11 @@ export interface TrainingRequest {
   culture?: string | undefined;
   /** m9-force-rework (D-709): the technique a technique-practice session practises (else skillId when it names one, else the plan). */
   techniqueId?: string | undefined;
+  /**
+   * D-710: hours of this Force session that also count as the Knight's technique practice (the routine's technique block, up to
+   * KNIGHT_TECHNIQUE_HOURS a day of the Force work), split over the techniques known.
+   */
+  techniqueHours?: number | undefined;
 }
 
 export interface TrainingCard {
@@ -856,6 +861,11 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
 
 const TRAINEE_RANKS: readonly string[] = ['initiate', 'padawan', 'acolyte', 'apprentice'];
 
+const scaleBy = (hours: Record<string, number>, rate: (id: string) => number): Record<string, number> => Object.fromEntries(Object.entries(hours).map(([id, h]) => [id, h * rate(id)]));
+/** The source named on the card, with the known-technique rate where it applies (D-710). */
+const practiceWhy = (source: TechniqueSource, rates: readonly number[]): string =>
+  source !== 'teacher' && rates.some((r) => r === KNOWN_PRACTICE_MULT) ? `${SOURCE_NAMES[source]}; a known technique practised without a teacher x${KNOWN_PRACTICE_MULT}` : SOURCE_NAMES[source];
+
 interface TechniqueSession {
   /** Practice hours per technique for the session's hours (source-weighted). */
   hours: (sessionHours: number) => Record<string, number>;
@@ -921,7 +931,29 @@ function techniqueSession(s: GameState, a: ActivityDef, prim: Record<string, num
     const weights = drilled ? { [drilled]: 1 } : Object.fromEntries(ids.map((id) => [id, selectTechniquePlan(s)[id] ?? 0]));
     // A teacher who has an application learned only from teaching (Electric Judgment) teaches it with its base.
     const taught = drilled && sourceKind === 'teacher' && src.teacherId ? [...APPLICATION_BY_ID.values()].filter((x) => x.base === drilled && x.lock?.kind === 'taughtOnly' && x.skill && selectNpcLevel(s, src.teacherId!, x.skill) >= 1).map((x) => x.id) : [];
-    return { hours: (h) => splitPlan(sourceHours(h, sourceKind), weights), taught, why: SOURCE_NAMES[sourceKind] };
+    // Each technique at its own rate (D-710): a known one practised without a teacher x0.8; a new one at the source's rate.
+    const rate = (id: string): number => practiceRate(sourceKind, stepOf(selectTechniqueHours(s, id), TECHNIQUE_BY_ID.get(id)!.tier).step === 'learning');
+    return { hours: (h) => scaleBy(splitPlan(h, weights), rate), taught, why: practiceWhy(sourceKind, ids.map(rate)) };
+  }
+  // The Knight's technique block (D-710): from Knighthood on, part of the day's Force work also practises the techniques known.
+  const knightHours = req.techniqueHours ?? 0;
+  if (knightHours > 0 && a.group === 'force' && !TRAINEE_RANKS.includes(rank)) {
+    // The player's own plan when set; else the archetype's curriculum weights over every technique known.
+    const plan = s.progression.techniquePlan ?? {};
+    const known = [...TECHNIQUE_BY_ID.values()]
+      .filter((t) => stepOf(selectTechniqueHours(s, t.id), t.tier).step !== 'learning' && orderRefusal(t) === null && !(selectPath(s) === 'jedi' && t.side === 'dark'))
+      .map((t) => t.id);
+    if (!known.length) return none;
+    const rate = practiceRate(sourceKind, false);
+    const usePlan = Object.keys(plan).length > 0;
+    return {
+      hours: (h) => {
+        const take = Math.min(knightHours, h) * rate;
+        return usePlan ? splitPlan(take, plan, (id) => known.includes(id)) : splitKnown(take, curriculumFor(selectPath(s), selectCharacter(s).archetype), known);
+      },
+      taught: [],
+      why: `the Knight's technique practice (${usePlan ? 'the practice plan' : 'the known techniques'}, ${practiceWhy(sourceKind, [rate])})`,
+    };
   }
   // The Order's curriculum share (section E): a trainee's Force block with the instructors or the master.
   const orderBlock = a.group === 'force' && TRAINEE_RANKS.includes(rank) && (src.source?.kind === 'instructor' || src.source?.kind === 'master');
@@ -935,7 +967,7 @@ function techniqueSession(s: GameState, a: ActivityDef, prim: Record<string, num
   const curriculum = curriculumFor(selectPath(s), selectCharacter(s).archetype);
   return {
     hours: (h) => {
-      const share = sourceHours(h * ORDER_TECHNIQUE_SHARE, 'teacher');
+      const share = h * ORDER_TECHNIQUE_SHARE * practiceRate('teacher', true);
       return plan && Object.keys(plan).length ? splitPlan(share, plan, open) : splitCurriculum(share, curriculum, phase, open);
     },
     taught: [],

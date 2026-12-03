@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { makeEstimator } from '../../src/ai/tokenRatio';
 import { ARCHETYPE_BY_ID } from '../../src/data/archetypes';
 import { CANON_BY_ID, CANON_NPCS } from '../../src/data/canonNpcs';
-import { FORM_IDS } from '../../src/data/skills';
+import { FORM_IDS, SKILL_BY_ID } from '../../src/data/skills';
 import { onRecordAt, onRecordFor } from '../../src/data/canonPlacements';
 import { RANK_TYPICAL_AGE } from '../../src/data/canon/rankAges';
 import { ACCELERATED_PATH, FORCE_RICH_FACTOR, M_CAP } from '../../src/data/progression.config';
@@ -194,12 +194,15 @@ describe('the stat scale (D-423, revised by D-429)', () => {
         const today = at(-a.bby);
         const now = canonFigureLevelsAt(n, a.bby, today);
         const bare = canonProgressionLineAt(n, a.bby, today);
+        // A Force ability reads the core stats; a figure with a sheet's Willpower floors on the line under it (D-499), whose Mind
+        // discipline is that Willpower's (D-710: the Knight block lifts the Inquisitor line's Mind Trick past "practised").
+        const sheeted = n.anchors.some((x) => x.levels['willpower'] !== undefined) ? canonProgressionLineAt(n, a.bby, today, {}, true) : bare;
         const sheet = a.authored ?? a.levels;
         const own0 = Math.max(0, ...FORM_IDS.filter((k) => k !== 'jarKai').map((k) => (sheet[k] !== undefined ? now[k]! : 0)));
         if (!n.events?.length)
           for (const [k, v] of Object.entries(bare)) {
             if (FORM_IDS.includes(k) && sheet[k] === undefined && own0 > 0) expect(now[k]!, `${n.canonId} ${k}`).toBeLessThan(own0); // held under its own forms
-            else expect(now[k]!, `${n.canonId} ${k}`).toBeGreaterThanOrEqual(Math.min(v, sheet[k] ?? Infinity) - 1e-6);
+            else expect(now[k]!, `${n.canonId} ${k}`).toBeGreaterThanOrEqual(Math.min(SKILL_BY_ID.get(k)?.kind === 'forceAbility' ? (sheeted[k] ?? v) : v, sheet[k] ?? Infinity) - 1e-6);
             if (sheet[k] !== undefined) expect(now[k]!, `${n.canonId} ${k} over the sheet`).toBeLessThanOrEqual(sheet[k]! + 1e-6);
           }
         // The figure's own best form is its best.

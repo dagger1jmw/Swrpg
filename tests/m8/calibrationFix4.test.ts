@@ -105,8 +105,11 @@ describe('NPC training hours', () => {
     // Never far above: the rest (Baras, Kressh, Jadus, Nox) are exceptional for their age and stay under their sheets.
     for (const id of ['darth-baras', 'exal-kressh', 'darth-jadus', 'darth-nox']) expect(over(id), id).toBeLessThan(0);
     // The player's closed form is the path's measured pace; other paths' NPCs too.
-    const xp = (archetype: 'sithInquisitor' | 'sithWarrior', npc: boolean): number => computeCreation({ name: 'x', birthDay: 0, startDay: 30 * 368, speciesId: 'human', path: 'sith', archetype, rank: 'lord', trainingStartAge: 8, talents: {}, dominantHand: 'right', ...(npc ? { npc: true } : {}) } as Parameters<typeof computeCreation>[0]).startingXp['willpower']!;
-    expect(xp('sithInquisitor', true) / xp('sithInquisitor', false)).toBeCloseTo(NPC_WILLPOWER_PACE['sithInquisitor']!, 2);
+    const xp = (archetype: 'sithInquisitor' | 'sithWarrior', npc: boolean, age = 30, rank = 'lord'): number => computeCreation({ name: 'x', birthDay: 0, startDay: age * 368, speciesId: 'human', path: 'sith', archetype, rank, trainingStartAge: 8, talents: {}, dominantHand: 'right', ...(npc ? { npc: true } : {}) } as Parameters<typeof computeCreation>[0]).startingXp['willpower']!;
+    // Before the Lord's years the NPC line is the measured pace x1.4 exactly; from them the NPC keeps the Knight pace it was
+    // calibrated on (D-710: the loop's rose once the Inquisitor drills Lightning), so the player's closed form gains on it there.
+    expect(xp('sithInquisitor', true, 20, 'apprentice') / xp('sithInquisitor', false, 20, 'apprentice')).toBeCloseTo(NPC_WILLPOWER_PACE['sithInquisitor']!, 2);
+    expect(xp('sithInquisitor', true) / xp('sithInquisitor', false)).toBeLessThan(NPC_WILLPOWER_PACE['sithInquisitor']!);
     expect(xp('sithWarrior', true)).toBeCloseTo(xp('sithWarrior', false), 4);
   });
 

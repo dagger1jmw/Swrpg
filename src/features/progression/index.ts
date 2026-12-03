@@ -20,6 +20,7 @@ import { levelWithNatural, thresholdsCrossed, tierOf, xpForLevel } from '../../e
 import { FORM_IDS, isSkillId } from '../../data/skills';
 import { DEV_REFUSAL, selectIsTestCharacter } from '../character/selectors';
 import { senseGain } from '../../engine/forceSense';
+import { jediOutputShare } from '../../data/archetypes';
 import { removeRust, rustAfterDay } from '../../engine/rust';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent } from '../../state/types';
@@ -84,7 +85,11 @@ function creditXp(
   const forceUser = selectPath(s) !== 'career';
   const xpOf = (id: string): number => skills[id]?.xp ?? 0;
   const sense = forceUser ? senseGain(xpOf('forceSense') + (credited['forceSense'] ?? 0), xpOf('forceControl') + (credited['forceControl'] ?? 0), credited['forceControl'] ?? 0, selectPath(s) === 'sith') : 0;
-  const gains = sense > 0 ? { ...credited, forceSense: (credited['forceSense'] ?? 0) + sense } : credited;
+  // A Jedi's Force Output comes with Force Control (D-710, the D-191 share rule): the same share the closed form takes of its pace.
+  const outputShare = (credited['forceControl'] ?? 0) > 0 ? jediOutputShare(selectPath(s), selectCharacter(s).archetype) : 0;
+  const output = outputShare * (credited['forceControl'] ?? 0);
+  const withSense = sense > 0 ? { ...credited, forceSense: (credited['forceSense'] ?? 0) + sense } : credited;
+  const gains = output > 0 ? { ...withSense, forceOutput: (withSense['forceOutput'] ?? 0) + output } : withSense;
   const drilled = forceUser && (practice['forceControl'] ?? 0) > 0 ? { ...practice, forceSense: Math.max(practice['forceSense'] ?? 0, practice['forceControl']!) } : practice;
   // Force abilities hold no XP since D-709: their levels come from technique steps and the disciplines (practice arrives as hours).
   const ability = (id: string): boolean => SKILL_BY_ID.get(id)?.kind === 'forceAbility';

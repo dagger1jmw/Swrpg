@@ -158,8 +158,8 @@ describe('B. base techniques learned in steps', () => {
 
 describe('C. applications', () => {
   it('no training of their own: knowing the base and the threshold opens them; the brief\'s key placements', () => {
-    // 155 sorted from force-catalog-m6 (the brief's inventory counts 166; its list was not in the repo: D-709 report).
-    expect(APPLICATIONS).toHaveLength(155);
+    // 155 sorted from force-catalog-m6 (D-709), plus the inventory's 58 the sort lacked (D-710; tests/m9/forceRework2.test.ts).
+    expect(APPLICATIONS).toHaveLength(213);
     const under = (b: string) => APPLICATIONS.filter((a) => a.base === b).map((a) => a.id);
     expect(under('push')).toEqual(expect.arrayContaining(['barrier', 'protectionBubble', 'deflection', 'forceWave', 'forceShockwave', 'forceRepulse', 'forceDestruction']));
     expect(under('grip')).toEqual(expect.arrayContaining(['forceChoke', 'forceCrush', 'forceWound', 'forceKill', 'forceStasis', 'heartStun']));

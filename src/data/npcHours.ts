@@ -37,3 +37,9 @@ export const NPC_WILLPOWER_STOP_AGE = 50;
  * sheeted Inquisitors are far above their generated line.
  */
 export const NPC_WILLPOWER_PACE: Readonly<Record<string, number>> = { sithInquisitor: 1.4 };
+/**
+ * The Knight-phase Willpower pace the NPC lines above were calibrated on (D-499, D-500), where a re-measure has since moved the
+ * archetype's own (m9-force-rework2, D-710: the Inquisitor's knight pace 0.648 -> 1.127 once it drills Lightning). Generated NPCs
+ * keep the calibrated line, with or without a sheet, until Jared rules on the new one; the player's closed form reads the loop's.
+ */
+export const NPC_WILLPOWER_KNIGHT_PACE: Readonly<Record<string, number>> = { sithInquisitor: 0.648 };

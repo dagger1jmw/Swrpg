@@ -20,6 +20,7 @@ import { weekday } from '../../engine/calendar';
 import { FORM_IDS, SKILL_BY_ID } from '../../data/skills';
 import { EMPTY_DAY, ZERO_METERS, afterSleep, stepBlock, type Capacities, type DayTraining, type Meters } from '../../engine/fatigue';
 import { interp } from '../../engine/interp';
+import { KNIGHT_TECHNIQUE_HOURS } from '../../data/forceTechniques';
 import { curriculumPhase, initiateSaberBlocks } from './curriculum';
 import type { GameState } from '../../state/gameState';
 import { selectCharacter, selectPath, selectTrainingAge } from '../character/selectors';
@@ -48,6 +49,8 @@ export interface PlannedBlock {
   startSecond: number;
   /** Daily life outside the training budget (D-427: the meditation block, the Knight's study); m9-playtest2 item 13. */
   life?: boolean;
+  /** D-710: hours of this Force session that also count as the Knight's technique practice (the technique block). */
+  techniqueHours?: number;
 }
 
 /**
@@ -532,6 +535,21 @@ export function planDay(s: GameState, routine: Routine, fillCredit: Readonly<Rec
   // 5. Daily life outside the training budget (D-427): the meditation block and the Knight's study expectation come
   // after the day's training and are never trimmed; the budget, the fill and the projection above don't count them.
   const life = dailyLifeBlocks(s, row, day, accelerated);
+  // 6. The Knight's technique block (D-710): from Knighthood on, the first KNIGHT_TECHNIQUE_HOURS of the day's Force work also
+  // practise the techniques known (the same hours count for both; the core stats train as before).
+  if (orderPath && row === 'knight') {
+    let left = KNIGHT_TECHNIQUE_HOURS;
+    const mark = <T extends PlannedBlock | RestSlot>(o: T): T => {
+      if ('rest' in o || left <= 1e-9 || o.hours <= 0) return o;
+      if (ACTIVITY_BY_ID.get(o.activityId)?.group !== 'force' || o.activityId === 'techniquePractice' || SKILL_BY_ID.get(o.skillId)?.kind === 'forceAbility') return o;
+      const take = Math.min(left, o.hours);
+      left -= take;
+      return { ...o, techniqueHours: take };
+    };
+    ordered = ordered.map(mark);
+    for (let i = 0; i < locked.length; i++) locked[i] = mark(locked[i]!);
+    if (left < KNIGHT_TECHNIQUE_HOURS - 1e-9) notes.push(`technique practice: ${(KNIGHT_TECHNIQUE_HOURS - left).toFixed(1)} h of the Force work also practise the techniques known (D-710)`);
+  }
   return { trainingDay: true, recovery: false, items: layout([...ordered, ...life], locked, routine.wakeSecond), budget, fillCredit: credit, projectedEndF: projected, notes, ...(giveBackHours > 0 ? { giveBack: giveBackHours } : {}) };
 }
 

@@ -9,12 +9,12 @@ import { orderHomelessAt, orderSeatAt } from '../../data/orderSeats';
 import { playerDroidRefusal } from '../../engine/droids';
 import { STUB_INSTRUCTOR_LEAD, STUB_MASTER_LEAD } from '../../data/stubs';
 import { gainE, sparringE } from '../../engine/appliedExperience';
-import { ARCHETYPE_BY_ID, NPC_ARCHETYPES, ORDER_TACTICS_PACE, PATH_ARCHETYPES, PATH_START_RANGE, focusShares, mainShareOf, type ArchetypeDef, type CharacterPath, type Phase } from '../../data/archetypes';
+import { ARCHETYPE_BY_ID, NPC_ARCHETYPES, jediOutputShare, ORDER_TACTICS_PACE, PATH_ARCHETYPES, PATH_START_RANGE, focusShares, mainShareOf, type ArchetypeDef, type CharacterPath, type Phase } from '../../data/archetypes';
 import { BUDGET, CAREER_YOUTH_TO, FORM_TRANSFER_SHARE, LONG_LIFE, K, TALENT_COST, TALENT_POINTS, TRAINING_DAYS_PER_YEAR, type TalentLevel } from '../../data/progression.config';
 import { ORDER_REQUIREMENTS, blockHours, orderHoursAt, type RequirementBlock } from '../../data/orderRequirements';
-import { ACTIVITY_BY_ID } from '../../data/activities';
-import { ABILITY_MAP, APPLICATION_BY_ID, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, curriculumFor, type CurriculumPhase, type Discipline } from '../../data/forceTechniques';
-import { abilityLevelFrom, disciplineLevels, splitCurriculum } from '../../engine/forceTechniques';
+import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
+import { ABILITY_MAP, APPLICATION_BY_ID, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type CurriculumPhase, type Discipline } from '../../data/forceTechniques';
+import { abilityLevelFrom, disciplineLevels, splitCurriculum, splitKnown, stepHours } from '../../engine/forceTechniques';
 import { INITIATE_CURRICULUM, closedFormCurriculum } from '../../data/initiateCurriculum';
 import { interp } from '../../engine/interp';
 import { AVERAGE_RANK_AGES, KNIGHT_TRIALS, RANK_BY_ID, RANK_PHASE, type RankDef } from '../../data/rankMinimums';
@@ -22,7 +22,7 @@ import { CATEGORY_RULES, FORM_IDS, PHYSICAL_STATS, SKILL_BY_ID, SKILL_IDS, type 
 import { SPECIES_BY_ID, speciesDef, speciesOfferedAt } from '../../data/species';
 import { DAYS_PER_YEAR, dateFromAbsDay, formatYear } from '../../engine/calendar';
 import { HUMAN_YEARS, closedFormLevel, formXps, phasesFor, planSplit, type AgeYears, type FormPlan } from '../../engine/closedForm';
-import { NPC_WILLPOWER_PACE } from '../../data/npcHours';
+import { NPC_WILLPOWER_KNIGHT_PACE, NPC_WILLPOWER_PACE } from '../../data/npcHours';
 import { npcNaturalLevel, npcWillpowerStop, npcYears, yearsUntil, npcYearsTrained, lifeExperience } from '../../engine/npcHours';
 import { levelExact, levelWithNatural, xpForLevel } from '../../engine/curve';
 import { trackedSenseXp } from '../../engine/forceSense';
@@ -361,6 +361,9 @@ export function computeCreation(input: CreationInput): CreationResult {
   // The Order's Tactics (m8-audit A2): a row on top for the Jedi and Sith lines, with its own war-year pace; a measured row stays.
   const orderTactics = (input.path === 'jedi' || input.path === 'sith') && !ages.onePhase && !keysBySkill.has('tactics');
   if (orderTactics) keysBySkill.set('tactics', 'tactics');
+  // A Jedi's Force Output (D-710, the D-191 share rule): a share of Force Control's phase pace (focus included), on top of its own.
+  const outputShare = jediOutputShare(input.path, a.id);
+  if (outputShare > 0 && !keysBySkill.has('forceOutput')) keysBySkill.set('forceOutput', 'forceOutput');
 
   // How much of each phase's day is player-directed fill (budget minus Order hours), relative to the
   // Knight+ day the focus formula is measured on (D-115). Initiates and Padawans fill only a little.
@@ -379,7 +382,9 @@ export function computeCreation(input: CreationInput): CreationResult {
   let outputAt: ((age: number) => number) | null = null;
   // Focus sliders move a phase's pace by Delta share x the Knight+ pace per share (D-105), scaled by the phase's share
   // of fill hours (D-115: the Order-fixed phases move by their fill only).
-  const ownPace = (key: string, ph: Phase): number => Math.max(0, (a.paces[ph]?.[key] ?? 0) + ((focus[key] ?? 0) - (def[key] ?? 0)) * perShare * fill[ph]);
+  // An NPC's Willpower line keeps the Knight pace it was calibrated on (D-499, D-500; NPC_WILLPOWER_KNIGHT_PACE, D-710).
+  const measured = (key: string, ph: Phase): number => (input.npc && key === 'willpower' && ph === 'knight' ? (NPC_WILLPOWER_KNIGHT_PACE[a.id] ?? a.paces.knight?.[key] ?? 0) : (a.paces[ph]?.[key] ?? 0));
+  const ownPace = (key: string, ph: Phase): number => Math.max(0, measured(key, ph) + ((focus[key] ?? 0) - (def[key] ?? 0)) * perShare * fill[ph]);
   // The career youth phase (D-461): its own measured pace to CAREER_YOUTH_TO; focus moves it by the youth years' fill.
   const youth = a.youthPaces && ages.onePhase ? a.youthPaces : null;
   const fillYouth = youth ? fillFactor('knight', hStart, Math.min(h, CAREER_YOUTH_TO)) : 0;
@@ -387,9 +392,10 @@ export function computeCreation(input: CreationInput): CreationResult {
   for (const [skill, key] of keysBySkill) {
     // The daily-life blocks (D-427) are in the measured paces since D-431 (measured on the day loop with them).
     const tacticsRow = orderTactics && key === 'tactics';
-    const pace = (ph: Phase): number => (tacticsRow ? (ph === 'initiate' ? 0 : ORDER_TACTICS_PACE[ph]) + ownPace(key, ph) : ownPace(key, ph));
+    const outputRow = outputShare > 0 && key === 'forceOutput';
+    const pace = (ph: Phase): number => (tacticsRow ? (ph === 'initiate' ? 0 : ORDER_TACTICS_PACE[ph]) + ownPace(key, ph) : ownPace(key, ph) + (outputRow ? outputShare * ownPace('forceControl', ph) : 0));
     const mult = talentMult(talents, skill, forceCount) * crossTalentMult(talents, skill, forceCount) * speciesLearning(species.id, skill) * (input.variance?.(skill) ?? 1) * (ownWillpower && skill === 'willpower' ? (NPC_WILLPOWER_PACE[a.id] ?? 1) : 1);
-    const youthPace = youth ? ownYouth(key) : undefined;
+    const youthPace = youth ? ownYouth(key) + (outputRow ? outputShare * ownYouth('forceControl') : 0) : undefined;
     const phases = phasesFor({ initiate: pace('initiate'), padawan: pace('padawan'), knight: pace('knight'), ...(youthPace !== undefined ? { youth: youthPace } : {}) }, hAges, ages.onePhase);
     for (const ph of phases) if (ph.to > hStart && ph.from < h) maxPace = Math.max(maxPace, Math.min(4, ph.pace * mult));
     const row = CATEGORY_RULES[SKILL_BY_ID.get(skill)!.category].ageRow;
@@ -497,6 +503,25 @@ export function computeCreation(input: CreationInput): CreationResult {
     };
     span('initiate', hStart, Math.min(h, hAges.padawanAge));
     span('padawan', Math.max(hStart, hAges.padawanAge), Math.min(h, hAges.knightAge));
+    // The Knight years (D-710): the technique block (the first KNIGHT_TECHNIQUE_HOURS of the day's Force work in the fill) and the
+    // fill's ability drills practise the techniques known at Knighthood, without a teacher (x0.8).
+    if (h > hAges.knightAge) {
+      const knightDays = TRAINING_DAYS_PER_YEAR * (ageFromTraining(species, h) - ageFromTraining(species, hAges.knightAge));
+      const fillHours = fill.knight * REFERENCE_FILL_HOURS;
+      let forceWork = 0;
+      const drills: Record<string, number> = {};
+      for (const [k, share] of Object.entries(focus)) {
+        const act = ACTIVITY_BY_ID.get(a.activities?.[k] ?? DEFAULT_ACTIVITY[k] ?? '');
+        if (!act || act.group !== 'force' || share <= 0) continue;
+        const tech = SKILL_BY_ID.get(k)?.kind === 'forceAbility' ? techniqueOfSkill(k) : null;
+        if (tech) drills[tech] = (drills[tech] ?? 0) + share * fillHours;
+        else if (act.id !== 'techniquePractice') forceWork += share * fillHours;
+      }
+      const known = [...TECHNIQUE_BY_ID.values()].filter((t) => (startingTechniques[t.id] ?? 0) >= stepHours(t.tier).known && !(input.path === 'jedi' && t.side === 'dark')).map((t) => t.id);
+      const block = splitKnown(Math.min(KNIGHT_TECHNIQUE_HOURS, forceWork) * knightDays * KNOWN_PRACTICE_MULT, curriculum, known);
+      for (const [id, hh] of Object.entries(block)) startingTechniques[id] = (startingTechniques[id] ?? 0) + hh;
+      for (const [id, perDay] of Object.entries(drills)) if (known.includes(id)) startingTechniques[id] = (startingTechniques[id] ?? 0) + perDay * knightDays * KNOWN_PRACTICE_MULT;
+    }
   }
   // Each discipline once (the population selectors run creation for every generated peer, every day).
   const discs = disciplineLevels((stat) => levels[stat] ?? 0);

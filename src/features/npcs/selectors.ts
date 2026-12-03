@@ -207,12 +207,13 @@ function canonDeps(canon: CanonNpc, today: number, asOfBby = -Infinity): CanonSt
  * The game's progression line for a canon figure at a date (tools and tests; the stat-scale conversion, D-423): the
  * closed form for its archetype, rank spans and lived age, with the given talents and no variance. Not its anchors.
  */
-export function canonProgressionLineAt(canon: CanonNpc, bby: number, today: number, talents: NpcGen['talents'] = {}): Readonly<Record<string, number>> {
+export function canonProgressionLineAt(canon: CanonNpc, bby: number, today: number, talents: NpcGen['talents'] = {}, sheetedWillpower = false): Readonly<Record<string, number>> {
   const def = archetypeDef(canon.archetype);
   const shape = canonShape(canon, bby, -Infinity);
   const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: `canon:${canon.archetype}`, minionGrade: 1 };
   const age = canon.fixed ? 60 : canonLivedAgeAt(canon, bby);
-  return npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, false, canon.anchors.length > 0, countFromTier(talents['force']));
+  // sheetedWillpower: the line under a sheet's Willpower (D-499), the one a sheeted figure's floor reads.
+  return npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, sheetedWillpower, canon.anchors.length > 0, countFromTier(talents['force']));
 }
 
 /** A canon figure's midi-chlorian count (D-704): the design table, else the anchor unless a sheet sits above its ceiling. */
