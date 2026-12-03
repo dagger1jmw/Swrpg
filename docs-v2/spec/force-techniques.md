@@ -62,6 +62,13 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
 
 - **No training of their own.** An application is open when its base is known and the base's discipline is at its threshold. Its level is the base's strength.
 - **First-use penalty:** -2 on its roll, fading smoothly to 0 over 5 uses.
+- **Seeded familiarity (D-711).** A character created with years of practice knows the ordinary applications of its known bases. At creation, every open application of a known base starts with its first-use penalty gone (its use count at 5). The same rule applies to the player, the sweep's scripted player and generated NPCs.
+  - **Exceptions keep the penalty until first used in play:**
+    - dark-side uses on people: Force Choke, Force Crush, Force Kill, Force Wound, Heart Stun, Force Corrupt, Mind Control, Consume Essence, and the other uses marked dark on a person (Mind Probe, Force Fear);
+    - any dark-side application, Lightning's variants included, for a character with no dark side history (until the alignment system exists, that means not on the Sith path);
+    - any rare, taught-only or tradition-locked application, plus Saber Barrier and Telekinetic Lightsaber Combat.
+  - Lore check: Mace Windu never practised crush, so a Jedi takes the penalty on Force Crush the first time.
+  - Old saves (v5) get the same seeding when converted.
 - **Force cost** by tier (10 / 15 / 25 / 40, catalog §3). Scale classes raise it when the M6 catalog integration wires costs.
 - **Deeds follow the use:**
   - A choke, crush or wound on a person is dark.
@@ -113,7 +120,7 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
 ## 7. Old saves and canon (section F)
 
 - **Old saves** (progression v5 to v6): each ability's level converts to the step whose strength is closest to it, never lower. Below mastered that is the lowest step at or above the old level. Between mastered and the specialist top, the hours are set so the strength equals the old level. Past the top, the technique is a full specialist and keeps the old level as a floor. Abilities that share a base keep the higher result.
-- **Converted applications** carry no first-use penalty. The ability skills' XP is removed.
+- **Converted applications** carry no first-use penalty; the other ordinary open applications are seeded as at creation (D-711). The ability skills' XP is removed.
 - **Starting ability XP from older callers** converts the same way.
 - **Canon sheets:**
   - A listed power keeps its sheet value.
@@ -165,7 +172,7 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 
 **Magnify Senses** (base, basic, neutral). Applications (10): Force Sight 15; Technometry 50; Darksight 60 dark (tradition: Sorcerers of Rhand); Force Smell 15; Shift Sense 30; Shadow Vision 35; Eyes of the Force 40; Ears of the Chiroptix 30 (tradition: Nightsisters); Poison Sense 25 (tradition: tasar crystal bearers); Hyperthermia 35 (tradition: tasar crystal bearers).
 
-**Precognition** (base, complex, neutral). Applications (5): Battle Precognition 60; Instinctive Astrogation 45; Danger Sense 20; Ayna-seff 50 (tradition: Baran Do); Sense Path 45.
+**Precognition** (base, complex, neutral). Applications (6): Battle Precognition 60; Instinctive Astrogation 45; Danger Sense 20; Ayna-seff 50 (tradition: Baran Do); Sense Path 45; Fighting-sight 65 advanced (tradition: Aing-Tii; D-711).
 
 **Farsight** (base, complex, neutral). Applications (4): Farseeing (distance) 50; Locate a Nexus 40; Thoughtful Looking 35; Ice Image 45 (tradition: the Doomed).
 
@@ -176,7 +183,7 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 
 **Projective Telepathy** (base, moderate, neutral). Applications (15): Projected Message 15; Inflict Pain 35 dark; Malacia 45; Neural Storm 60 dark; Mind Shard 50; Memory Walk 55 dark; Force Corrupt 75 dark; Waves of Darkness 60 dark; Corruption 55 dark; Inspire 45 light; Force Scribe 55 light (tradition: Fallanassi); Control Web 65 dark (tradition: Nightsisters); Force Call 30; Mind-touch 50; Ion Generation 35 (tradition: tasar crystal bearers).
 
-**Mind Trick** (base, basic, neutral; carries `mindTrick`). Applications (21): Thought Shield 15; Force Blinding 35; Force Persuasion 45; Force Confusion 45; Force Fear 40 dark on a person; Force Illusion 55; Dopplegänger (projection) 70; Memory Rub 65; Mind Twist 60 dark; Force Horror 65 dark; Force Insanity 75 dark; Mind Control 70 dark; Beast Control 30; Sutta Chwituskak 75 dark; Force Immersion 70 light (tradition: Fallanassi); Masquerade 55 (tradition: Sorcerers of Tund); Dim Other's Senses 30; Mnemotherapy 60; Dreamscape 65; Mesmerism 40 (tradition: Nightsisters); Mirror Illusion 55 (tradition: Fallanassi).
+**Mind Trick** (base, basic, neutral; carries `mindTrick`). Applications (21): Thought Shield 15; Force Blinding 35; Force Persuasion 45; Force Confusion 45; Force Fear 40 dark on a person (Summon fear is this application, D-711); Force Illusion 55; Dopplegänger (projection) 70; Memory Rub 65; Mind Twist 60 dark; Force Horror 65 dark; Force Insanity 75 dark; Mind Control 70 dark; Beast Control 30; Sutta Chwituskak 75 dark; Force Immersion 70 light (tradition: Fallanassi); Masquerade 55 (tradition: Sorcerers of Tund); Dim Other's Senses 30; Mnemotherapy 60; Dreamscape 65; Mesmerism 40 (tradition: Nightsisters); Mirror Illusion 55 (tradition: Fallanassi).
 
 
 ### Energy
@@ -190,7 +197,7 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 **Alter Environment** (base, complex, neutral). Applications (9): Cryokinesis 50; Plant Surge 35; Summon Storm 70; Fog and Whirlwind 40; Dark Energy Trap 60 dark; Elemental Shaping 55 (tradition: Shapers of Kro Var); Noise-dampening Bubble 35; Sound Mimicry 40; Adiabatic Shield 45.
 
 
-### Separate techniques (44)
+### Separate techniques (41)
 
 | Technique | Discipline | Tier | Side | Lock | Ability skill |
 |---|---|---|---|---|---|
@@ -221,13 +228,11 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 | Art of the Small | Self | advanced | neutral | rare |  |
 | Fold Space | Telekinesis | advanced | neutral | tradition: Aing-Tii |  |
 | Flow-Walking | Sense | advanced | neutral | tradition: Aing-Tii |  |
-| Fighting-sight | Sense | advanced | neutral | tradition: Aing-Tii |  |
-| Force Drain | Energy | complex | dark | sith |  |
+| Force Drain | Energy | complex | dark | sith | one application: Consume Essence 60, advanced, dark (D-711) |
 | Essence Transfer | Mind | advanced | dark | sith |  |
 | Midi-chlorian Manipulation | Healing | advanced | dark | sith |  |
 | Sith Alchemy | Energy | advanced | dark | sith |  |
 | Sith Sorcery workings | Mind | advanced | dark | sith |  |
-| Summon Fear | Mind | advanced | dark | sith |  |
 | Mask | Mind | advanced | dark | sith |  |
 | Mechu-deru Vitae | Energy | advanced | dark | sith |  |
 | Stygian Art | Mind | advanced | dark | sith |  |
@@ -235,7 +240,6 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 | Supernova | Energy | advanced | dark | sith |  |
 | Thought Bomb | Mind | advanced | dark | sith |  |
 | Taint | Mind | complex | dark | sith |  |
-| Consume Essence | Energy | advanced | dark | sith |  |
 | Possession | Mind | advanced | dark | sith |  |
 | Dark Transfer | Healing | advanced | dark | sith |  |
 
@@ -251,13 +255,13 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 - Dark Plague: NPC and story only (D-348).
 - Ta-Ree powers: out of scope (catalog §5l).
 
-Counts: 23 bases, 213 applications, 44 separate techniques, 9 drops.
+Counts: 23 bases, 215 applications, 41 separate techniques, 9 drops.
 
-D-709 sorted 155 applications from force-catalog-m6 §5-§5l. D-710 compared them with the sorted inventory (`force-power-inventory.md`, 166 application rows): 58 of its rows were missing and are added (thresholds and tiers invented). Of the other inventory rows, 7 are already in the data under another name (Battle sense = Battle Precognition, Daen nosi = Locate a Nexus, Force Track = Track by the Force, Force projection = Dopplegänger (projection), Force storm (weather) = Summon Storm, Injure/Kill = Force Kill, Resist Stun = Shrug off a Stun), and 7 are not applications here: Glowball and Golden flash (Force Light's), Mass Force drain (Force Drain's) and Attune armor (Imbue item's) sit on separate techniques, which have no applications in this model; Consume Essence, Fighting-sight and Summon fear are separate techniques in the data (a placement for Jared). The data keeps the catalog's applications the inventory does not list, so the total is above 166.
+D-709 sorted 155 applications from force-catalog-m6 §5-§5l. D-710 compared them with the sorted inventory (`force-power-inventory.md`, 166 application rows): 58 of its rows were missing and are added (thresholds and tiers invented). Of the other inventory rows, 7 are already in the data under another name (Battle sense = Battle Precognition, Daen nosi = Locate a Nexus, Force Track = Track by the Force, Force projection = Dopplegänger (projection), Force storm (weather) = Summon Storm, Injure/Kill = Force Kill, Resist Stun = Shrug off a Stun), and 4 are not applications here: Glowball and Golden flash (Force Light's), Mass Force drain (Force Drain's) and Attune armor (Imbue item's) sit on separate techniques. D-711 (Jared) placed the other three: Consume Essence is an application of Force Drain (the only application on a separate technique), Fighting-sight an application of Precognition, and Summon fear is Mind trick's Force Fear (an alias, like the seven above). The data keeps the catalog's applications the inventory does not list, so the total is above 166.
 
 ## 9. Open questions (for Jared)
 
 1. **Deeds.** The alignment system is not built (M6), so dark uses are tagged in the data and not recorded as deeds.
 2. **Canon unlisted powers and the Knight block.** A canon figure's unlisted power reads its sheet's core stats at "practised". With the Knight block, the generated line now reaches mastered or specialist by Master age, so a canon Master's unlisted power can sit under a generated peer's (the Inquisitor Lords' Mind Trick, 1-2 points under the line with the NPC Willpower). Option: read the step the figure's own line reaches, never under practised.
-3. **The Inquisitor NPCs' Willpower.** The re-measured Knight pace (0.648 -> 1.127) would put the generated line 9 above Darth Acina's sheet (D-500 allows +3). NPCs keep the calibrated pace for now.
-4. **Placements:** Consume Essence, Fighting-sight and Summon fear are applications in the inventory but separate techniques in the data.
+3. **The Inquisitor NPCs' Willpower.** The re-measured Knight pace (0.648 -> 1.127) would put the generated line 9 above Darth Acina's sheet (D-500 allows +3). NPCs keep the calibrated pace for now. D-711 traced the rise to fatigue Willpower, not the Lightning drill's weight: D-500's x1.4 made up for a line held low by the refused drill. On the new pace no single multiplier keeps all five figures in the window (reports/m9-force-rework3.md).
+4. **Placements:** settled by D-711.

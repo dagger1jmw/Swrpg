@@ -169,10 +169,12 @@ describe('8. the inventory\'s applications', () => {
       'Force storm (weather)': 'summonStorm',
       'Injure/Kill': 'forceKill',
       'Resist Stun': 'stunNegation',
+      // Placed by Jared, 3 Dec 2026 (D-711): Summon fear is Mind trick's fear.
+      'Summon fear': 'forceFear',
     };
     // Glowball and Golden flash are Force Light's, Mass Force drain Force Drain's, Attune armor Imbue item's (all separate techniques);
-    // Consume Essence, Fighting-sight and Summon fear are separate techniques in the data (D-709; a placement for Jared, D-710).
-    const ON_SEPARATE = ['Glowball', 'Golden flash', 'Mass Force drain', 'Attune armor', 'Consume Essence', 'Fighting-sight', 'Summon fear'];
+    // Consume Essence (Force Drain's) and Fighting-sight (Precognition's) are applications since D-711.
+    const ON_SEPARATE = ['Glowball', 'Golden flash', 'Mass Force drain', 'Attune armor'];
     for (const a of apps) {
       if (ON_SEPARATE.includes(a)) continue;
       if (ALIASES[a]) {
@@ -182,6 +184,6 @@ describe('8. the inventory\'s applications', () => {
       const n = norm(a);
       expect([...names].some((x) => x === n || x.startsWith(n) || n.startsWith(x)), a).toBe(true);
     }
-    expect(APPLICATIONS).toHaveLength(213);
+    expect(APPLICATIONS).toHaveLength(215);
   });
 });

@@ -106,6 +106,11 @@ export interface ApplicationDef {
   still?: boolean;
   skill?: string;
   lock?: TechniqueLock;
+  /**
+   * Keeps its first-use penalty at creation until first used in play (Jared, 3 Dec 2026; D-711): a dark-side use on people, or a
+   * rare use a character's years would not have exercised (engine keepsFirstUse).
+   */
+  firstUseKept?: boolean;
 }
 
 const OPEN: TechniqueLock = { kind: 'none' };
@@ -175,14 +180,12 @@ export const SEPARATE_TECHNIQUES: readonly TechniqueDef[] = [
   sep('artOfTheSmall', 'Art of the Small', 'self', 'advanced', 'neutral', RARE),
   sep('foldSpace', 'Fold Space', 'telekinesis', 'advanced', 'neutral', trad('Aing-Tii')),
   sep('flowWalking', 'Flow-Walking', 'sense', 'advanced', 'neutral', trad('Aing-Tii')),
-  sep('fightingSight', 'Fighting-sight', 'sense', 'advanced', 'neutral', trad('Aing-Tii')),
   // Sith sorcery: Sith texts, holocrons or a Sith teacher only.
   sep('forceDrain', 'Force Drain', 'energy', 'complex', 'dark', SITH_LOCK),
   sep('essenceTransfer', 'Essence Transfer', 'mind', 'advanced', 'dark', SITH_LOCK),
   sep('midichlorianManipulation', 'Midi-chlorian Manipulation', 'healing', 'advanced', 'dark', SITH_LOCK),
   sep('sithAlchemy', 'Sith Alchemy', 'energy', 'advanced', 'dark', SITH_LOCK),
   sep('sithSorcery', 'Sith Sorcery workings', 'mind', 'advanced', 'dark', SITH_LOCK),
-  sep('summonFear', 'Summon Fear', 'mind', 'advanced', 'dark', SITH_LOCK),
   sep('mask', 'Mask', 'mind', 'advanced', 'dark', SITH_LOCK),
   sep('mechuDeruVitae', 'Mechu-deru Vitae', 'energy', 'advanced', 'dark', SITH_LOCK),
   sep('stygianArt', 'Stygian Art', 'mind', 'advanced', 'dark', SITH_LOCK),
@@ -190,13 +193,14 @@ export const SEPARATE_TECHNIQUES: readonly TechniqueDef[] = [
   sep('supernova', 'Supernova', 'energy', 'advanced', 'dark', SITH_LOCK),
   sep('thoughtBomb', 'Thought Bomb', 'mind', 'advanced', 'dark', SITH_LOCK),
   sep('taint', 'Taint', 'mind', 'complex', 'dark', SITH_LOCK),
-  sep('consumeEssence', 'Consume Essence', 'energy', 'advanced', 'dark', SITH_LOCK),
   sep('possession', 'Possession', 'mind', 'advanced', 'dark', SITH_LOCK),
   sep('darkTransfer', 'Dark Transfer', 'healing', 'advanced', 'dark', SITH_LOCK),
 ];
 
 const app = (id: string, name: string, b: string, threshold: number, tier: TechniqueTier, side: TechniqueSide = 'neutral', extra: Partial<ApplicationDef> = {}): ApplicationDef => ({ id, name, base: b, threshold, tier, side, ...extra });
 const DARK_ON_PERSON = { darkOnPerson: true } as const;
+/** D-711: kept until first used in play (a dark-side use on people, or a rare use). */
+const KEPT: Partial<ApplicationDef> = { firstUseKept: true };
 const TAUGHT: Partial<ApplicationDef> = { lock: { kind: 'taughtOnly' } };
 const tradApp = (t: string): Partial<ApplicationDef> => ({ lock: trad(t) });
 
@@ -213,8 +217,8 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('floatingMeditation', 'Floating Meditation', 'moveObject', 30, 'moderate'),
   app('forceWhirlwind', 'Force Whirlwind', 'moveObject', 50, 'complex'),
   app('ballistakinesis', 'Ballistakinesis', 'moveObject', 55, 'complex'),
-  app('saberBarrier', 'Saber Barrier', 'moveObject', 70, 'advanced'),
-  app('telekineticSaberCombat', 'Telekinetic Lightsaber Combat', 'moveObject', 65, 'advanced'),
+  app('saberBarrier', 'Saber Barrier', 'moveObject', 70, 'advanced', 'neutral', KEPT),
+  app('telekineticSaberCombat', 'Telekinetic Lightsaber Combat', 'moveObject', 65, 'advanced', 'neutral', KEPT),
   app('forceFlight', 'Force Flight', 'moveObject', 75, 'advanced'),
   app('projectileGuidance', 'Projectile Guidance', 'moveObject', 35, 'moderate', 'neutral', tradApp('Ysanna')),
   // ---- Push
@@ -241,12 +245,12 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('crushObject', 'Crush (object)', 'grip', 35, 'complex'),
   app('forceCrush', 'Force Crush', 'grip', 50, 'advanced', 'neutral', DARK_ON_PERSON),
   app('forceWound', 'Force Wound', 'grip', 45, 'complex', 'neutral', DARK_ON_PERSON),
-  app('forceKill', 'Force Kill', 'grip', 80, 'advanced', 'dark'),
+  app('forceKill', 'Force Kill', 'grip', 80, 'advanced', 'dark', KEPT),
   app('forceStun', 'Force Stun', 'grip', 30, 'moderate'),
   app('forceSlow', 'Force Slow', 'grip', 25, 'basic', 'dark'),
   app('forceStasis', 'Force Stasis', 'grip', 55, 'complex'),
   app('stasisField', 'Stasis Field', 'grip', 80, 'advanced'),
-  app('heartStun', 'Heart Stun', 'grip', 75, 'advanced', 'dark'),
+  app('heartStun', 'Heart Stun', 'grip', 75, 'advanced', 'dark', KEPT),
   app('crushOpposition', 'Crush Opposition', 'grip', 80, 'advanced', 'dark'),
   // ---- Speed and Jump
   app('forceSprint', 'Burst of Speed', 'speed', 15, 'moderate'),
@@ -305,6 +309,8 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('instinctiveAstrogation', 'Instinctive Astrogation', 'precognition', 45, 'complex'),
   app('dangerSense', 'Danger Sense', 'precognition', 20, 'complex'),
   app('aynaSeff', 'Ayna-seff', 'precognition', 50, 'complex', 'neutral', tradApp('Baran Do')),
+  // Placed by Jared, 3 Dec 2026 (D-711; inventory: an application of Precognition); was a separate technique.
+  app('fightingSight', 'Fighting-sight', 'precognition', 65, 'advanced', 'neutral', tradApp('Aing-Tii')),
   // ---- Farsight
   app('farseeing', 'Farseeing (distance)', 'farsight', 50, 'complex'),
   app('locateNexus', 'Locate a Nexus', 'farsight', 40, 'complex'),
@@ -323,7 +329,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('neuralStorm', 'Neural Storm', 'projectiveTelepathy', 60, 'complex', 'dark'),
   app('mindShard', 'Mind Shard', 'projectiveTelepathy', 50, 'complex'),
   app('memoryWalk', 'Memory Walk', 'projectiveTelepathy', 55, 'complex', 'dark'),
-  app('forceCorrupt', 'Force Corrupt', 'projectiveTelepathy', 75, 'advanced', 'dark'),
+  app('forceCorrupt', 'Force Corrupt', 'projectiveTelepathy', 75, 'advanced', 'dark', KEPT),
   app('wavesOfDarkness', 'Waves of Darkness', 'projectiveTelepathy', 60, 'complex', 'dark'),
   app('corruption', 'Corruption', 'projectiveTelepathy', 55, 'complex', 'dark'),
   app('inspire', 'Inspire', 'projectiveTelepathy', 45, 'complex', 'light'),
@@ -334,6 +340,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('forceBlinding', 'Force Blinding', 'mindTrick', 35, 'moderate'),
   app('forcePersuasion', 'Force Persuasion', 'mindTrick', 45, 'complex'),
   app('forceConfusion', 'Force Confusion', 'mindTrick', 45, 'complex'),
+  // Summon fear is this application (Jared, 3 Dec 2026, D-711; inventory: Mind trick's fear, "Summon fear"); was a separate technique.
   app('forceFear', 'Force Fear', 'mindTrick', 40, 'complex', 'neutral', DARK_ON_PERSON),
   app('forceIllusion', 'Force Illusion', 'mindTrick', 55, 'advanced'),
   app('doppelganger', 'Dopplegänger (projection)', 'mindTrick', 70, 'advanced'),
@@ -341,7 +348,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('mindTwist', 'Mind Twist', 'mindTrick', 60, 'advanced', 'dark'),
   app('forceHorror', 'Force Horror', 'mindTrick', 65, 'advanced', 'dark'),
   app('forceInsanity', 'Force Insanity', 'mindTrick', 75, 'advanced', 'dark'),
-  app('mindControl', 'Mind Control', 'mindTrick', 70, 'advanced', 'dark'),
+  app('mindControl', 'Mind Control', 'mindTrick', 70, 'advanced', 'dark', KEPT),
   app('beastControl', 'Beast Control', 'mindTrick', 30, 'moderate'),
   app('suttaChwituskak', 'Sutta Chwituskak', 'mindTrick', 75, 'advanced', 'dark'),
   app('forceImmersion', 'Force Immersion', 'mindTrick', 70, 'advanced', 'light', tradApp('Fallanassi')),
@@ -462,6 +469,9 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('noiseDampening', 'Noise-dampening Bubble', 'alterEnvironment', 35, 'moderate'),
   app('soundMimicry', 'Sound Mimicry', 'alterEnvironment', 40, 'moderate'),
   app('adiabaticShield', 'Adiabatic Shield', 'alterEnvironment', 45, 'complex'),
+  // Force Drain (a separate technique, Sith sorcery). Placed by Jared, 3 Dec 2026 (D-711; inventory: an application of Force drain);
+  // was a separate technique. The only application on a separate technique. Threshold invented. A dark-side use on people: kept.
+  app('consumeEssence', 'Consume Essence', 'forceDrain', 60, 'advanced', 'dark', KEPT),
 ];
 
 function RARE_APP(): Partial<ApplicationDef> {

@@ -14,7 +14,7 @@ import { BUDGET, CAREER_YOUTH_TO, FORM_TRANSFER_SHARE, LONG_LIFE, K, TALENT_COST
 import { ORDER_REQUIREMENTS, blockHours, orderHoursAt, type RequirementBlock } from '../../data/orderRequirements';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
 import { ABILITY_MAP, APPLICATION_BY_ID, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type CurriculumPhase, type Discipline } from '../../data/forceTechniques';
-import { abilityLevelFrom, disciplineLevels, splitCurriculum, splitKnown, stepHours } from '../../engine/forceTechniques';
+import { abilityLevelFrom, disciplineLevels, seededAppUses, splitCurriculum, splitKnown, stepHours } from '../../engine/forceTechniques';
 import { INITIATE_CURRICULUM, closedFormCurriculum } from '../../data/initiateCurriculum';
 import { interp } from '../../engine/interp';
 import { AVERAGE_RANK_AGES, KNIGHT_TRIALS, RANK_BY_ID, RANK_PHASE, type RankDef } from '../../data/rankMinimums';
@@ -127,6 +127,12 @@ export interface CreationResult {
   startingCI: Record<string, { CI: number; ciSpar: number }>;
   /** Starting Force technique practice hours (D-709): the Order's curriculum share, closed form. */
   startingTechniques: Record<string, number>;
+  /**
+   * Seeded familiarity (D-711): use counts of the applications the character's years exercised (every ordinary open application of
+   * a known base, at the fade-out), the same rule for a player and a generated NPC. The player's progression re-derives it after a
+   * test start's grants (progression seedFamiliarity).
+   */
+  startingAppUses: Record<string, number>;
   /** Preview: total levels (natural baseline included) for every skill above 0. */
   levels: Record<string, number>;
   /** Highest phase pace x multiplier used (must stay <= 4.0). */
@@ -311,6 +317,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     startingE: {},
     startingCI: {},
     startingTechniques: {},
+    startingAppUses: {},
     levels: {},
     maxPace: 0,
     focusWeights: {},
@@ -536,6 +543,9 @@ export function computeCreation(input: CreationInput): CreationResult {
     if (lv > 0) levels[skill] = lv;
   }
 
+  // Seeded familiarity (D-711): the ordinary applications of the known bases, past the first-use penalty; a Sith has dark side history.
+  const startingAppUses = hasTechniques ? seededAppUses((id) => startingTechniques[id] ?? 0, disc, input.path === 'sith') : {};
+
   // The highest form: every "main form" minimum reads it (D-118).
   let highestForm: { id: string; level: number } | null = null;
   for (const f of FORM_IDS) if ((levels[f] ?? 0) > (highestForm?.level ?? 0)) highestForm = { id: f, level: levels[f]! };
@@ -577,6 +587,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     startingE: applied.E,
     startingCI: applied.CI,
     startingTechniques,
+    startingAppUses,
     levels,
     maxPace,
     focusWeights,

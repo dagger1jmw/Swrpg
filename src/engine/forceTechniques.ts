@@ -135,7 +135,8 @@ export function sourceRefusal(t: TechniqueDef, source: TechniqueSource, ctx: { s
 
 /** The first-use penalty on an application's roll (section C): -2, fading smoothly to 0 over about 5 uses. */
 export function firstUsePenalty(uses: number): number {
-  return -FIRST_USE.penalty * Math.max(0, 1 - Math.max(0, uses) / FIRST_USE.fadeUses);
+  const left = Math.max(0, 1 - Math.max(0, uses) / FIRST_USE.fadeUses);
+  return left > 0 ? -FIRST_USE.penalty * left : 0;
 }
 
 /** Whether an application is open: its base known and the base's discipline at the threshold (section C). */
@@ -143,6 +144,31 @@ export function applicationOpen(a: ApplicationDef, discipline: number, baseHours
   const b = TECHNIQUE_BY_ID.get(a.base);
   if (!b) return false;
   return stepOf(baseHours, b.tier).step !== 'learning' && discipline >= a.threshold - 1e-9;
+}
+
+/**
+ * Whether an application keeps its first-use penalty at creation until first used in play (Jared, 3 Dec 2026; D-711): a dark-side
+ * use on a person (marked firstUseKept, or darkOnPerson), any dark-side application for a character with no dark side history
+ * (Lightning's variants for a Jedi), and any application that is rare, taught-only or a tradition's (a lock, or marked firstUseKept).
+ */
+export function keepsFirstUse(a: ApplicationDef, darkHistory: boolean): boolean {
+  if (a.firstUseKept || a.darkOnPerson || a.lock) return true;
+  return a.side === 'dark' && !darkHistory;
+}
+
+/**
+ * Seeded familiarity (D-711): a character created with years of practice knows the ordinary applications of its known bases.
+ * Every open application (its base known, its discipline at the threshold) that does not keep its penalty starts at the fade-out
+ * use count. Used at creation and in NPC generation alike; play adds uses from there.
+ */
+export function seededAppUses(hoursOf: (id: string) => number, disc: (d: Discipline) => number, darkHistory: boolean): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const a of APPLICATION_BY_ID.values()) {
+    const b = TECHNIQUE_BY_ID.get(a.base);
+    if (!b || keepsFirstUse(a, darkHistory)) continue;
+    if (applicationOpen(a, disc(b.discipline), hoursOf(b.id))) out[a.id] = FIRST_USE.fadeUses;
+  }
+  return out;
 }
 
 /** An ability skill's level from technique hours and discipline levels (section F): its technique's strength, or its application's base strength once open. */

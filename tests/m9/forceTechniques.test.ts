@@ -159,7 +159,7 @@ describe('B. base techniques learned in steps', () => {
 describe('C. applications', () => {
   it('no training of their own: knowing the base and the threshold opens them; the brief\'s key placements', () => {
     // 155 sorted from force-catalog-m6 (D-709), plus the inventory's 58 the sort lacked (D-710; tests/m9/forceRework2.test.ts).
-    expect(APPLICATIONS).toHaveLength(213);
+    expect(APPLICATIONS).toHaveLength(215);
     const under = (b: string) => APPLICATIONS.filter((a) => a.base === b).map((a) => a.id);
     expect(under('push')).toEqual(expect.arrayContaining(['barrier', 'protectionBubble', 'deflection', 'forceWave', 'forceShockwave', 'forceRepulse', 'forceDestruction']));
     expect(under('grip')).toEqual(expect.arrayContaining(['forceChoke', 'forceCrush', 'forceWound', 'forceKill', 'forceStasis', 'heartStun']));
@@ -174,7 +174,8 @@ describe('C. applications', () => {
     expect(APPLICATION_BY_ID.get('protectionBubble')!.still).toBe(true);
     expect(APPLICATION_BY_ID.get('forceCrush')!.threshold).toBe(50);
     expect(APPLICATION_BY_ID.get('forceRepulse')!.threshold).toBe(70);
-    for (const a of APPLICATIONS) expect(TECHNIQUE_BY_ID.get(a.base)?.kind, a.id).toBe('base');
+    // Every application sits on a base technique, except Consume Essence on Force Drain (placed by Jared, D-711).
+    for (const a of APPLICATIONS) expect(TECHNIQUE_BY_ID.get(a.base)?.kind, a.id).toBe(a.id === 'consumeEssence' ? 'separate' : 'base');
   });
   it('the threshold gates an application; the deed follows the use (a choke on a person is dark, a grip on an object neutral)', () => {
     const crush = APPLICATION_BY_ID.get('forceCrush')!;
@@ -204,7 +205,7 @@ describe('C. applications', () => {
 
 describe('D. separate techniques', () => {
   it('44, with their own steps; Sith sorcery locked to Sith sources; traditions to theirs', () => {
-    expect(SEPARATE_TECHNIQUES).toHaveLength(44);
+    expect(SEPARATE_TECHNIQUES).toHaveLength(41);
     for (const id of ['battleMeditation', 'forceLight', 'forceWeapon', 'revitalize', 'transferForce', 'forceVision', 'psychometry', 'shatterpoint', 'forceMeld', 'forceSuppression', 'severForce', 'morichro', 'forceDrain', 'essenceTransfer', 'midichlorianManipulation']) expect(TECHNIQUE_BY_ID.get(id)?.kind, id).toBe('separate');
     expect(SEPARATE_TECHNIQUES.filter((t) => t.lock.kind === 'sith').length).toBeGreaterThanOrEqual(14);
     const ids = [...BASE_TECHNIQUES, ...SEPARATE_TECHNIQUES, ...APPLICATIONS].map((t) => t.id);

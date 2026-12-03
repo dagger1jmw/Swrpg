@@ -29,7 +29,7 @@ import { selectLasting, selectMaxFraction } from '../health/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { EMPTY_TODAY, activeState, easeDays, emptyProgression, migrateProgressionV1, migrateProgressionV2, migrateProgressionV3, migrateProgressionV4, progressionSliceSchema, type ProgressionSlice, type StateOfMindRecord } from './progression';
 import { ageingStep } from '../../engine/ageing';
-import { convertAbilities, migrateProgressionV5 } from './techniqueMigration';
+import { convertAbilities, migrateProgressionV5, seedFamiliarity } from './techniqueMigration';
 import { ABILITY_MAP, ACTION_TECHNIQUE, APPLICATION_BY_ID, STEP_NAMES, TECHNIQUE_BY_ID, USE_PRACTICE_HOURS, techniqueOfSkill } from '../../data/forceTechniques';
 import { stepHours, stepOf } from '../../engine/forceTechniques';
 import { PRIME_H } from '../../data/ageing.config';
@@ -187,7 +187,8 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
   migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5 },
   // Starting XP given to a Force ability (older callers, test setups) converts to technique steps as an old save does (D-709).
   initialState: (ctx) => ({
-    ...convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day),
+    // Seeded familiarity (D-711): the ordinary applications of the known bases start past their first-use penalty.
+    ...seedFamiliarity(convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day), ctx.character as Parameters<typeof seedFamiliarity>[1], ctx.start.day),
     E: { ...(ctx.startingE ?? {}) },
     CI: { ...(ctx.startingCI ?? {}) },
     // A character created past Initiate holds the Padawan specialty transfer in its closed-form levels (D-460).
