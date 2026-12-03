@@ -8,7 +8,7 @@ import { defaultSettings, type Settings } from '../../src/ai/settings';
 import { EMPTY_USAGE_LOG, type UsageLog } from '../../src/ai/usage';
 import { PROMPTS } from '../../src/ai/prompts';
 import type { DuelState } from '../../src/engine/duel';
-import { selectCI, selectLevelExact } from '../../src/features/progression/selectors';
+import { selectCI, selectLevelExact, selectTechniqueStrength } from '../../src/features/progression/selectors';
 import { createMemoryStorage } from '../../src/persist/storage';
 import { applyEvents } from '../../src/state/applyEvents';
 import { REGISTRY } from '../../src/state/registry';
@@ -58,8 +58,11 @@ describe('the dev Knight has every skill of the rank (D-191)', () => {
     const input = testStartInput({ name: 'Ned', rank: 'knight', age: 50, startDate: TEST_START_DATE, startSecond: DEFAULT_START_SECOND });
     delete (input as { test?: unknown }).test;
     const c = await createCampaign(REGISTRY, createMemoryStorage(), input, { campaignId: 'c-n', branchId: 'b' }, 'x');
-    expect(selectLevelExact(c.state, 'telekinesis')).toBeGreaterThan(40);
-    expect(selectLevelExact(c.state, 'forcePush')).toBeGreaterThan(30);
+    // m9-force-rework (D-709): the levels are the technique strengths (discipline x step), the same in the selectors as at creation.
+    // Before D-709 the D-191 shares gave this Knight of 50 Telekinesis 53 and Push 45; the curriculum's steps give about 29 (D-709 report).
+    expect(selectLevelExact(c.state, 'telekinesis')).toBeCloseTo(selectTechniqueStrength(c.state, 'moveObject'), 6);
+    expect(selectLevelExact(c.state, 'telekinesis')).toBeGreaterThan(20);
+    expect(selectLevelExact(c.state, 'forcePush')).toBeGreaterThan(20);
   });
 });
 

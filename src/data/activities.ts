@@ -206,7 +206,7 @@ export const ACTIVITIES: readonly ActivityDef[] = [
 
   // Force disciplines (Force drill 0.4 / 0.8 + 0.6 Force)
   act('forceControlDrill', 'Force Control drill (levitation practice)', 'force', F, 'standard', options('telekinesis', 'forceControl'), { forceControl: 0.6, forceSense: 0.3, willpower: 0.3 }, ALWAYS),
-  act('pushPullDrills', 'Force push / pull drills', 'force', F, 'standard', options('telekinesis', 'forcePush'), { forceControl: 0.7, willpower: 0.4, forceSense: 0.2 }, [level(10, 'telekinesis')]),
+  act('pushPullDrills', 'Force push / pull drills', 'force', F, 'standard', options('telekinesis', 'forcePush'), { forceControl: 0.7, willpower: 0.4, forceSense: 0.2 }, [known()]),
   act('senseAwareness', 'Force Sense: passive awareness', 'force', F, 'casual', fixed('forceSense'), { meditation: 0.5, willpower: 0.3, forceControl: 0.2 }, ALWAYS),
   act('senseScanning', 'Force Sense: active scanning', 'force', F, 'standard', fixed('forceSense'), { forceControl: 0.5, willpower: 0.4, forceKnowledge: 0.2 }, [level(10)]),
   act('barrierHold', 'Force Barrier hold', 'force', F, 'standard', fixed('forceBarrier'), { forceControl: 0.7, willpower: 0.5, endurance: 0.2 }, [known()]),
@@ -223,6 +223,10 @@ export const ACTIVITIES: readonly ActivityDef[] = [
   // The archetypes' starting drills: an ability nobody knows yet must be learnable in play.
   // Force Output has no bank entry: the generic ability drill pattern (D-106), always open.
   act('outputDrill', 'Force Output drill', 'force', F, 'standard', fixed('forceOutput'), { forceControl: 0.5, willpower: 0.3, forceSense: 0.2 }, ALWAYS),
+  // m9-force-rework (D-709): practising Force techniques; the hours go to the named technique, else the practice plan, at the source's
+  // rate (a teacher x1.0, a holocron or text x0.7, alone x0.3; a new technique needs a source, alone Basic only). Force Control trains
+  // with it as with the levitation drill.
+  act('techniquePractice', 'Force technique practice', 'force', F, 'standard', fixed('forceControl'), { forceSense: 0.3, willpower: 0.3 }, ALWAYS),
 
   // Meditation (0.05 / -0.5, restores mental)
   act('basicCentering', 'Basic centering', 'meditation', M, 'casual', fixed('meditation'), { willpower: 0.4, forceSense: 0.2, forceControl: 0.2 }, ALWAYS),

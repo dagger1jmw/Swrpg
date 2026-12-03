@@ -36,15 +36,8 @@ function buildLinks(): SynergyLink[] {
     add(a, b, 'variant');
     add(b, a, 'variant');
   }
-  for (const s of SKILLS) {
-    if (s.kind !== 'forceAbility') continue;
-    add('forceControl', s.id, 'forceControl');
-    if (s.sensory) add('forceSense', s.id, 'forceSense');
-    if (s.parent) {
-      add(s.parent, s.id, 'parentAbility');
-      add(s.id, s.parent, 'subAbility');
-    }
-  }
+  // Force abilities take no spillover since D-709 (m9-force-rework): they hold no XP; their strength is the discipline (which the
+  // core stats set) times the technique's step, so Force Control practice raises every known technique through the discipline.
   const phys = ['strength', 'agility', 'endurance'];
   for (const a of phys) for (const b of phys) add(a, b, 'physical');
   return [...links.values()];

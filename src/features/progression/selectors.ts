@@ -16,13 +16,19 @@ import type { StateOfMind, TierName } from '../../data/progression.config';
 import type { GameState } from '../../state/gameState';
 import { selectExactAge, selectSpeciesId, selectTrainingAge } from '../character/selectors';
 import { activeState, despairMult, griefMult, type TierBeat } from './progression';
+import { ABILITY_MAP, APPLICATION_BY_ID, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQUE_BY_ID, curriculumFor, type ApplicationDef, type Discipline, type TechniqueDef } from '../../data/forceTechniques';
+import { abilityLevelFrom, applicationOpen, disciplineLevel, firstUsePenalty, stepOf, techniqueStrength, techniqueTermLabel, type StepState } from '../../engine/forceTechniques';
 
 export const selectSkillXp = (s: GameState, id: string): number => s.progression.skills[id]?.xp ?? 0;
 export const selectRust = (s: GameState, id: string): number => s.progression.skills[id]?.rust ?? 0;
 export const selectNatural = (s: GameState, id: string): number => naturalLevel(id, selectSpeciesId(s), selectExactAge(s));
 
-/** Total exact level: trained XP plus the natural baseline (progression-numbers §11a). */
+/**
+ * Total exact level: trained XP plus the natural baseline (progression-numbers §11a). A Force ability's level is its technique's
+ * strength since D-709: the discipline its core stats give times the technique's step (an application: its base's, once open).
+ */
 export function selectLevelExact(s: GameState, id: string): number {
+  if (SKILL_BY_ID.get(id)?.kind === 'forceAbility') return selectAbilityLevel(s, id);
   const level = levelWithNatural(selectSkillXp(s, id), selectNatural(s, id));
   // The Force stats never pass the count's ceiling (D-704); XP past it earns nothing.
   return isCeiledSkill(id) ? Math.min(level, selectForceCeiling(s)) : level;
@@ -138,6 +144,14 @@ export interface SkillView {
 export function selectSkillViews(s: GameState): SkillView[] {
   const out: SkillView[] = [];
   for (const sk of SKILLS) {
+    // A Force ability (D-709): its derived strength, shown when known; it holds no XP of its own.
+    if (sk.kind === 'forceAbility') {
+      const exact = selectAbilityLevel(s, sk.id);
+      if (exact <= 0) continue;
+      const level = Math.floor(exact + 1e-9);
+      out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp: 0, xpTotal: xpForLevel(exact), levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural: 0, performance: exact, rust: 0, tier: tierOf(level), basics: 0 });
+      continue;
+    }
     const xp = selectSkillXp(s, sk.id);
     const natural = selectNatural(s, sk.id);
     const basics = selectTempleBasics(s, sk.id);
@@ -175,3 +189,95 @@ export function selectStyles(s: GameState): Record<string, number> {
 
 // The Train list (m8-fixes G6): what the path and the teachers at hand make available, for the UI.
 export { selectTrainOptions, type TrainOption } from './training';
+
+
+// ---- Force techniques (m9-force-rework, D-709; spec/force-techniques.md) ----
+
+/** A discipline's level from the core stats (section A). */
+export const selectDisciplineLevel = (s: GameState, d: Discipline): number => disciplineLevel(d, (stat) => selectLevelExact(s, stat));
+export const selectTechniqueHours = (s: GameState, id: string): number => s.progression.techniques?.[id]?.h ?? 0;
+const techniqueFloor = (s: GameState, id: string): number => s.progression.techniques?.[id]?.floor ?? 0;
+/** An application learned only from a teacher is open once taught (D-709: Electric Judgment). */
+const appKnown = (s: GameState, appId: string): boolean => APPLICATION_BY_ID.get(appId)?.lock?.kind !== 'taughtOnly' || (s.progression.appsTaught ?? []).includes(appId);
+
+const techniquePin = (s: GameState, id: string): number | undefined => s.progression.techniques?.[id]?.pin;
+
+/** A technique's strength now (section B); a dev pin (D-180) in its place. */
+export function selectTechniqueStrength(s: GameState, id: string): number {
+  const t = TECHNIQUE_BY_ID.get(id);
+  if (!t) return 0;
+  const pin = techniquePin(s, id);
+  if (pin !== undefined) return pin;
+  return techniqueStrength(selectDisciplineLevel(s, t.discipline), selectTechniqueHours(s, id), t.tier, techniqueFloor(s, id));
+}
+
+/** A Force ability skill's level (section F): what selectLevelExact returns for it. */
+export function selectAbilityLevel(s: GameState, skill: string): number {
+  const m = ABILITY_MAP[skill];
+  const tech = m ? (m.kind === 'technique' ? m.id : APPLICATION_BY_ID.get(m.id)!.base) : null;
+  const pin = tech ? techniquePin(s, tech) : undefined;
+  if (pin !== undefined) return m!.kind === 'application' && !appKnown(s, m!.id) ? 0 : pin;
+  return abilityLevelFrom(skill, (id) => selectTechniqueHours(s, id), (d) => selectDisciplineLevel(s, d), (id) => techniqueFloor(s, id), (id) => appKnown(s, id));
+}
+
+/** Whether an application is open now (section C): base known, threshold met, taught where it must be. */
+export function selectApplicationOpen(s: GameState, appId: string): boolean {
+  const a = APPLICATION_BY_ID.get(appId);
+  if (!a || !appKnown(s, appId)) return false;
+  const b = TECHNIQUE_BY_ID.get(a.base)!;
+  return applicationOpen(a, selectDisciplineLevel(s, b.discipline), selectTechniqueHours(s, b.id));
+}
+
+/** The first-use penalty on an application's roll (section C). */
+export const selectFirstUsePenalty = (s: GameState, appId: string): number => firstUsePenalty(s.progression.appUses?.[appId] ?? 0);
+
+/** The level term a roll names for an ability (D-708, D-709): "Push: Telekinesis 62 x practised 0.8". */
+export function selectAbilityTerm(s: GameState, skill: string): string {
+  const m = ABILITY_MAP[skill];
+  if (!m) return 'level';
+  const t = TECHNIQUE_BY_ID.get(m.kind === 'technique' ? m.id : APPLICATION_BY_ID.get(m.id)!.base)!;
+  const name = m.kind === 'technique' ? t.name : `${APPLICATION_BY_ID.get(m.id)!.name} (${t.name})`;
+  return techniqueTermLabel(name, t.discipline, selectDisciplineLevel(s, t.discipline), selectTechniqueHours(s, t.id), t.tier, techniqueFloor(s, t.id));
+}
+
+export interface TechniqueView {
+  id: string;
+  name: string;
+  tier: TechniqueDef['tier'];
+  kind: TechniqueDef['kind'];
+  hours: number;
+  step: StepState;
+  strength: number;
+  /** Applications open now. */
+  applications: string[];
+}
+export interface DisciplineView {
+  id: Discipline;
+  name: string;
+  level: number;
+  techniques: TechniqueView[];
+}
+
+/** The Character card's Force section (section G): each discipline's level and its known or started techniques. */
+export function selectDisciplineViews(s: GameState): DisciplineView[] {
+  const started = Object.entries(s.progression.techniques ?? {}).filter(([, t]) => t.h > 0).map(([id]) => id);
+  return DISCIPLINES.map((d) => {
+    const level = selectDisciplineLevel(s, d);
+    const techniques = started
+      .map((id) => TECHNIQUE_BY_ID.get(id))
+      .filter((t): t is TechniqueDef => t !== undefined && t.discipline === d)
+      .map((t) => {
+        const hours = selectTechniqueHours(s, t.id);
+        const apps = [...APPLICATION_BY_ID.values()].filter((a: ApplicationDef) => a.base === t.id && selectApplicationOpen(s, a.id)).map((a) => a.name);
+        return { id: t.id, name: t.name, tier: t.tier, kind: t.kind, hours, step: stepOf(hours, t.tier), strength: selectTechniqueStrength(s, t.id), applications: apps };
+      })
+      .sort((a, b) => b.hours - a.hours);
+    return { id: d, name: DISCIPLINE_NAMES[d], level, techniques };
+  });
+}
+
+/** The technique practice plan in force (section E): the player's, else the curriculum's weights. */
+export function selectTechniquePlan(s: GameState): Record<string, number> {
+  if (s.progression.techniquePlan && Object.keys(s.progression.techniquePlan).length) return { ...s.progression.techniquePlan };
+  return Object.fromEntries(curriculumFor(s.character.path, s.character.archetype).map((e) => [e.id, Math.round(e.weight * 10) / 10]));
+}

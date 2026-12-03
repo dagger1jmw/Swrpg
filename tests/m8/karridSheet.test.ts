@@ -60,7 +60,9 @@ describe("Darth Karrid's sheet", () => {
 
   it('no Force lightning before her fall, and some after it', () => {
     const fall = n.events!.find((e) => e.kind === 'fall')!.bby;
-    for (let b = 3664; b >= fall; b--) expect(at('darth-karrid', b)['forceLightning'], `${b}`).toBe(0);
+    // Strictly before the fall (canonFigureLevelsAt's beforeFall: bby > fall). In the fall year she is Sith, and since D-709 the Sith
+    // line carries the academies' Lightning, so the inclusive bound no longer held by the line's accident of having none.
+    for (let b = 3664; b > fall; b--) expect(at('darth-karrid', b)['forceLightning'], `${b}`).toBe(0);
     expect(at('darth-karrid', fall - 2)['forceLightning']!).toBeGreaterThan(0);
   });
 

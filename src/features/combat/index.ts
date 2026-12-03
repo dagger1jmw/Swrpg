@@ -2,6 +2,8 @@
 // combatStarted, the active duel, the player's beat actions, the NPC fates and the last fight's summary. Every roll is
 // the engine's (src/engine/duel.ts, combatForce.ts, sequence.ts); the AI only proposes that a fight starts, how it
 // ends without wounds (fled, surrendered, interrupted, truce), and which opponents are fighting an ally.
+import { ACTION_TECHNIQUE, APPLICATION_BY_ID, TECHNIQUE_BY_ID } from '../../data/forceTechniques';
+import { techniqueTermLabel } from '../../engine/forceTechniques';
 import { sparGroupLevel } from '../../engine/appliedExperience';
 import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
@@ -33,7 +35,7 @@ import { selectPath } from '../character/selectors';
 import { selectNow } from '../clock/selectors';
 import { selectFatigue, selectMaxVitality } from '../health/selectors';
 import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
-import { selectCI, selectLevelExact, selectPerformance, selectUsableLevel } from '../progression/selectors';
+import { selectAbilityTerm, selectApplicationOpen, selectCI, selectDisciplineLevel, selectFirstUsePenalty, selectLevelExact, selectPerformance, selectTechniqueHours, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
@@ -257,7 +259,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   // The exchanges for combat XP (m9-tune2): the gap from rested levels, the run against one opponent (a long close run pays more),
   // the track, good form, strain and pushing through.
   const exchanges = fightExchanges(duel.log, { skillAt: (i) => active.exchangeSkills[i] ?? duel.a.skillId, boutLengths: active.session?.bouts.map((x) => x.exchanges) ?? [], willpower: duel.a.willpower });
-  const forceUses = duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser }));
+  const forceUses = duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind }));
   // A spar with several partners counts as one at the strongest's level + 10 per extra (D-163); otherwise the largest gap.
   // An opponent who fought an ally the whole time (D-212) is not the player's: no gap, no heroic act, no fate.
   const faced = duel.opponents.filter((o) => !(o.engagedElsewhere && !o.out));
@@ -1389,11 +1391,29 @@ function fightingFormLevel(s: GameState): number {
   return duel ? selectLevelExact(s, duel.a.skillId) : 0;
 }
 
+/** A Force action's roll term (D-709): the application's name on its base's discipline and step. */
+function actionTerm(s: GameState, a: ForceActionKind): string {
+  const m = ACTION_TECHNIQUE[a];
+  if (m?.kind !== 'application') return selectAbilityTerm(s, FORCE_ACTION_ABILITY[a]);
+  const app = APPLICATION_BY_ID.get(m.id)!;
+  const base = TECHNIQUE_BY_ID.get(app.base)!;
+  return techniqueTermLabel(`${app.name} (${base.name})`, base.discipline, selectDisciplineLevel(s, base.discipline), selectTechniqueHours(s, base.id), base.tier);
+}
+
 /** The player's Force levels for actions and sequences (CI from progression). */
 function forceProfile(s: GameState) {
   return {
-    levelOf: (a: ForceActionKind) => selectLevelExact(s, FORCE_ACTION_ABILITY[a]),
+    // An application not open yet (its threshold, D-709) reads 0: the action is not known.
+    levelOf: (a: ForceActionKind) => {
+      const m = ACTION_TECHNIQUE[a];
+      return m?.kind === 'application' && !selectApplicationOpen(s, m.id) ? 0 : selectLevelExact(s, FORCE_ACTION_ABILITY[a]);
+    },
     ciOf: (a: ForceActionKind) => selectCI(s, FORCE_ACTION_ABILITY[a]),
+    termOf: (a: ForceActionKind) => actionTerm(s, a),
+    firstUsePenaltyOf: (a: ForceActionKind) => {
+      const m = ACTION_TECHNIQUE[a];
+      return m?.kind === 'application' ? selectFirstUsePenalty(s, m.id) : 0;
+    },
     forceOutput: selectLevelExact(s, 'forceOutput'),
     // Feints and taunts: d20 + Charisma, Intelligence or form level / 10 (rolls §5); the form is the one fought with now.
     trickLevel: Math.max(selectLevelExact(s, 'charisma'), selectLevelExact(s, 'intelligence'), fightingFormLevel(s)),

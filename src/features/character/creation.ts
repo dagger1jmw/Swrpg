@@ -9,9 +9,12 @@ import { orderHomelessAt, orderSeatAt } from '../../data/orderSeats';
 import { playerDroidRefusal } from '../../engine/droids';
 import { STUB_INSTRUCTOR_LEAD, STUB_MASTER_LEAD } from '../../data/stubs';
 import { gainE, sparringE } from '../../engine/appliedExperience';
-import { ARCHETYPE_BY_ID, ARCHETYPE_FORCE_ABILITIES, NPC_ARCHETYPES, ORDER_TACTICS_PACE, PATH_ARCHETYPES, PATH_START_RANGE, focusShares, mainShareOf, type ArchetypeDef, type CharacterPath, type Phase } from '../../data/archetypes';
+import { ARCHETYPE_BY_ID, NPC_ARCHETYPES, ORDER_TACTICS_PACE, PATH_ARCHETYPES, PATH_START_RANGE, focusShares, mainShareOf, type ArchetypeDef, type CharacterPath, type Phase } from '../../data/archetypes';
 import { BUDGET, CAREER_YOUTH_TO, FORM_TRANSFER_SHARE, LONG_LIFE, K, TALENT_COST, TALENT_POINTS, TRAINING_DAYS_PER_YEAR, type TalentLevel } from '../../data/progression.config';
-import { orderHoursAt } from '../../data/orderRequirements';
+import { ORDER_REQUIREMENTS, blockHours, orderHoursAt, type RequirementBlock } from '../../data/orderRequirements';
+import { ACTIVITY_BY_ID } from '../../data/activities';
+import { ABILITY_MAP, APPLICATION_BY_ID, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, curriculumFor, type CurriculumPhase, type Discipline } from '../../data/forceTechniques';
+import { abilityLevelFrom, disciplineLevels, splitCurriculum } from '../../engine/forceTechniques';
 import { INITIATE_CURRICULUM, closedFormCurriculum } from '../../data/initiateCurriculum';
 import { interp } from '../../engine/interp';
 import { AVERAGE_RANK_AGES, KNIGHT_TRIALS, RANK_BY_ID, RANK_PHASE, type RankDef } from '../../data/rankMinimums';
@@ -73,6 +76,11 @@ export interface CreationInput {
   /** NPC generation: skip the talent limit and the rank-minimum validation (levels are what they are). */
   npc?: boolean;
   /**
+   * Skip the Force techniques and the ability levels they give (D-709): for callers that read only forms and core stats (the
+   * Initiate population, run for every generated peer, every day). The core levels are the same either way.
+   */
+  noForceKit?: boolean;
+  /**
    * NPC generation: the real ages the Padawan and Knight phases start, from a canon figure's rank spans (D-414: rank
    * spans shape the curve). Absent = the rank's average ages (phaseAges). Infinity = not reached.
    */
@@ -117,6 +125,8 @@ export interface CreationResult {
   /** Starting applied experience per form group and combat integration per combat Force ability (character-creation §2; M5). */
   startingE: Record<string, { E: number; eSpar: number }>;
   startingCI: Record<string, { CI: number; ciSpar: number }>;
+  /** Starting Force technique practice hours (D-709): the Order's curriculum share, closed form. */
+  startingTechniques: Record<string, number>;
   /** Preview: total levels (natural baseline included) for every skill above 0. */
   levels: Record<string, number>;
   /** Highest phase pace x multiplier used (must stay <= 4.0). */
@@ -229,6 +239,19 @@ export function fillFactor(phase: Phase, from: number, to: number): number {
   return sum / steps / REFERENCE_FILL_HOURS;
 }
 
+/**
+ * The Order Force-group blocks' hours of a requirement row at a Human-equivalent age (the curriculum share's base, D-709). Each
+ * row's Force blocks are filtered once: the population selectors run creation for every generated peer, every day.
+ */
+const FORCE_BLOCKS = new Map<string, readonly RequirementBlock[]>();
+function forceBlockHours(row: string, x: number): number {
+  let blocks = FORCE_BLOCKS.get(row);
+  if (!blocks) FORCE_BLOCKS.set(row, (blocks = (ORDER_REQUIREMENTS[row] ?? []).filter((b) => ACTIVITY_BY_ID.get(b.activityId)?.group === 'force')));
+  let sum = 0;
+  for (const b of blocks) sum += blockHours(b, x);
+  return sum;
+}
+
 /** Default focus shares for an archetype (main 0.5 of the Knight+ / career fill, D-41; or its own, D-516), forms pooled. */
 export function defaultFocus(a: ArchetypeDef): Record<string, number> {
   return poolWeights(focusShares(a.weights, a.main, mainShareOf(a)));
@@ -287,6 +310,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     startingXp: {},
     startingE: {},
     startingCI: {},
+    startingTechniques: {},
     levels: {},
     maxPace: 0,
     focusWeights: {},
@@ -332,9 +356,8 @@ export function computeCreation(input: CreationInput): CreationResult {
   const keysBySkill = new Map<string, string>();
   for (const ph of phaseKeys) for (const key of Object.keys(a.paces[ph] ?? {})) if (SKILL_BY_ID.has(key) && !keysBySkill.has(key)) keysBySkill.set(key, key);
   for (const key of Object.keys(focus)) if (key !== FORMS_KEY && SKILL_BY_ID.has(key) && !keysBySkill.has(key)) keysBySkill.set(key, key);
-  // Order-trained Force abilities (D-191): a share of the parent stat's pace; an ability the archetype measures stays measured.
-  const derived = ARCHETYPE_FORCE_ABILITIES[a.id] ?? {};
-  for (const id of Object.keys(derived)) if (SKILL_BY_ID.has(id) && !keysBySkill.has(id)) keysBySkill.set(id, id);
+  // Force abilities hold no XP since D-709 (m9-force-rework): their levels come from technique steps and the disciplines below.
+  for (const id of [...keysBySkill.keys()]) if (SKILL_BY_ID.get(id)?.kind === 'forceAbility') keysBySkill.delete(id);
   // The Order's Tactics (m8-audit A2): a row on top for the Jedi and Sith lines, with its own war-year pace; a measured row stays.
   const orderTactics = (input.path === 'jedi' || input.path === 'sith') && !ages.onePhase && !keysBySkill.has('tactics');
   if (orderTactics) keysBySkill.set('tactics', 'tactics');
@@ -352,6 +375,8 @@ export function computeCreation(input: CreationInput): CreationResult {
   // The ends of the rank phases lived, for Force Sense's closed form (D-495).
   const stretchEnds = [...new Set([hAges.padawanAge, hAges.knightAge, h].filter((x) => x > hStart && x <= h))].sort((x, y) => x - y);
   const stretch: { forceSense?: number[]; forceControl?: number[] } = {};
+  // Force Output's trained XP at a training age (Lightning's gate in the curriculum, D-709).
+  let outputAt: ((age: number) => number) | null = null;
   // Focus sliders move a phase's pace by Delta share x the Knight+ pace per share (D-105), scaled by the phase's share
   // of fill hours (D-115: the Order-fixed phases move by their fill only).
   const ownPace = (key: string, ph: Phase): number => Math.max(0, (a.paces[ph]?.[key] ?? 0) + ((focus[key] ?? 0) - (def[key] ?? 0)) * perShare * fill[ph]);
@@ -360,12 +385,11 @@ export function computeCreation(input: CreationInput): CreationResult {
   const fillYouth = youth ? fillFactor('knight', hStart, Math.min(h, CAREER_YOUTH_TO)) : 0;
   const ownYouth = (key: string): number => Math.max(0, (youth?.[key] ?? 0) + ((focus[key] ?? 0) - (def[key] ?? 0)) * perShare * fillYouth);
   for (const [skill, key] of keysBySkill) {
-    const d = a.paces.knight?.[key] !== undefined || a.paces.padawan?.[key] !== undefined || a.paces.initiate?.[key] !== undefined ? undefined : derived[key];
     // The daily-life blocks (D-427) are in the measured paces since D-431 (measured on the day loop with them).
     const tacticsRow = orderTactics && key === 'tactics';
-    const pace = (ph: Phase): number => (tacticsRow ? (ph === 'initiate' ? 0 : ORDER_TACTICS_PACE[ph]) + ownPace(key, ph) : d ? d.share * ownPace(d.of, ph) : ownPace(key, ph));
+    const pace = (ph: Phase): number => (tacticsRow ? (ph === 'initiate' ? 0 : ORDER_TACTICS_PACE[ph]) + ownPace(key, ph) : ownPace(key, ph));
     const mult = talentMult(talents, skill, forceCount) * crossTalentMult(talents, skill, forceCount) * speciesLearning(species.id, skill) * (input.variance?.(skill) ?? 1) * (ownWillpower && skill === 'willpower' ? (NPC_WILLPOWER_PACE[a.id] ?? 1) : 1);
-    const youthPace = youth ? (d ? d.share * ownYouth(d.of) : ownYouth(key)) : undefined;
+    const youthPace = youth ? ownYouth(key) : undefined;
     const phases = phasesFor({ initiate: pace('initiate'), padawan: pace('padawan'), knight: pace('knight'), ...(youthPace !== undefined ? { youth: youthPace } : {}) }, hAges, ages.onePhase);
     for (const ph of phases) if (ph.to > hStart && ph.from < h) maxPace = Math.max(maxPace, Math.min(4, ph.pace * mult));
     const row = CATEGORY_RULES[SKILL_BY_ID.get(skill)!.category].ageRow;
@@ -374,6 +398,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     const trained = trainedAt(h, warYears);
     if (trained > 0) startingXp[skill] = trained;
     if (skill === 'forceSense' || skill === 'forceControl') stretch[skill] = stretchEnds.map((x) => trainedAt(x, x === h ? warYears : 0));
+    if (skill === 'forceOutput') outputAt = (x) => trainedAt(x, 0);
   }
   // Force Sense keeps pace with Force Control for every Force user (D-495): the loop's rule in closed form.
   if (input.path !== 'career' && stretch.forceControl) {
@@ -438,6 +463,54 @@ export function computeCreation(input: CreationInput): CreationResult {
     for (const stat of PHYSICAL_STATS) if (levels[stat]) levels[stat] = Math.min(levels[stat] * (1 - ageLoss(stat, body)), bodyCapAt(species.id, stat, body));
   }
 
+  // Force techniques (D-709): the Order's curriculum share of the trainee rows' Force blocks, by phase, closed form; then every
+  // ability's level is its technique's strength on the disciplines the core levels give. Outside the Force: none (D-447).
+  const startingTechniques: Record<string, number> = {};
+  const insideForce = !(input.outsideForce ?? isOutsideForce(input.speciesId));
+  if (!input.noForceKit && insideForce && (input.path === 'jedi' || input.path === 'sith') && !ages.onePhase) {
+    const curriculum = curriculumFor(input.path, a.id);
+    const rows: Record<CurriculumPhase, string> = input.path === 'sith' ? { initiate: 'acolyte', padawan: 'apprentice' } : { initiate: 'initiate', padawan: 'padawan' };
+    const outputNatural = naturalLevel('forceOutput', species.id, age);
+    const lightningOpen = (x: number): boolean => input.path === 'sith' && outputAt !== null && levelWithNatural(outputAt(x), outputNatural) >= LIGHTNING_MIN_OUTPUT;
+    // The split's weights are fixed within a phase except for Lightning's gate, so the hours are summed with the gate open
+    // and closed and each sum split once (the split is linear: the same result as splitting every step).
+    const span = (phase: CurriculumPhase, from: number, to: number): void => {
+      const dt = 0.25;
+      let gated = 0;
+      let open = 0;
+      let ageAt = ageFromTraining(species, from);
+      for (let x = from; x < to - 1e-9; x += dt) {
+        const x1 = Math.min(to, x + dt);
+        const mid = (x + x1) / 2;
+        const ageNext = ageFromTraining(species, x1);
+        const realYears = ageNext - ageAt;
+        ageAt = ageNext;
+        const hours = forceBlockHours(rows[phase], mid) * ORDER_TECHNIQUE_SHARE * TRAINING_DAYS_PER_YEAR * realYears;
+        if (lightningOpen(mid)) open += hours;
+        else gated += hours;
+      }
+      const add = (split: Record<string, number>): void => {
+        for (const [id, hh] of Object.entries(split)) startingTechniques[id] = (startingTechniques[id] ?? 0) + hh;
+      };
+      add(splitCurriculum(open, curriculum, phase));
+      add(splitCurriculum(gated, curriculum, phase, (id) => id !== 'lightning'));
+    };
+    span('initiate', hStart, Math.min(h, hAges.padawanAge));
+    span('padawan', Math.max(hStart, hAges.padawanAge), Math.min(h, hAges.knightAge));
+  }
+  // Each discipline once (the population selectors run creation for every generated peer, every day).
+  const discs = disciplineLevels((stat) => levels[stat] ?? 0);
+  const disc = (d: Discipline): number => discs[d];
+  const hasTechniques = Object.values(startingTechniques).some((h) => h > 0);
+  // A Jedi NPC never takes a dark power or a dark use (a choke on a person); the player's selectors show every open use (the deed follows it).
+  const darkUse = (skill: string): boolean => SKILL_BY_ID.get(skill)?.side === 'dark' || (ABILITY_MAP[skill]?.kind === 'application' && APPLICATION_BY_ID.get(ABILITY_MAP[skill]!.id)?.darkOnPerson === true);
+  for (const skill of Object.keys(ABILITY_MAP)) {
+    if (!hasTechniques) break;
+    if (input.npc && input.path === 'jedi' && darkUse(skill)) continue;
+    const lv = abilityLevelFrom(skill, (id) => startingTechniques[id] ?? 0, disc, () => 0, (id) => APPLICATION_BY_ID.get(id)?.lock?.kind !== 'taughtOnly');
+    if (lv > 0) levels[skill] = lv;
+  }
+
   // The highest form: every "main form" minimum reads it (D-118).
   let highestForm: { id: string; level: number } | null = null;
   for (const f of FORM_IDS) if ((levels[f] ?? 0) > (highestForm?.level ?? 0)) highestForm = { id: f, level: levels[f]! };
@@ -467,7 +540,7 @@ export function computeCreation(input: CreationInput): CreationResult {
   }
   const real = (from: number, to: number): number => (to > from ? ageFromTraining(species, to) - ageFromTraining(species, from) : 0);
   const facts = backstory(input, a, rankDef, h, storyException, unmet, { padawanPlan, knightPlan, mainFormId, hasForms });
-  const applied = startingApplied({ real, path: input.path, startAge: hStart, age: h, ages, warYears, startingXp, phaseEnd });
+  const applied = startingApplied({ real, path: input.path, startAge: hStart, age: h, ages, warYears, startingXp, abilities: Object.keys(levels).filter((k) => SKILL_BY_ID.get(k)?.kind === 'forceAbility'), phaseEnd });
   return {
     ok: unmet.length === 0 || storyException,
     errors,
@@ -478,6 +551,7 @@ export function computeCreation(input: CreationInput): CreationResult {
     startingXp,
     startingE: applied.E,
     startingCI: applied.CI,
+    startingTechniques,
     levels,
     maxPace,
     focusWeights,
@@ -505,6 +579,8 @@ function startingApplied(i: {
   ages: { padawanAge: number; knightAge: number; onePhase: boolean };
   warYears: number;
   startingXp: Record<string, number>;
+  /** The Force abilities known at creation (D-709: they hold no XP; CI reads this list). */
+  abilities: readonly string[];
   /** The highest form level at the end of the Initiate and Padawan years (D-163). */
   phaseEnd: { initiate: number; padawan: number };
 }): { E: Record<string, { E: number; eSpar: number }>; CI: Record<string, { CI: number; ciSpar: number }> } {
@@ -534,7 +610,7 @@ function startingApplied(i: {
     if (def?.kind === 'form') E[def.formGroup ?? id] = { ...e };
   }
   const CI: Record<string, { CI: number; ciSpar: number }> = {};
-  if (i.warYears > 0) for (const id of Object.keys(i.startingXp)) {
+  if (i.warYears > 0) for (const id of i.abilities) {
     const def = SKILL_BY_ID.get(id);
     if (def?.kind !== 'forceAbility' || def.forceUse === 'nonCombat') continue;
     let c = 0;

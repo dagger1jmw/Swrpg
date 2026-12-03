@@ -87,7 +87,8 @@ describe('item 1, 3: the ceiling curve', () => {
   });
   it('the player\'s Force stats never pass it; other skills and Force abilities are not held', () => {
     const s0 = base();
-    const s = { ...s0, progression: { ...s0.progression, skills: { ...s0.progression.skills, forceControl: { xp: xpForLevel(135), rust: 0, lastPracticedDay: null }, telekinesis: { xp: xpForLevel(135), rust: 0, lastPracticedDay: null } } } } as GameState;
+    // m9-force-rework (D-709): an ability's level is its technique's strength; an old save's kept level (the floor) is not held by the ceiling.
+    const s = { ...s0, progression: { ...s0.progression, skills: { ...s0.progression.skills, forceControl: { xp: xpForLevel(135), rust: 0, lastPracticedDay: null } }, techniques: { moveObject: { h: 2400, floor: 135 } } } } as GameState;
     expect(selectForceCeiling(s)).toBe(120);
     expect(selectLevelExact(s, 'forceControl')).toBe(120);
     expect(selectLevelExact(s, 'telekinesis')).toBeCloseTo(135, 6);

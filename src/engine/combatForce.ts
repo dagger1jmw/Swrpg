@@ -251,6 +251,10 @@ export interface ForceActionInput {
    * least at the strike. Applied here, before the record is written, so the card and the track agree (pass 1 issue 16).
    */
   firstUse?: boolean;
+  /** The level's named term (D-708, D-709): "Push: Telekinesis 62 x practised 0.8"; absent = "level". */
+  levelLabel?: string;
+  /** An application's first-use penalty on the roll (D-709), negative; absent = none. */
+  appPenalty?: number;
 }
 
 /** One minion struck by a thrown saber (D-193). */
@@ -365,8 +369,8 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       group: asObject ? 'object' : group,
       level: ci.effectiveLevel,
       // The skill and the combat-integration cut, named (m9-adaptation A1).
-      levelTerms: [{ source: 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
-      modifiers: input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : [],
+      levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
+      modifiers: [...(input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : []), ...(input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : [])],
       target: asObject ? null : tgt,
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
       negated: ctx.forceNegated === true,

@@ -17,7 +17,10 @@ import { jared } from './_jared';
 
 const P = (skillId: string, weight = 2) => ({ skillId, weight });
 const PRIORITIES = [P('telekinesis'), P('forcePush'), P('forceJump'), P('forceSpeed'), P('mindTrick'), P('ataru', 3), P('meditation'), P('djemSo')];
-const POWERS = ['telekinesis', 'forcePush', 'forceJump', 'forceSpeed', 'mindTrick'];
+// m9-force-rework (D-709): Force Speed is a Moderate technique this young Initiate has not been taught; alone it cannot be started
+// (self-discovery opens Basic techniques only), so the routine refuses it with that reason instead of training it.
+const POWERS = ['telekinesis', 'forcePush', 'forceJump', 'mindTrick'];
+const UNTAUGHT = ['forceSpeed'];
 const routine = (effort: 'easy' | 'standard' | 'push', lockedBlocks: unknown[] = []) => ({ priorities: PRIORITIES, effort, daysPerWeek: 6, wakeSecond: 6 * 3600, sleepHours: 8, lockedBlocks, masterRef: null, fillSource: null });
 
 /** Hours trained per skill over `days` days of the real day loop (interruptions resumed, as the player does). */
@@ -56,7 +59,7 @@ describe('B3: an Initiate’s routine priorities', () => {
   it('standard (the default effort): priorities should get some time in 60 days', async () => {
     const s = (await jared('b3')).state;
     const { hours } = hoursOver(s, routine('standard'), 60);
-    const none = PRIORITIES.map((p) => p.skillId).filter((id) => !(hours[id]! > 0));
+    const none = PRIORITIES.map((p) => p.skillId).filter((id) => !UNTAUGHT.includes(id) && !(hours[id]! > 0));
     expect(none, `no hours in 60 days: ${none.join(', ')}; hours: ${JSON.stringify(hours)}`).toEqual([]);
   });
 
@@ -72,5 +75,16 @@ describe('B3: an Initiate’s routine priorities', () => {
     const pv = previewRoutine(REGISTRY, s, routine('easy') as never);
     const planned = pv.typicalDay.filter((x) => x.kind === 'train').reduce((a, x) => a + x.hours, 0);
     expect(planned, `budget ${pv.budget} h, planned ${planned} h`).toBeLessThanOrEqual(pv.budget);
+  });
+});
+
+describe('B3 after m9-force-rework (D-709)', () => {
+  it('an untaught Moderate technique in the priorities is refused alone, with the reason', async () => {
+    let s = (await jared('b3')).state;
+    s = applyEvents(REGISTRY, s, [{ type: 'routineSet', routine: routine('standard') }], { source: 'player' }).state;
+    const run = advanceByRoutine(REGISTRY, s, { untilAbs: (s.clock.now.day + 10) * 86_400, reason: 'montage', jump: true });
+    const refused = run.days.flatMap((d) => d.sessions).filter((x) => x.skillId === 'forceSpeed' && x.refused);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused[0]!.refused).toMatch(/cannot be found alone/);
   });
 });

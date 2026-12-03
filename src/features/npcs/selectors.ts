@@ -1,3 +1,5 @@
+import { ABILITY_MAP, CANON_UNLISTED_STEP, TECHNIQUE_BY_ID } from '../../data/forceTechniques';
+import { abilityLevelFrom, disciplineLevel, stepHours } from '../../engine/forceTechniques';
 import { isDying, isIncapacitated, type Wound } from '../../engine/wounds';
 import { withForceSpeed } from '../../data/canon/sheetScale';
 import { uniqueAliasMatch } from '../../engine/aliases';
@@ -238,9 +240,27 @@ export function canonLevelsOffLine(canon: CanonNpc, offDay: number, today: numbe
   return canonLevelsDiverged(canonFigureLevelsAt(canon, left, offDay), onCourse, course.growthAt, canonDeps(canon, today, left).growthAt, left, nowBby, course.retentionAt);
 }
 
+/**
+ * A sheet's unlisted powers (m9-force-rework, D-709, section F): a power no anchor lists, that the figure's line knows, is derived from
+ * the sheet's own core stats at "practised" (its discipline x 0.8), and never under the Average's line (D-494). A listed power keeps its value.
+ */
+export function withDerivedPowers(canon: Pick<CanonNpc, 'anchors'>, levels: Readonly<Record<string, number>>): Record<string, number> {
+  const out = { ...levels };
+  if (!canon.anchors.length) return out;
+  const listed = new Set(canon.anchors.flatMap((a) => Object.keys(a.levels)));
+  const disc = (d: Parameters<typeof disciplineLevel>[0]): number => disciplineLevel(d, (stat) => levels[stat] ?? 0);
+  const practisedHours = (id: string): number => stepHours(TECHNIQUE_BY_ID.get(id)!.tier)[CANON_UNLISTED_STEP];
+  for (const skill of Object.keys(ABILITY_MAP)) {
+    if (listed.has(skill) || !((levels[skill] ?? 0) > 0)) continue;
+    // Never under the generator's line (D-494: the line is the floor of what a sheet leaves unset).
+    out[skill] = Math.max(levels[skill] ?? 0, abilityLevelFrom(skill, practisedHours, disc));
+  }
+  return out;
+}
+
 /** A canon figure's levels at a date from its anchors (D-414), outside a campaign (tools and tests). */
 export function canonFigureLevelsAt(canon: CanonNpc, bby: number, today: number): Record<string, number> {
-  const levels = { ...withForceSpeed(canon, canon.archetype, canonLevelsAt(canon, bby, canonDeps(canon, today))) };
+  const levels = withDerivedPowers(canon, withForceSpeed(canon, canon.archetype, canonLevelsAt(canon, bby, canonDeps(canon, today))));
   return beforeFall(canon, bby) ? withoutDarkPowers(levels) : levels;
 }
 

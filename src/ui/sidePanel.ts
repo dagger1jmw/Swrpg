@@ -22,7 +22,7 @@ import type { ReviewItem } from '../features/memory/selectors';
 import { traitsOf } from '../data/speciesTraits';
 import { selectCharacter, selectPlannedMainForm } from '../features/character/selectors';
 import { selectFatigue } from '../features/health/selectors';
-import { selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
+import { selectAbilityTerm, selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
 import { dateFromAbsDay, formatClock, formatDate, timeOfDayLabel } from '../engine/calendar';
 import { selectAgeWords, selectBirthDay, selectCharacterName } from '../features/character/selectors';
@@ -43,6 +43,7 @@ import { selectTraitRows, selectTraitsEmptyNote } from '../features/traits/selec
 import { KNIGHT_TRIAL_IDS, TRIALS, type TrialId } from '../data/ranks.config';
 import { selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
 import { el } from './dom';
+import { forceDisciplinesCard, techniquePracticeRows } from './forceCard';
 import { renderPossessions } from './possessionsTab';
 import { renderTactics } from './tacticsTab';
 
@@ -139,7 +140,14 @@ function meter(label: string, f: number, cap: number, word: string): HTMLElement
   return el('div', { class: 'meter-row' }, [el('span', { class: 'k', text: label }), bar, el('span', { class: 'meter-text', text: `${num(f * cap)} / ${num(cap)} · ${word}` })]);
 }
 
-function skillRow(v: SkillView): HTMLElement {
+function skillRow(v: SkillView, s?: GameState): HTMLElement {
+  // A Force ability (D-709) holds no XP: its line names the discipline and the step it comes from.
+  if (v.kind === 'forceAbility' && s)
+    return el('div', { class: 'skill-row' }, [
+      el('span', { class: 'skill-name', text: v.name }),
+      el('span', { class: 'skill-level', text: String(v.level) }),
+      el('span', { class: 'skill-tier hint', text: selectAbilityTerm(s, v.id) }),
+    ]);
   // Real numbers: level, total XP / XP the next level needs, rust (the bar shows the same progress).
   const span = Math.max(1e-9, v.nextXp - v.levelXp);
   const progress = Math.min(1, Math.max(0, (v.xpTotal - v.levelXp) / span));
@@ -254,6 +262,7 @@ function routineCard(p: SidePanelProps): HTMLElement {
   return el('div', { class: 'card train' }, [
     el('div', { class: 'card-title' }, [el('strong', { text: 'Routine' }), el('span', { class: 'rel', text: `${r.effort}, ${Math.round(r.daysPerWeek * 10) / 10} days a week` })]),
     el('div', { class: 'hint', text: prios }),
+    ...techniquePracticeRows(p.state, (events) => p.playerEvents(events), p.busy),
     p.state.routines.suggested ? el('div', { class: 'warn-line', text: 'The story suggested a routine: open the editor to accept or dismiss it.' }) : null,
     el('div', { class: 'train-row' }, [btn]),
   ]);
@@ -404,7 +413,8 @@ function character(p: SidePanelProps): HTMLElement[] {
     ...ordersCard(p),
     routineCard(p),
     trainPanel(p),
-    ...byCat.map((g) => el('div', { class: 'card skills' }, [el('div', { class: 'card-title' }, [el('strong', { text: CATEGORY_LABEL[g.cat] ?? g.cat })]), ...g.rows.map(skillRow)])),
+    ...byCat.map((g) => el('div', { class: 'card skills' }, [el('div', { class: 'card-title' }, [el('strong', { text: CATEGORY_LABEL[g.cat] ?? g.cat })]), ...g.rows.map((v) => skillRow(v, s))])),
+    ...[forceDisciplinesCard(s)].filter((x): x is HTMLElement => x !== null),
     el('div', { class: 'card' }, [
       kv('Born', formatDate(selectBirthDay(s))),
       kv('Now', `${formatDate(now.day)}, ${formatClock(now.second)} (${timeOfDayLabel(now.second)})`),

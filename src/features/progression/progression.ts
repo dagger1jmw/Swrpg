@@ -24,6 +24,15 @@ export const paceSkillStoreSchema = z.object({
   dh: z.array(z.number().min(0)),
 });
 
+/** One technique's practice (D-709). */
+export const techniqueStateSchema = z.object({
+  h: z.number().min(0),
+  floor: z.number().min(0).max(300).optional(),
+  /** The dev sandbox's exact strength (D-180 /set, test campaigns only): read in place of discipline x step. */
+  pin: z.number().min(0).max(300).optional(),
+});
+export type TechniqueState = z.infer<typeof techniqueStateSchema>;
+
 export const stateOfMindSchema = z.object({
   kind: z.enum(STATES_OF_MIND),
   intensity: z.number().int().min(1).max(3),
@@ -107,12 +116,23 @@ export const progressionSliceSchema = z.object({
   socialToday: z.number().int().min(0).optional(),
   /** XP from play before M credited today per source and skill, for the daily caps (m8-skills, D-513). Reset at midnight. */
   playToday: z.record(z.string(), z.number().min(0)).optional(),
+  /**
+   * Force techniques (m9-force-rework, D-709): per base or separate technique, the practice hours (source-weighted) and, for a
+   * technique converted from an old save, the old ability level it never drops under while known. Ability skills hold no XP since.
+   */
+  techniques: z.record(z.string(), techniqueStateSchema).optional(),
+  /** Uses of each application so far (D-709: the first-use penalty fades over about 5). */
+  appUses: z.record(z.string(), z.number().int().min(0)).optional(),
+  /** Applications learned only from a teacher (Electric Judgment) that the character was taught. */
+  appsTaught: z.array(z.string()).optional(),
+  /** The player's technique practice plan (D-709): weights by technique id; absent = the curriculum's. */
+  techniquePlan: z.record(z.string(), z.number().min(0).max(100)).optional(),
 });
 export type ProgressionSlice = z.infer<typeof progressionSliceSchema>;
 
 export const EMPTY_TODAY: DayTrainingState = { hoursByActivity: {}, postWindow: 0, lastPhysicalHeavy: false, meditationHours: 0, trainingHours: 0 };
 
-export function emptyProgression(day: number, startingXp: Readonly<Record<string, number>> = {}): ProgressionSlice {
+export function emptyProgression(day: number, startingXp: Readonly<Record<string, number>> = {}, startingTechniques: Readonly<Record<string, number>> = {}): ProgressionSlice {
   const skills: Record<string, SkillState> = {};
   for (const [id, xp] of Object.entries(startingXp)) if (xp > 0) skills[id] = { xp, rust: 0, lastPracticedDay: day };
   return {
@@ -136,6 +156,7 @@ export function emptyProgression(day: number, startingXp: Readonly<Record<string
     bankReleaseUntil: null,
     reviewBuff: null,
     lastReviewDay: null,
+    techniques: Object.fromEntries(Object.entries(startingTechniques).filter(([, h]) => h > 0).map(([id, h]) => [id, { h }])),
   };
 }
 

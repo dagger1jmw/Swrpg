@@ -1,0 +1,254 @@
+# Force techniques: disciplines, steps and applications (m9-force-rework)
+
+Jared, 3 Dec 2026. Decision: D-709. Answers `docs-v2/reports/m9-force-audit.md`. Data: `src/data/forceTechniques.ts`. Math: `src/engine/forceTechniques.ts`. Selectors: `src/features/progression/selectors.ts` (Force techniques block). Tests: `tests/m9/forceTechniques.test.ts`.
+
+Every number below is invented, to tune. The targets come from the audit's findings; the tests pin the rules, not the numbers.
+
+## 1. The model in one paragraph
+
+The core stats (Force Control, Force Output, Force Sense, Willpower) train as before. Six **disciplines** are derived from them; nothing trains a discipline directly. A **technique** is learned in **steps** by practice hours. Its strength is the discipline level times the step factor, so every known technique rises when the core stats rise. An **application** has no training of its own: it needs its base technique known and the base's discipline at a threshold. **Separate techniques** have their own steps on their own discipline and are mostly locked. The 16 Force ability skills stay in the skill list (combat, canon sheets and prompts read them), but they hold no XP: each one's level is its technique's strength, or its application's base strength once the application is open.
+
+## 2. Disciplines (section A)
+
+| Discipline | Level |
+|---|---|
+| Telekinesis | 0.6 Force Control + 0.4 Force Output |
+| Self (body and self-control) | 0.8 Force Control + 0.2 Force Output |
+| Healing | 0.6 Force Control + 0.4 Force Sense |
+| Sense | Force Sense |
+| Mind | 0.6 Force Sense + 0.4 Willpower |
+| Energy | 0.6 Force Output + 0.4 Force Control |
+
+The core stats are read as the selectors give them, with the count's ceiling (D-704) applied.
+
+## 3. Steps (section B)
+
+| Step | Strength factor | Hours to reach it (Basic) |
+|---|---|---|
+| learning | 0 (cannot be used) | 0 |
+| known | 0.6 | 40 |
+| practised | 0.8 | 200 |
+| mastered | 1.0 | 800 |
+| specialist | rises smoothly from 1.0 to 1.1 | a further 1,600 h past mastered |
+
+- **Tier multiplier on the hours:** Basic x1, Moderate x1.5, Complex x2, Advanced x4 (the catalog tiers).
+- **Steps are discrete** below mastered, as the brief sets. The specialist step is smooth. A smooth curve through all the steps is possible if wanted (CLAUDE.md rule 7); it is not proposed here.
+- **Sources** (hours count at this rate): a teacher (master, Temple instructors, Academy) x1.0; a holocron or text x0.7; alone x0.3.
+- **Starting a technique** (any hours while still "learning") needs a source that may teach it:
+  - Self-discovery opens Basic techniques only.
+  - A rare technique needs a teacher or record that has it.
+  - Sith sorcery needs Sith texts, holocrons or a Sith teacher.
+  - A tradition technique needs that tradition.
+  - A forbidden one is never found alone.
+- **Practising a known technique** may be done from any source, at that source's rate. Alone counts x0.3, which is the brief's self rate read literally (open question 4).
+- **Use in play** counts as practice: 0.25 h per Force use in a fight, to the use's technique (no source rate). An application's use count also grows (first-use penalty, §5).
+- **The Order's rules on powers** (D-346, D-436) still apply:
+  - An ability's drill keeps its verdict.
+  - Technique practice takes the verdict of the technique's own ability skill.
+  - Technique practice of a dark technique with no ability skill is refused by an Order teacher.
+
+## 4. In play
+
+- **Activity:** `techniquePractice` ("Force technique practice"). It practises the named technique (`techniqueId`, or a technique id in `skillId`), else the practice plan. Force Control trains with it as with the levitation drill.
+- **The ability drills** (push/pull drills, Barrier hold, Speed intervals, ...) practise their ability's technique and credit the ability no XP. Their secondaries train as before.
+- **The push/pull drill's** old "Telekinesis 10" gate is replaced by the technique rules.
+- **The levitation drill** without a named skill trains Force Control. Naming Telekinesis practises Move Object.
+- **The dev sandbox's `/set <ability> <level>`** pins the technique at that exact strength (test campaigns only).
+
+## 5. Applications (section C)
+
+- **No training of their own.** An application is open when its base is known and the base's discipline is at its threshold. Its level is the base's strength.
+- **First-use penalty:** -2 on its roll, fading smoothly to 0 over 5 uses.
+- **Force cost** by tier (10 / 15 / 25 / 40, catalog §3). Scale classes raise it when the M6 catalog integration wires costs.
+- **Deeds follow the use:**
+  - A choke, crush or wound on a person is dark.
+  - A grip on an object is neutral.
+  - Generated Jedi NPCs never take a dark use. The player may make one (the deed is theirs).
+  - The alignment system does not exist yet, so the deed is tagged in the data only (open question 6).
+- **Protection Bubble** needs stillness. Its threshold (50) is above Barrier's (12).
+- **Tutaminis:** absorbing energy, then dissipating it, transforming it, or channelling it into the user's own powers (Plagueis turning blaster fire into lightning; Corran Horn feeding it into his telekinesis). Redirecting energy back out is Deflection, a Push application.
+- **Electric Judgment** opens only when taught (`appsTaught`).
+- **Combat Force actions:**
+  - Push, Lightning and Mind Trick roll their base technique.
+  - Choke, Throw, Saber Throw and Saber Recall are applications: their base's strength once open, with the first-use penalty.
+  - Every roll names its terms (D-708), e.g. "Push: Telekinesis 62 x practised 0.8".
+
+## 6. The curriculum (section E)
+
+- **The share:** the Initiate and Padawan Force blocks (and the Sith acolyte and apprentice rows) give 25% of their hours to curriculum techniques, taught at x1.0.
+- **Initiates (and acolytes)** take the techniques marked Initiate. **Padawans (and apprentices)** take the whole list.
+- **The core stats keep their full XP from the block.** `ORDER_SHARE_CUTS_CORE` is false. The brief's section E says "the rest to core stats as now", and its section H assumes the core stats are unchanged. Cutting the core by the share would move every lifetime gate (open question 1).
+- **Jedi by Knighthood:**
+  - Initiate: Move Object 2, Push 1.5, Jump 1, Life Sense 1.
+  - Padawan: Pull, Grip (objects), Speed, Enhance Attribute, Control Pain, Precognition, Mind trick, Heal Self, 1 each.
+  - Barrier is a Push application, so it opens as soon as Push is known (the Initiates learn it).
+- **Sith academies:**
+  - Initiate: Move Object 1.5, Push 1.5, Jump 1.
+  - Padawan: Grip 1.5, Lightning 1 (once Force Output reaches 20), Speed 1, Enhance Attribute 1.
+  - Move Object is added to the brief's list (open question 2).
+- **Archetype weights** (a multiplier per discipline, plus extra techniques):
+
+| Archetype | Discipline multipliers | Extra techniques |
+|---|---|---|
+| Guardian | Self x2, Telekinesis x2 | none |
+| Consular | Mind x2, Healing x2 | Heal Others, Tutaminis |
+| Sentinel | Sense x2 | Magnify Senses |
+| Warrior | Self x2, Telekinesis x2 | none |
+| Inquisitor | Energy x3, Mind x2 | Mind Trick |
+
+- **The player's practice plan** (`techniquePlanSet`; the routine card) replaces the curriculum's weights for the Order share and for technique practice. An empty plan returns to the curriculum.
+- **Creation and NPC generation** integrate the same share over the Initiate and Padawan years (closed form, 300 training days a year). Knights get no curriculum hours: after Knighthood a technique grows by its discipline, by use in play, and by any practice the player puts in the routine.
+
+## 7. Old saves and canon (section F)
+
+- **Old saves** (progression v5 to v6): each ability's level converts to the step whose strength is closest to it, never lower. Below mastered that is the lowest step at or above the old level. Between mastered and the specialist top, the hours are set so the strength equals the old level. Past the top, the technique is a full specialist and keeps the old level as a floor. Abilities that share a base keep the higher result.
+- **Converted applications** carry no first-use penalty. The ability skills' XP is removed.
+- **Starting ability XP from older callers** converts the same way.
+- **Canon sheets:**
+  - A listed power keeps its sheet value.
+  - An unlisted power the figure's line knows is derived from the sheet's own core stats at "practised" (discipline x 0.8), never under the generator's line (D-494).
+  - Kao Cen Darach's Push: 44.9 before, 66.6 after.
+  - Vitiate's Choke: 33.6 before, 104.0 after.
+- **The Inquisitor** gets Lightning in the academy once its Force Output reaches 20.
+
+## 8. The family map
+
+Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on the base's discipline; side where it is not neutral; lock where there is one; [the ability skill it carries].
+
+### Telekinesis
+
+**Move Object** (base, basic, neutral; carries `telekinesis`). Applications (11): Force Throw 15; Saber Throw 25; Saber Recall 10; Levitation 25; Floating Meditation 30; Force Whirlwind 50; Ballistakinesis 55; Saber Barrier 70; Telekinetic Lightsaber Combat 65; Force Flight 75; Projectile Guidance 35 (tradition: Ysanna).
+
+**Push** (base, basic, neutral; carries `forcePush`). Applications (15): Barrier 12 [`forceBarrier`]; Protection Bubble 50 still; Deflection 35; Force Wave 35; Force Blast 30; Projected Fighting 35; Force Burst 45; Force Wind 45; Force Shockwave 55; Force Orb 50; Force Sphere 55; Force Repulse 70; Force Destruction 85 dark; Force Bellow 20; Force Scream 50 dark.
+
+**Pull** (base, basic, neutral). Applications (2): Force Disarm 20; Force Rend 70 dark.
+
+**Grip** (base, complex, neutral). Applications (11): Force Choke 20 dark on a person [`forceChoke`]; Crush (object) 35; Force Crush 50 dark on a person; Force Wound 45 dark on a person; Force Kill 80 dark; Force Stun 30; Force Slow 25 dark; Force Stasis 55; Stasis Field 80; Heart Stun 75 dark; Crush Opposition 80 dark.
+
+
+### Self
+
+**Speed** (base, moderate, neutral; carries `forceSpeed`). Applications (2): Burst of Speed 15; Force Reflex 40.
+
+**Jump** (base, basic, neutral; carries `forceJump`). Applications (2): Force Leap (combat) 20; Force Somersault 15.
+
+**Enhance Attribute** (base, basic, neutral). Applications (7): Force Valor 40; Remove Fatigue 30; Battlemind 45; Force Enrage 35 dark; Hatred 35 dark; Force Body 75; Alchaka 20.
+
+**Control Pain** (base, complex, neutral). Applications (5): Breath Control 30; Tapas 30; Reduce Injury 50; Crucitorn 70; Shrug off a Stun 35.
+
+**Hibernation Trance** (base, complex, neutral). Applications (4): Altus sopor 12; Force Sustenance 40; Serenity (Trance) 50 light; Palawa Trance 60 (tradition: Followers of Palawa).
+
+**Force Stealth** (base, complex, neutral). Applications (4): Force Clouding 45; Force Scattering 55; Force Cloak 70; Shadow Armor 65 (tradition: Disciples of Twilight).
+
+
+### Healing
+
+**Heal Self** (base, complex, light; carries `forceHealSelf`). Applications (4): Detoxify Poison 25 light; Healing Trance 30 light; Parasite Expulsion 40 light (tradition: Korunnai); Revitalization of the Whuffa 70 dark (tradition: Nightsisters).
+
+**Heal Others** (base, complex, light; carries `forceHealOthers`). Applications (6): Cure Disease 40 light; Cleanse Mind 45 light; Voss Healing Ritual 50 light (tradition: Voss Mystics); Force Harmony 70 light; Force Affliction 55 dark; Force Plague 80 dark.
+
+
+### Sense
+
+**Life Sense** (base, basic, neutral). Applications (6): Sense Force 12; Sense Force Potential 40; Track by the Force 30; Revelation 50 light (tradition: Disciples of Ragnos); Vongsense 60 (rare); Field Detection 45 (tradition: Luka Sene).
+
+**Magnify Senses** (base, basic, neutral). Applications (3): Force Sight 15; Technometry 50; Darksight 60 dark (tradition: Sorcerers of Rhand).
+
+**Precognition** (base, complex, neutral). Applications (4): Battle Precognition 60; Instinctive Astrogation 45; Danger Sense 20; Ayna-seff 50 (tradition: Baran Do).
+
+**Farsight** (base, complex, neutral). Applications (2): Farseeing (distance) 50; Locate a Nexus 40.
+
+
+### Mind
+
+**Receptive Telepathy** (base, moderate, neutral). Applications (7): Force Empathy 12; Comprehend Speech 25; Mind Probe 50 dark on a person; Animal Bond 20; Force Familiar 40; Life Bond 55; Theran Force-listening 60 (tradition: Theran Listeners).
+
+**Projective Telepathy** (base, moderate, neutral). Applications (12): Projected Message 15; Inflict Pain 35 dark; Malacia 45; Neural Storm 60 dark; Mind Shard 50; Memory Walk 55 dark; Force Corrupt 75 dark; Waves of Darkness 60 dark; Corruption 55 dark; Inspire 45 light; Force Scribe 55 light (tradition: Fallanassi); Control Web 65 dark (tradition: Nightsisters).
+
+**Mind Trick** (base, basic, neutral; carries `mindTrick`). Applications (16): Thought Shield 15; Force Blinding 35; Force Persuasion 45; Force Confusion 45; Force Fear 40 dark on a person; Force Illusion 55; Dopplegänger (projection) 70; Memory Rub 65; Mind Twist 60 dark; Force Horror 65 dark; Force Insanity 75 dark; Mind Control 70 dark; Beast Control 30; Sutta Chwituskak 75 dark; Force Immersion 70 light (tradition: Fallanassi); Masquerade 55 (tradition: Sorcerers of Tund).
+
+
+### Energy
+
+**Lightning** (base, complex, dark; carries `forceLightning`). Applications (13): Force Shock 12 dark; Chain Lightning 50 dark; Force Tempest 55 dark; Sith Barrage 50 dark; Lightning Shield 55 dark; Lightning Grenade 60 dark; Sith Seeker 60 dark; Lightning Stream 40 dark; Force Storm (lightning) 80 dark; Force Maelstrom 85 dark; Darkshear 75 dark; Electric Judgment 60 light (taught only) [`electricJudgment`]; Kinetite 70 light (taught only).
+
+**Tutaminis** (base, basic, neutral; carries `forceAbsorb`). Applications (10): Absorb blaster fire 20; Absorb lightning 45; Dissipate energy 25; Transform energy 65; Channel absorbed energy 55; Energy Resistance 30; Force Resistance 35; Force-flash 20; Ionize 45; Electronic Manipulation 65.
+
+**Pyrokinesis** (base, moderate, neutral). Applications (3): Combustion 70; Ignite 15; Wall of Flame 50.
+
+**Alter Environment** (base, complex, neutral). Applications (6): Cryokinesis 50; Plant Surge 35; Summon Storm 70; Fog and Whirlwind 40; Dark Energy Trap 60 dark; Elemental Shaping 55 (tradition: Shapers of Kro Var).
+
+
+### Separate techniques (44)
+
+| Technique | Discipline | Tier | Side | Lock | Ability skill |
+|---|---|---|---|---|---|
+| Battle Meditation | Mind | advanced | light | rare | `battleMeditation` |
+| Force Light | Healing | complex | light | rare |  |
+| Force Weapon | Energy | moderate | neutral | rare |  |
+| Revitalize | Healing | complex | light | rare | `revitalize` |
+| Transfer Force | Healing | complex | light | rare |  |
+| Force Vision | Sense | advanced | neutral | rare |  |
+| Psychometry | Sense | complex | neutral | rare |  |
+| Shatterpoint | Sense | advanced | neutral | rare |  |
+| Force-meld | Mind | complex | light | rare |  |
+| Force Suppression | Mind | complex | neutral | rare |  |
+| Force Breach | Energy | advanced | neutral | rare |  |
+| Sever Force | Mind | advanced | light | rare |  |
+| Morichro | Self | advanced | light | forbidden | `morichro` |
+| Deadly Sight | Energy | advanced | dark | forbidden | `deadlySight` |
+| Wall of Light | Healing | advanced | light | rare |  |
+| False Light Side Aura | Mind | advanced | dark | sith |  |
+| Force Enlightenment | Sense | advanced | light | rare |  |
+| Force Bond | Mind | complex | neutral | rare |  |
+| Mechu-deru | Energy | complex | dark | rare |  |
+| Mind Walking | Sense | advanced | neutral | rare |  |
+| Force Ghost | Sense | advanced | light | rare |  |
+| Teleportation | Energy | advanced | dark | sith |  |
+| Phase | Self | advanced | neutral | rare |  |
+| Dimension Shift | Telekinesis | advanced | neutral | rare |  |
+| Art of the Small | Self | advanced | neutral | rare |  |
+| Fold Space | Telekinesis | advanced | neutral | tradition: Aing-Tii |  |
+| Flow-Walking | Sense | advanced | neutral | tradition: Aing-Tii |  |
+| Fighting-sight | Sense | advanced | neutral | tradition: Aing-Tii |  |
+| Force Drain | Energy | complex | dark | sith |  |
+| Essence Transfer | Mind | advanced | dark | sith |  |
+| Midi-chlorian Manipulation | Healing | advanced | dark | sith |  |
+| Sith Alchemy | Energy | advanced | dark | sith |  |
+| Sith Sorcery workings | Mind | advanced | dark | sith |  |
+| Summon Fear | Mind | advanced | dark | sith |  |
+| Mask | Mind | advanced | dark | sith |  |
+| Mechu-deru Vitae | Energy | advanced | dark | sith |  |
+| Stygian Art | Mind | advanced | dark | sith |  |
+| Force Walk | Mind | advanced | dark | sith |  |
+| Supernova | Energy | advanced | dark | sith |  |
+| Thought Bomb | Mind | advanced | dark | sith |  |
+| Taint | Mind | complex | dark | sith |  |
+| Consume Essence | Energy | advanced | dark | sith |  |
+| Possession | Mind | advanced | dark | sith |  |
+| Dark Transfer | Healing | advanced | dark | sith |  |
+
+### Drops (9)
+
+- Force Sense (foundational): the core stat itself (Force Sense), not a technique.
+- Purification (crystal): a crafting technique (D-343), not a power.
+- Force Imbuing (gear): crafting (Jal Shey), not a power.
+- Spirit Ichor: a Nightsister ritual item, not a power.
+- Oneness: a story event (a surge past the pool ceiling).
+- Force Storm (wormhole): story scale (planets and fleets); a story event.
+- Sith necromancy: NPC and story only (D-348).
+- Dark Plague: NPC and story only (D-348).
+- Ta-Ree powers: out of scope (catalog §5l).
+
+Counts: 23 bases, 155 applications, 44 separate techniques, 9 drops.
+
+The brief counts 22 bases, 166 applications and 44 separate techniques; its list of bases names 23. The sorted 166-entry inventory in Jared's project docs was not available here. The 155 applications above were sorted from force-catalog-m6 §5-§5l with the brief's key placements, plus a few uses the brief names that the catalog lacks (Crush on an object, Saber Recall, the Tutaminis uses). A diff against the inventory will show the 11 missing.
+
+## 9. Open questions (for Jared)
+
+1. **The curriculum share and the core stats.** Should the 25% come out of the core stats' XP? Section E reads that way; section H assumes the core stats unchanged. Built additive. `ORDER_SHARE_CUTS_CORE` switches it.
+2. **Move Object for the Sith.** It is added to the academies' list. Without it a Sith has Push but no throw or saber throw.
+3. **Jedi Force Output is 0.** No Jedi routine trains it. Telekinesis (0.6 FC + 0.4 FO) and Energy (0.6 FO + 0.4 FC) therefore sit at 60% and 40% of Force Control for every generated Jedi. Canon Jedi sheets carry Force Output (Kao Cen Darach 82), so their disciplines are full.
+4. **Practising a known technique alone** counts at the self rate (x0.3). The alternative is x1.0 once known, with x0.3 only for discovering a new one.
+5. **Knights get no curriculum hours.** Without practice in the routine, a Knight's steps stay where Padawan training left them. Only the disciplines grow.
+6. **Deeds.** The alignment system is not built (M6), so dark uses are tagged in the data and not recorded as deeds.

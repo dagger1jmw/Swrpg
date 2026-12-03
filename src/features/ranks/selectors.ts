@@ -117,7 +117,7 @@ export function initiatePopulationDetail(seed: string, age: number, size: number
         x -= w;
       }
     }
-    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, forceCount: npcForceCount(`initiates:${draw}:${i}`, 'order'), dominantHand: 'right', npc: true, ignoreTalentLimit: true } as Parameters<typeof computeCreation>[0]);
+    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, forceCount: npcForceCount(`initiates:${draw}:${i}`, 'order'), dominantHand: 'right', npc: true, ignoreTalentLimit: true, noForceKit: true } as Parameters<typeof computeCreation>[0]);
     const l = r.levels as Record<string, number>;
     const form = Math.max(0, ...FORM_IDS.map((f) => l[f] ?? 0));
     const force = ((l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 2;

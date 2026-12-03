@@ -19,7 +19,7 @@ import {
   STUB_MASTER_LEAD,
   STUB_TEACHER_APTITUDE,
 } from '../../data/stubs';
-import { TRAINING_RECORD_BY_ID } from '../../data/trainingRecords';
+import { TRAINING_RECORD_BY_ID, type TrainingRecordDef } from '../../data/trainingRecords';
 import { STYLE_BY_ID, STYLE_IDS } from '../../data/martialStyles';
 import type { SpeciesId } from '../../data/entities.config';
 import { serviceBranchOf } from '../../data/serviceRanks';
@@ -48,6 +48,9 @@ import { conditionedCap, conditionedM, crossTalentMult, isAcceleratedSkill, isCh
 import { selectCurrentLocationId, selectLocationChain } from '../locations/selectors';
 import { forceBonusAt, type NexusLeaning } from '../../data/forceNexus';
 import { speciesDef } from '../../data/species';
+import { APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, SOURCE_NAMES, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type TechniqueDef, type TechniqueSource } from '../../data/forceTechniques';
+import { sourceHours, sourceRefusal, splitCurriculum, splitPlan, stepOf } from '../../engine/forceTechniques';
+import { selectForceCountShown, selectTechniqueHours, selectTechniquePlan } from './selectors';
 import type { GameState } from '../../state/gameState';
 import type { GameEvent } from '../../state/types';
 import { selectCharacter, selectExactAge, selectPath, selectTrainingAge } from '../character/selectors';
@@ -105,6 +108,8 @@ export interface TrainingRequest {
   styleId?: string | undefined;
   /** m8-skills (D-513): the culture a culture-study session reads (a faction id; cultural insight). */
   culture?: string | undefined;
+  /** m9-force-rework (D-709): the technique a technique-practice session practises (else skillId when it names one, else the plan). */
+  techniqueId?: string | undefined;
 }
 
 export interface TrainingCard {
@@ -148,7 +153,8 @@ function resolvePrimaries(s: GameState, a: ActivityDef, skillId: string | undefi
       return { [p.skill]: 1 };
     case 'options': {
       if (skillId && p.options.includes(skillId)) return { [skillId]: 1 };
-      const pick = p.options.find((o) => known(s, o)) ?? p.options[p.options.length - 1]!;
+      // A Force ability takes no XP since D-709: an unnamed choice trains the core stat; naming the ability practises its technique.
+      const pick = p.options.find((o) => known(s, o) && SKILL_BY_ID.get(o)?.kind !== 'forceAbility') ?? p.options[p.options.length - 1]!;
       return { [pick]: 1 };
     }
     case 'anyForm': {
@@ -572,7 +578,12 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   // Jar'Kai needs Niman 30 (D-122; the ruling deleted unread in opt-2, applied in m9-missions A4): any session whose primary is
   // Jar'Kai, from the basics on, whatever else unlocks it.
   if (Object.keys(prim).includes('jarKai') && levelAfterTransfer(ctx, 'niman') < JARKAI_NIMAN_MIN) return { ok: false, reason: `${a.name} is locked: Jar'Kai needs Niman ${JARKAI_NIMAN_MIN}` };
+  // Force techniques (D-709): who may teach, what may be started, and the hours the session gives.
+  const tech = techniqueSession(s, a, prim, req, { source, teacherId, record: record ?? null, orderTeacher });
+  if (typeof tech === 'string') return { ok: false, reason: `${a.name}: ${tech}` };
   for (const u of a.unlock) {
+    // A Force ability's drill opens with a source (D-709: a technique can be started in play); techniqueSession checked it.
+    if (u.kind === 'known' && SKILL_BY_ID.get(primary)?.kind === 'forceAbility') continue;
     const fail = unlockFails(u, ctx);
     // Self-study (D-126): an unknown form's basics drill opens without a teacher; slow (solo x0.90 and
     // a drill rating one step lower while the form stays self-taught).
@@ -733,6 +744,10 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
       notes.push(`instructor's share: +${got.toFixed(2)} XP to ${SKILL_BY_ID.get(taughtForm)?.name ?? taughtForm} (${Math.round(INSTRUCTOR_SHARE.share * 100)}% of the student's drill XP, counted as teaching)`);
     }
   }
+  // Force abilities hold no XP (D-709): the session's practice goes to the technique as hours (below).
+  for (const k of Object.keys(credited)) if (SKILL_BY_ID.get(k)?.kind === 'forceAbility') delete credited[k];
+  const techHours = tech.hours(r.hours);
+  for (const [id, hh] of Object.entries(techHours)) notes.push(`${TECHNIQUE_BY_ID.get(id)?.name ?? id}: +${hh.toFixed(2)} h of practice (${tech.why})`);
   // A skill a wound rests (the routine's "rest until the wound heals", m9-playtest5 item 10) gains nothing from another session's
   // spill: no secondary credit, no fundamentals or specialty transfer. A session the player chose on that skill keeps its own XP.
   const resting = new Set(selectInjuredSkills(s).rest.filter((k) => !(k in prim)));
@@ -825,6 +840,8 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
       day: r.day,
       ...(styleGainEvent ? { style: styleGainEvent } : {}),
       ...(insightEvent ? { insight: insightEvent } : {}),
+      ...(Object.keys(techHours).length ? { techniques: techHours } : {}),
+      ...(tech.taught.length ? { appsTaught: tech.taught } : {}),
     },
     { type: 'activityLoad', activityId: a.id, meters: r.meters },
     ...(discovered ? [{ type: 'covertLearningDiscovered', abilityId: primary }] : []),
@@ -832,4 +849,96 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
     ...(injuredTrained.length ? [{ type: 'injuredPartTrained', skills: injuredTrained }] : []),
   ];
   return { ok: true, card, events, rng: rngAfter, hours: r.hours };
+}
+
+
+// ---------------------------------------------------------------- Force techniques (m9-force-rework, D-709)
+
+const TRAINEE_RANKS: readonly string[] = ['initiate', 'padawan', 'acolyte', 'apprentice'];
+
+interface TechniqueSession {
+  /** Practice hours per technique for the session's hours (source-weighted). */
+  hours: (sessionHours: number) => Record<string, number>;
+  /** Applications the session taught (Electric Judgment from its teacher). */
+  taught: string[];
+  why: string;
+}
+
+/** The Order's teachers know every open technique (no lock); a rare one needs a named teacher who has it. */
+function teacherKnowsTechnique(s: GameState, t: TechniqueDef, src: { source: TrainingSource | null; teacherId: string | null }): boolean {
+  if (src.teacherId) {
+    if (t.skill) return selectNpcLevel(s, src.teacherId, t.skill) >= 1;
+    return t.lock.kind === 'none' && selectNpcLevel(s, src.teacherId, 'forceControl') >= 20;
+  }
+  return (src.source?.kind === 'instructor' || src.source?.kind === 'master') && t.lock.kind === 'none';
+}
+
+/**
+ * What a session gives the techniques (D-709). A technique drill (an ability's drill, or technique practice) practises one technique
+ * (or the plan's) at the source's rate; a technique still being learned needs a source that may teach it. An Order Force block of a
+ * trainee rank (taught by the instructors or the master) gives ORDER_TECHNIQUE_SHARE of its hours to the curriculum (the player's
+ * plan, where set). Returns a refusal string when the session may not run.
+ */
+function techniqueSession(s: GameState, a: ActivityDef, prim: Record<string, number>, req: TrainingRequest, src: { source: TrainingSource | null; teacherId: string | null; record: TrainingRecordDef | null; orderTeacher: boolean }): TechniqueSession | string {
+  const none: TechniqueSession = { hours: () => ({}), taught: [], why: '' };
+  // A career character has no techniques unless Force-sensitive (D-704: the count shown).
+  if (selectPath(s) === 'career' && selectForceCountShown(s) === null) return none;
+  const primary = Object.keys(prim)[0]!;
+  const sourceKind: TechniqueSource = src.record ? 'text' : src.teacherId || src.source?.kind === 'instructor' || src.source?.kind === 'master' ? 'teacher' : 'self';
+  const named = req.techniqueId ?? (req.skillId && TECHNIQUE_BY_ID.has(req.skillId) ? req.skillId : req.skillId ? techniqueOfSkill(req.skillId) : null);
+  const drilled = a.id === 'techniquePractice' ? named : SKILL_BY_ID.get(primary)?.kind === 'forceAbility' ? techniqueOfSkill(primary) : null;
+  const rank = selectRank(s);
+  const forceOutput = selectLevelExact(s, 'forceOutput');
+  const isSith = selectPath(s) === 'sith';
+  // Lightning's gate (D-709, section E): the academies teach it once a Sith's Force Output allows; a drill in play is not gated.
+  const gateRefusal = (t: TechniqueDef): string | null => (t.id === 'lightning' && forceOutput < LIGHTNING_MIN_OUTPUT ? `Lightning needs Force Output ${LIGHTNING_MIN_OUTPUT} (${forceOutput.toFixed(1)} now)` : null);
+  // The Order's rules on powers (D-346, D-436): an ability's drill already took its verdict (an Electric Judgment drill under a Master's
+  // permission practises Lightning, its base); technique practice takes the technique's own, or refuses a dark one from an Order teacher.
+  const viaAbility = SKILL_BY_ID.get(primary)?.kind === 'forceAbility';
+  const orderRefusal = (t: TechniqueDef): string | null => {
+    if (viaAbility) return null;
+    if (t.skill && SKILL_BY_ID.get(t.skill)?.kind === 'forceAbility') {
+      const v = selectOrderPowerVerdict(s, t.skill, src.orderTeacher);
+      return v.kind === 'refused' ? v.reason : null;
+    }
+    return src.orderTeacher && t.side === 'dark' ? `the Jedi Order does not teach ${t.name}` : null;
+  };
+  if (a.id === 'techniquePractice' || drilled) {
+    const wanted = drilled ? [drilled] : Object.keys(splitPlan(1, selectTechniquePlan(s)));
+    if (!wanted.length) return 'name the technique to practise';
+    const ids: string[] = [];
+    for (const id of wanted) {
+      const t = TECHNIQUE_BY_ID.get(id);
+      if (!t) return `unknown technique ${id}`;
+      const learning = stepOf(selectTechniqueHours(s, id), t.tier).step === 'learning';
+      const refusal = orderRefusal(t) ?? (learning
+        ? sourceRefusal(t, sourceKind, { sithSource: src.record ? src.record.paths.includes('sith') || src.record.tradition === 'sith' : isSith && sourceKind === 'teacher', tradition: src.record?.tradition ?? null, teacherKnows: teacherKnowsTechnique(s, t, src) })
+        : null);
+      if (refusal && drilled) return refusal;
+      if (!refusal) ids.push(id);
+    }
+    if (!ids.length) return 'no technique in the practice plan can be practised here';
+    const weights = drilled ? { [drilled]: 1 } : Object.fromEntries(ids.map((id) => [id, selectTechniquePlan(s)[id] ?? 0]));
+    // A teacher who has an application learned only from teaching (Electric Judgment) teaches it with its base.
+    const taught = drilled && sourceKind === 'teacher' && src.teacherId ? [...APPLICATION_BY_ID.values()].filter((x) => x.base === drilled && x.lock?.kind === 'taughtOnly' && x.skill && selectNpcLevel(s, src.teacherId!, x.skill) >= 1).map((x) => x.id) : [];
+    return { hours: (h) => splitPlan(sourceHours(h, sourceKind), weights), taught, why: SOURCE_NAMES[sourceKind] };
+  }
+  // The Order's curriculum share (section E): a trainee's Force block with the instructors or the master.
+  const orderBlock = a.group === 'force' && TRAINEE_RANKS.includes(rank) && (src.source?.kind === 'instructor' || src.source?.kind === 'master');
+  if (!orderBlock) return none;
+  const phase = CURRICULUM_PHASE_OF_ROW[rank]!;
+  const open = (id: string): boolean => {
+    const t = TECHNIQUE_BY_ID.get(id);
+    return t !== undefined && t.lock.kind === 'none' && gateRefusal(t) === null && orderRefusal(t) === null && (t.id !== 'lightning' || isSith);
+  };
+  const plan = s.progression.techniquePlan;
+  const curriculum = curriculumFor(selectPath(s), selectCharacter(s).archetype);
+  return {
+    hours: (h) => {
+      const share = sourceHours(h * ORDER_TECHNIQUE_SHARE, 'teacher');
+      return plan && Object.keys(plan).length ? splitPlan(share, plan, open) : splitCurriculum(share, curriculum, phase, open);
+    },
+    taught: [],
+    why: `the ${Math.round(ORDER_TECHNIQUE_SHARE * 100)}% curriculum share of the Order's Force block`,
+  };
 }

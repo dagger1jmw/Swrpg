@@ -188,6 +188,8 @@ export interface InitCtx {
   /** Starting applied experience and combat integration (character-creation §2; M5). */
   startingE?: Readonly<Record<string, { E: number; eSpar: number }>>;
   startingCI?: Readonly<Record<string, { CI: number; ciSpar: number }>>;
+  /** Starting Force technique practice hours from computed creation (D-709). */
+  startingTechniques?: Readonly<Record<string, number>>;
   /** The rank chosen at creation (ranks stub until M7). */
   rank?: string;
   /** Backstory facts from computed creation (character-creation §4), recorded as memory facts about pc. */

@@ -104,6 +104,10 @@ export interface ForceProfile {
   forceOutput: number;
   /** Charisma / Intelligence / form level for feints and taunts (rolls §5). */
   trickLevel: number;
+  /** The action's level as its roll names it (D-708, D-709: "Push: Telekinesis 62 x practised 0.8"); absent = "level". */
+  termOf?(action: ForceActionKind): string;
+  /** An application's first-use penalty (D-709), 0 or negative; absent = none. */
+  firstUsePenaltyOf?(action: ForceActionKind): number;
 }
 
 export interface StepResult {
@@ -226,6 +230,8 @@ export function runSequence(
           targetDefense: adapt,
           // A pattern's first use counts as surprise for its opening bonus (D-146), applied inside the action (issue 16).
           firstUse,
+          ...(force.termOf ? { levelLabel: force.termOf(step.action) } : {}),
+          ...(force.firstUsePenaltyOf && force.firstUsePenaltyOf(step.action) < 0 ? { appPenalty: force.firstUsePenaltyOf(step.action) } : {}),
         },
         day,
         ctx,

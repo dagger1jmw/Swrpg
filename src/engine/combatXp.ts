@@ -19,7 +19,8 @@ export interface CombatSession {
    * close bout pays more (LONG_BOUT); without them the exchange pays the plain rate.
    */
   exchanges: readonly CombatExchange[];
-  forceUses: readonly { abilityId: string; gap: number }[];
+  /** action: the combat Force action; appId: an application used (D-709: the first-use count). */
+  forceUses: readonly { abilityId: string; gap: number; action?: string; appId?: string }[];
   /** The player surrendered (outcome lost): COMBAT_XP.surrendered in place of the outcome factor (D-227). */
   surrendered?: boolean;
 }

@@ -28,6 +28,9 @@ import { selectLasting, selectMaxFraction } from '../health/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { EMPTY_TODAY, activeState, easeDays, emptyProgression, migrateProgressionV1, migrateProgressionV2, migrateProgressionV3, migrateProgressionV4, progressionSliceSchema, type ProgressionSlice, type StateOfMindRecord } from './progression';
 import { ageingStep } from '../../engine/ageing';
+import { convertAbilities, migrateProgressionV5 } from './techniqueMigration';
+import { ABILITY_MAP, ACTION_TECHNIQUE, APPLICATION_BY_ID, STEP_NAMES, TECHNIQUE_BY_ID, USE_PRACTICE_HOURS, techniqueOfSkill } from '../../data/forceTechniques';
+import { stepHours, stepOf } from '../../engine/forceTechniques';
 import { PRIME_H } from '../../data/ageing.config';
 import { selectAgeing, selectBodyAgeNow, selectCapacities, selectLevelExact, selectNatural, selectSkillViews, selectStateOfMind, selectTierBeats } from './selectors';
 import { commandXp, fieldCheckXp, fieldFightXp, fieldOpXp, gunneryXp, persuasionXp, pilotingXp, repairXp, socialLineXp, stealthXp, strikeTacticsXp, type XpMap } from '../../engine/playXp';
@@ -83,8 +86,10 @@ function creditXp(
   const sense = forceUser ? senseGain(xpOf('forceSense') + (credited['forceSense'] ?? 0), xpOf('forceControl') + (credited['forceControl'] ?? 0), credited['forceControl'] ?? 0, selectPath(s) === 'sith') : 0;
   const gains = sense > 0 ? { ...credited, forceSense: (credited['forceSense'] ?? 0) + sense } : credited;
   const drilled = forceUser && (practice['forceControl'] ?? 0) > 0 ? { ...practice, forceSense: Math.max(practice['forceSense'] ?? 0, practice['forceControl']!) } : practice;
+  // Force abilities hold no XP since D-709: their levels come from technique steps and the disciplines (practice arrives as hours).
+  const ability = (id: string): boolean => SKILL_BY_ID.get(id)?.kind === 'forceAbility';
   for (const [id, xp] of Object.entries(gains)) {
-    if (xp <= 0) continue;
+    if (xp <= 0 || ability(id)) continue;
     const prev = skills[id] ?? { xp: 0, rust: 0, lastPracticedDay: null };
     const natural = selectNatural(s, id);
     const before = levelWithNatural(prev.xp, natural);
@@ -101,6 +106,7 @@ function creditXp(
     }
   }
   for (const [id, h] of Object.entries(drilled)) {
+    if (ability(id)) continue;
     const prev = skills[id] ?? { xp: 0, rust: 0, lastPracticedDay: null };
     skills[id] = { ...prev, rust: removeRust(prev.rust, h), lastPracticedDay: day };
   }
@@ -108,7 +114,7 @@ function creditXp(
   const paceWindow = { ...slice.paceWindow };
   const touch = paced ? new Set([...Object.keys(credited), ...Object.keys(windowHours)]) : new Set<string>();
   // Stored compactly (opt-1 F, D-533): week sums plus the current week's days (engine/paceStore.ts).
-  for (const id of touch) paceWindow[id] = addToStore(paceWindow[id], day, credited[id] ?? 0, windowHours[id] ?? 0);
+  for (const id of touch) if (!ability(id)) paceWindow[id] = addToStore(paceWindow[id], day, credited[id] ?? 0, windowHours[id] ?? 0);
   return { slice: { ...slice, skills, tierBeatsPending: beats, nextSeq: seq, paceWindow }, emit, notes };
 }
 
@@ -152,12 +158,31 @@ function gainForGroups(E: ProgressionSlice['E'], forms: readonly string[], sourc
   return next;
 }
 
+/** Adds practice hours to techniques (D-709) and notes each step reached; null when nothing changes. */
+function addTechniqueHours(slice: ProgressionSlice, hours: Readonly<Record<string, number>>, notes: string[]): ProgressionSlice['techniques'] | null {
+  const entries = Object.entries(hours).filter(([, h]) => h > 0);
+  if (!entries.length) return null;
+  const out = { ...(slice.techniques ?? {}) };
+  for (const [id, h] of entries) {
+    const t = TECHNIQUE_BY_ID.get(id);
+    if (!t) continue;
+    const prev = out[id] ?? { h: 0 };
+    const before = stepOf(prev.h, t.tier).step;
+    const after = stepOf(prev.h + h, t.tier).step;
+    out[id] = { ...prev, h: prev.h + h };
+    if (after !== before && after !== 'specialist') notes.push(`${t.name}: ${STEP_NAMES[after]}`);
+    else if (after === 'specialist' && before !== 'specialist') notes.push(`${t.name}: specialist`);
+  }
+  return out;
+}
+
 export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
   id: 'progression',
-  version: 5,
-  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4 },
+  version: 6,
+  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5 },
+  // Starting XP given to a Force ability (older callers, test setups) converts to technique steps as an old save does (D-709).
   initialState: (ctx) => ({
-    ...emptyProgression(ctx.start.day, ctx.startingXp ?? {}),
+    ...convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day),
     E: { ...(ctx.startingE ?? {}) },
     CI: { ...(ctx.startingCI ?? {}) },
     // A character created past Initiate holds the Padawan specialty transfer in its closed-form levels (D-460).
@@ -183,8 +208,21 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         if (!selectIsTestCharacter(ctx.state)) return { reject: DEV_REFUSAL };
         const id = String(e['skillId']);
         if (!isSkillId(id)) return { reject: `unknown skill ${id}` };
-        const natural = selectNatural(ctx.state, id);
         const level = Number(e['level']);
+        // A Force ability (D-709) holds no XP: the dev set pins its technique at the exact strength, known at least.
+        const techId = techniqueOfSkill(id);
+        if (techId) {
+          const t = TECHNIQUE_BY_ID.get(techId)!;
+          const prev = slice.techniques?.[techId] ?? { h: 0 };
+          const known = stepHours(t.tier).known;
+          const appId = ABILITY_MAP[id]?.kind === 'application' ? ABILITY_MAP[id]!.id : null;
+          const taught = appId && APPLICATION_BY_ID.get(appId)?.lock?.kind === 'taughtOnly' ? [...new Set([...(slice.appsTaught ?? []), appId])] : slice.appsTaught;
+          return {
+            slice: { ...slice, techniques: { ...(slice.techniques ?? {}), [techId]: { ...prev, h: Math.max(prev.h, level > 0 ? known : 0), pin: level } }, ...(taught ? { appsTaught: taught } : {}) },
+            notes: [`${id} set to ${level.toFixed(1)} (${t.name} pinned)`],
+          };
+        }
+        const natural = selectNatural(ctx.state, id);
         const xp = Math.max(0, xpForLevel(level) - xpForLevel(natural));
         const prev = slice.skills[id];
         return {
@@ -219,6 +257,21 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         return { slice: { ...slice, CI: { ...slice.CI, [id]: { CI: v, ciSpar: Math.min(prev?.ciSpar ?? 0, v) } } }, notes: [`CI ${id} = ${v}`] };
       },
     },
+    /** The player's technique practice plan (D-709): weights by technique; an empty plan returns to the curriculum's. */
+    techniquePlanSet: {
+      schema: z.object({ type: z.literal('techniquePlanSet'), plan: z.record(z.string(), z.number().min(0).max(100)) }),
+      sources: ['player'],
+      handle: (slice, e) => {
+        const plan = e['plan'] as Record<string, number>;
+        for (const id of Object.keys(plan)) if (!TECHNIQUE_BY_ID.has(id)) return { reject: `unknown technique ${id}` };
+        const kept = Object.fromEntries(Object.entries(plan).filter(([, w]) => w > 0));
+        if (!Object.keys(kept).length) {
+          const { techniquePlan: _drop, ...rest } = slice;
+          return { slice: rest, notes: ['technique practice: back to the curriculum'] };
+        }
+        return { slice: { ...slice, techniquePlan: kept }, notes: [`technique practice: ${Object.entries(kept).map(([id, w]) => `${TECHNIQUE_BY_ID.get(id)!.name} ${w}`).join(', ')}`] };
+      },
+    },
     activityResolved: {
       schema: z.object({
         type: z.literal('activityResolved'),
@@ -251,6 +304,10 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         style: z.object({ id: z.string(), hours: z.number().min(0) }).optional(),
         /** m8-skills (D-513): culture study at Intelligence 80+: the culture and the hours (cultural insight). */
         insight: z.object({ culture: z.string().max(60), hours: z.number().min(0) }).optional(),
+        /** Force technique practice hours from this session, source-weighted (D-709): the Order's curriculum share or a technique drill. */
+        techniques: record.optional(),
+        /** Applications this session taught (D-709: those learned only from a teacher). */
+        appsTaught: z.array(z.string()).optional(),
       }),
       sources: ['engine'],
       handle: (slice, e, ctx) => {
@@ -328,8 +385,15 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         }
         const ins = e['insight'] as { culture: string; hours: number } | undefined;
         const insight = ins ? { ...(slice.insight ?? {}), [ins.culture]: (slice.insight?.[ins.culture] ?? 0) + ins.hours } : slice.insight;
+        // Force techniques (D-709): the session's practice hours, already weighted by the source.
+        const techIn = (e['techniques'] as Record<string, number> | undefined) ?? {};
+        for (const id of Object.keys(techIn)) if (!TECHNIQUE_BY_ID.has(id)) return { reject: `unknown technique ${id}` };
+        const taughtIn = (e['appsTaught'] as string[] | undefined) ?? [];
+        for (const id of taughtIn) if (!APPLICATION_BY_ID.has(id)) return { reject: `unknown application ${id}` };
+        const tech = addTechniqueHours(slice, techIn, notes);
+        const appsTaught = taughtIn.length ? [...new Set([...(slice.appsTaught ?? []), ...taughtIn])] : slice.appsTaught;
         return {
-          slice: { ...slice, skills, tierBeatsPending: beats, nextSeq: seq, paceWindow, today, stateOfMind, willpowerToday, formsStarted, ...(Object.keys(formRamp).length || slice.formRamp ? { formRamp } : {}), selfTaught, bank, E, ...(specialtyTransfer ? { specialtyTransfer } : {}), ...(styles ? { styles } : {}), ...(insight ? { insight } : {}) },
+          slice: { ...slice, ...(tech ? { techniques: tech } : {}), ...(appsTaught ? { appsTaught } : {}), skills, tierBeatsPending: beats, nextSeq: seq, paceWindow, today, stateOfMind, willpowerToday, formsStarted, ...(Object.keys(formRamp).length || slice.formRamp ? { formRamp } : {}), selfTaught, bank, E, ...(specialtyTransfer ? { specialtyTransfer } : {}), ...(styles ? { styles } : {}), ...(insight ? { insight } : {}) },
           emit,
           notes,
         };
@@ -349,7 +413,8 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
          * d20 met the threshold); strain: the fighter's physical strain before it; push: pushing through (m9-tune2 and its addendum).
          */
         exchanges: z.array(z.object({ skillId: z.string(), gap: z.number(), n: z.number().int().min(1).optional(), adv: z.number().optional(), form: z.boolean().optional(), strain: z.number().min(0).optional(), push: z.boolean().optional() })).max(2000),
-        forceUses: z.array(z.object({ abilityId: z.string(), gap: z.number() })).max(500),
+        /** action: the combat Force action (an application's first-use count); appId: an application used outside the action list (D-709). */
+        forceUses: z.array(z.object({ abilityId: z.string(), gap: z.number(), action: z.string().optional(), appId: z.string().optional() })).max(500),
         /** The opponent's largest level advantage in the opposed skill (E: life-or-death vs 5+ stronger, combat-xp §3). */
         opponentGap: z.number().optional(),
         /** The player surrendered: the surrender XP factor (D-227). */
@@ -400,13 +465,24 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         const E = gainForGroups(slice.E, forms, g.source, g.cap);
         const CI = { ...slice.CI };
         for (const u of session.forceUses) CI[u.abilityId] = gainCI(CI[u.abilityId] ?? { CI: 0, ciSpar: 0 }, session.stakes);
+        // Use in play counts as practice (D-709): USE_PRACTICE_HOURS per Force use to its technique; an application's use count grows.
+        const useHours: Record<string, number> = {};
+        const appUses = { ...(slice.appUses ?? {}) };
+        for (const u of session.forceUses) {
+          const tech = techniqueOfSkill(u.abilityId);
+          if (tech) useHours[tech] = (useHours[tech] ?? 0) + USE_PRACTICE_HOURS;
+          const appId = u.appId ?? (u.action ? (ACTION_TECHNIQUE[u.action]?.kind === 'application' ? ACTION_TECHNIQUE[u.action]!.id : null) : null);
+          if (appId) appUses[appId] = (appUses[appId] ?? 0) + 1;
+        }
+        const useNotes: string[] = [];
+        const techniques = addTechniqueHours(cr.slice, useHours, useNotes);
         const bankReleaseUntil = spar ? slice.bankReleaseUntil : releaseUntil(day);
         const releaseNote = spar || bankReleaseUntil === null ? [] : [`bank release open until ${formatDate(bankReleaseUntil)}`];
         return {
-          slice: { ...cr.slice, fightsToday, combatXpToday, E, CI, bankReleaseUntil },
+          slice: { ...cr.slice, fightsToday, combatXpToday, E, CI, bankReleaseUntil, ...(techniques ? { techniques } : {}), ...(session.forceUses.length ? { appUses } : {}) },
           emit: cr.emit,
           // The surrender factor on the line (D-242; pass 3: the 0.5 of D-227 was applied but not shown).
-          notes: [...(learned ? [`learned from a stronger opponent: +${learned.xp.toFixed(2)} XP to ${SKILL_BY_ID.get(learned.form)?.name ?? learned.form}`] : []), `combat XP ${total.toFixed(2)} (${session.stakes}, ${session.outcome}${session.surrendered ? `, surrendered x${COMBAT_XP.surrendered}` : ''})`, ...r.notes, ...ceiling.notes, ...cr.notes, ...releaseNote],
+          notes: [...(learned ? [`learned from a stronger opponent: +${learned.xp.toFixed(2)} XP to ${SKILL_BY_ID.get(learned.form)?.name ?? learned.form}`] : []), `combat XP ${total.toFixed(2)} (${session.stakes}, ${session.outcome}${session.surrendered ? `, surrendered x${COMBAT_XP.surrendered}` : ''})`, ...r.notes, ...ceiling.notes, ...cr.notes, ...releaseNote, ...useNotes],
         };
       },
     },

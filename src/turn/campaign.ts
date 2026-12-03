@@ -1,5 +1,6 @@
 // New campaign and resume. A new campaign commits its turn-0 state immediately, so the autosave
 // always holds the current campaign (legacy save bug 4: New Game undone by a reload).
+import { techniqueOfSkill } from '../data/forceTechniques';
 import { speciesDef, trainingAge } from '../data/species';
 import { absDayFromDate, DAYS_PER_YEAR, isValidDate, type CalendarDate } from '../engine/calendar';
 import { traitCreationEvents } from '../features/traits';
@@ -42,9 +43,9 @@ export interface NewCampaignInput {
 }
 
 /** A test start's CI (D-178): the rank's sparring-level CI on every combat Force ability the character knows. */
-function testCI(base: Readonly<Record<string, { CI: number; ciSpar: number }>>, xp: Readonly<Record<string, number>>, t: { ci: number; abilities: readonly string[] }): Record<string, { CI: number; ciSpar: number }> {
+function testCI(base: Readonly<Record<string, { CI: number; ciSpar: number }>>, known: ReadonlySet<string>, t: { ci: number; abilities: readonly string[] }): Record<string, { CI: number; ciSpar: number }> {
   const out: Record<string, { CI: number; ciSpar: number }> = { ...base };
-  for (const id of t.abilities) if ((xp[id] ?? 0) > 0 && t.ci > 0) out[id] = { CI: Math.max(out[id]?.CI ?? 0, t.ci), ciSpar: Math.max(out[id]?.ciSpar ?? 0, Math.min(20, t.ci)) };
+  for (const id of t.abilities) if (known.has(id) && t.ci > 0) out[id] = { CI: Math.max(out[id]?.CI ?? 0, t.ci), ciSpar: Math.max(out[id]?.ciSpar ?? 0, Math.min(20, t.ci)) };
   return out;
 }
 
@@ -228,7 +229,17 @@ export async function createCampaign(
   // A test start's granted abilities copy another ability's starting XP (D-215: a test Sith knows Lightning).
   const grants = input.test?.grants ?? {};
   const xp: Record<string, number> = { ...(c?.startingXp ?? {}) };
-  for (const [to, from] of Object.entries(grants)) xp[to] = Math.max(xp[to] ?? 0, xp[from] ?? 0);
+  // Force abilities hold no XP since D-709: a grant copies the source ability's technique hours to the granted one's technique.
+  const techniques: Record<string, number> = { ...(c?.startingTechniques ?? {}) };
+  const known = new Set(Object.keys(c?.levels ?? {}).filter((k) => (c?.levels[k] ?? 0) > 0));
+  for (const [to, from] of Object.entries(grants)) {
+    const tTo = techniqueOfSkill(to);
+    const tFrom = techniqueOfSkill(from);
+    if (tTo && tFrom) {
+      techniques[tTo] = Math.max(techniques[tTo] ?? 0, techniques[tFrom] ?? 0);
+      if (known.has(from)) known.add(to);
+    } else xp[to] = Math.max(xp[to] ?? 0, xp[from] ?? 0);
+  }
   const startOption = startOptionFor(input);
   const initial = createInitialState<GameState>(registry, {
     campaignId: ids.campaignId,
@@ -258,7 +269,7 @@ export async function createCampaign(
       ...(input.backstory?.trim() ? { backstory: input.backstory.trim() } : {}),
       ...(startOption ? { start: { optionId: startOption.id, faction: startOption.faction, imperialBorn: input.start?.imperialBorn === true } } : {}),
     },
-    ...(c ? { startingXp: xp, startingE: c.startingE, startingCI: input.test ? testCI(c.startingCI, xp, input.test) : c.startingCI, rank: cr!.rank, backstoryFacts: c.facts } : {}),
+    ...(c ? { startingXp: xp, startingTechniques: techniques, startingE: c.startingE, startingCI: input.test ? testCI(c.startingCI, known, input.test) : c.startingCI, rank: cr!.rank, backstoryFacts: c.facts } : {}),
     ...(input.traits && cr
       ? { traits: { choice: input.traits, quiz: quizDeferred(input) ? ('pending' as const) : input.formative && input.formative !== 'declined' ? ('creation' as const) : ('declined' as const), seed: creationQuizSeed(input), startAge: (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR } }
       : {}),

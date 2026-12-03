@@ -67,7 +67,9 @@ export function afterBout(session: SparSessionState, d: DuelState): { session: S
   const opponents = d.opponents.map((o) => (hurt(o) ? o : recovered(o)));
   if (a.vitality <= 0 || opponents.every((o) => o.vitality <= 0)) return done('spent');
   const fresh = startDuel(a, opponents, d.rng);
-  const next: DuelState = { ...fresh, exchange: d.exchange, seconds: d.seconds, log: d.log };
+  // The session's taunts run on with the log (D-616: the round stats count every taunt of the session; m9-force-rework found a taunt in
+  // the first bout lost when a second bout followed).
+  const next: DuelState = { ...fresh, exchange: d.exchange, seconds: d.seconds, log: d.log, ...(d.tauntsA ? { tauntsA: d.tauntsA } : {}) };
   return { session: { ...session, bouts, boutStart: d.exchange, playing: false }, next };
 }
 
