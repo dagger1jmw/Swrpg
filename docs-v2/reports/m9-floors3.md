@@ -95,7 +95,10 @@ D-268 Sith withdrawal: 20.6% of won duels (64 of 310).
 
 ## Publishing
 
-__PUBLISH__
+- `git push origin rebuild:main` moved main from ba0a8de (m9-force-rework3) to 002694f.
+- The Pages deploy (Actions run 47267917887) succeeded: build, upload and "Deploy to GitHub Pages" all green.
+- The previous main, m9-force-rework3 (ba0a8de), had already been pushed to main, but its deploy had failed at the "Deploy to GitHub Pages" step (run 47229162718; build and upload were green). This deploy supersedes it.
+- So m9-force-rework3, m9-floors, m9-floors2 and m9-floors3 are all live now.
 
 ## Open questions for Jared
 
