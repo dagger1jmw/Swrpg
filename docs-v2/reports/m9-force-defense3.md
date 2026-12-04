@@ -2,7 +2,9 @@
 
 Jared, 4 Dec 2026. Decision: D-718 (amends D-717). Spec: `docs-v2/spec/force-techniques.md` section 5a. Follows `docs-v2/reports/m9-force-defense2.md`.
 
-**Not published.** Every test gate passes. Without heavyForce, the duel rates are within 2.4 points of m9-force-rework3 at every gap but one: gap −10 is −6.1 (6 fights of 97). The cause is the skill the catch rolls (section 3). My m9-force-defense2 isolation, which the brief relied on, rolled the old grab on **Force Control**. The brief's catch rolls **Move Object strength**, and for the Sith Lords at that gap Move Object is much higher. Run on Force Control, the same build is within 2.1 at every gap. Nothing was tuned. The work is committed and pushed on `rebuild`.
+**Accepted and published (Jared, 4 Dec 2026).** The catch rolls Move Object strength and a catch disarms; the −6.1 at gap −10 is the intended risk of throwing a saber at a stronger telekinetic. The original status follows.
+
+Every test gate passes. Without heavyForce, the duel rates are within 2.4 points of m9-force-rework3 at every gap but one: gap −10 is −6.1 (6 fights of 97). The cause is the skill the catch rolls (section 3). My m9-force-defense2 isolation, which the brief relied on, rolled the old grab on **Force Control**. The brief's catch rolls **Move Object strength**, and for the Sith Lords at that gap Move Object is much higher. Run on Force Control, the same build is within 2.1 at every gap. Nothing was tuned. The work is committed and pushed on `rebuild`.
 
 ## Gates
 
