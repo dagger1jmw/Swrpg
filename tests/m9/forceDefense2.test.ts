@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { REFLEX_VOLLEY_FROM } from '../../src/data/forceDefense.config';
 import { forceContest, resolveForceAction, thrownDefenderOf, type ForceTarget } from '../../src/engine/combatForce';
 import { resolveExchange, startDuel, volleyAtPlayer, type DuelState } from '../../src/engine/duel';
-import { bestThrownDefense, raiseShield, reflexTriggers, shieldIncoming, thrownDefenseRoll, weaponPower, type FighterDefense } from '../../src/engine/forceDefense';
+import { bestThrownDefense, canForceCatch, forceCatchRoll, raiseShield, reflexTriggers, shieldIncoming, thrownDefenseRoll, weaponPower, type FighterDefense } from '../../src/engine/forceDefense';
 import { hazardOnAll } from '../../src/engine/terrainHazard';
 import { seedRng } from '../../src/engine/rng';
 import { forceUser, REAL } from '../support/duelSim';
@@ -100,40 +100,63 @@ describe('1. Force attacks: the barrier first, Force Control resistance on whate
   });
 });
 
-describe('2. a single thrown object: catch, cut or dodge, never the barrier', () => {
-  it('the engine picks the best available answer: the Force catch, the lightsaber, or Agility', () => {
-    expect(bestThrownDefense({ catchLevel: 70, cutLevel: 60, agility: 40 }).kind).toBe('catch');
-    expect(bestThrownDefense({ catchLevel: 30, cutLevel: 60, agility: 40 }).kind).toBe('cut');
-    expect(bestThrownDefense({ catchLevel: 0, cutLevel: 0, agility: 40 }).kind).toBe('dodge');
-    const [r] = thrownDefenseRoll(seedRng('c'), { catchLevel: 70, cutLevel: 60, agility: 40 });
-    expect((r.roll.levelTerms ?? []).map((t) => t.source)).toEqual(['Move Object strength']);
+describe('2. a single thrown object: cut or dodge first, the Force catch as a second chance (D-718), never the barrier', () => {
+  it('the first answer is the better of the lightsaber and the dodge; the catch is never the first answer', () => {
+    expect(bestThrownDefense({ catchLevel: 90, cutLevel: 60, agility: 40 }).kind).toBe('cut');
+    expect(bestThrownDefense({ catchLevel: 90, cutLevel: 0, agility: 40 }).kind).toBe('dodge');
+    const [r] = thrownDefenseRoll(seedRng('c'), { catchLevel: 90, cutLevel: 60, agility: 40, cutTerms: [{ source: 'Soresu', value: 6 }] });
+    expect((r.roll.levelTerms ?? []).map((t) => t.source)).toEqual(['Soresu']);
   });
-  it('a thrown crate at a barrier-holder is not met by the barrier: the defence is the catch, the cut or the dodge, named', () => {
-    const b = forceUser('b', 50, { defense: def({ catchStrength: 75 }), forceResistance: 60 });
+  it('the Force catch rolls only when the defender can use the Force and is not already acting with it; its terms are named', () => {
+    expect(canForceCatch({ catchLevel: 70, cutLevel: 0, agility: 40 })).toBe(true);
+    expect(canForceCatch({ catchLevel: 0, cutLevel: 0, agility: 40 })).toBe(false);
+    expect(canForceCatch({ catchLevel: 70, cutLevel: 0, agility: 40, actingWithForce: true })).toBe(false);
+    const [c] = forceCatchRoll(seedRng('k'), { catchLevel: 70, cutLevel: 0, agility: 40 });
+    expect((c!.levelTerms ?? []).map((t) => t.source)).toEqual(['Move Object strength']);
+    expect(forceCatchRoll(seedRng('k'), { catchLevel: 70, cutLevel: 0, agility: 40, actingWithForce: true })[0]).toBeNull();
+  });
+  it('a thrown crate at a barrier-holder: no barrier; the cut first, and the catch only after the cut fails, both rolls on the line', () => {
+    const b = forceUser('b', 50, { agility: 30, defense: def({ catchStrength: 75 }), forceResistance: 60 });
     const s = startDuel(forceUser('a', 80), [b], seedRng('t'));
-    const recs = many(40, (i) => resolveForceAction({ ...s, rng: seedRng(`tc${i}`) }, { side: 'A', kind: 'throw', level: 80, ci: 60, effort: 'standard', forceOutput: 40, objectSize: 'medium' }, 0, REAL).record);
+    const res = many(60, (i) => resolveForceAction({ ...s, rng: seedRng(`tc${i}`) }, { side: 'A', kind: 'throw', level: 80, ci: 60, effort: 'standard', forceOutput: 40, objectSize: 'medium' }, 0, REAL));
+    const recs = res.map((x) => x.record);
     for (const r of recs) expect(r.defense ?? []).toEqual([]);
     const contested = recs.filter((r) => r.resistKind);
     expect(contested.length).toBeGreaterThan(0);
-    for (const r of contested) expect(r.resistKind).toBe('catch');
+    for (const r of contested) {
+      expect(r.resistKind).toBe('cut');
+      // The catch rolls only when the cut failed.
+      if (r.outcome === 'cut') expect(r.catchRoll).toBeUndefined();
+      else expect(r.catchRoll).toBeDefined();
+    }
+    expect(recs.some((r) => r.outcome === 'cut')).toBe(true);
     expect(recs.some((r) => r.outcome === 'caught')).toBe(true);
-    // No catch and a saber in hand: the lightsaber answers it.
+    expect(recs.some((r) => r.outcome === 'success' && r.catchRoll)).toBe(true);
+    const caughtLine = res.find((x) => x.record.outcome === 'caught')!.state.log.flatMap((r) => r.notes).find((n) => /Force catch:/.test(n));
+    expect(caughtLine).toMatch(/lightsaber cut or parry: .*Force catch: .*Move Object strength/);
+    // No Force: the cut or dodge alone.
     const c = startDuel(forceUser('a', 80), [forceUser('c', 50)], seedRng('t'));
-    const cut = many(20, (i) => resolveForceAction({ ...c, rng: seedRng(`tk${i}`) }, { side: 'A', kind: 'throw', level: 80, ci: 60, effort: 'standard', forceOutput: 40, objectSize: 'medium' }, 0, REAL).record).filter((r) => r.resistKind);
-    expect(cut.length).toBeGreaterThan(0);
-    for (const r of cut) expect(r.resistKind).toBe('cut');
+    const plain = many(20, (i) => resolveForceAction({ ...c, rng: seedRng(`tk${i}`) }, { side: 'A', kind: 'throw', level: 80, ci: 60, effort: 'standard', forceOutput: 40, objectSize: 'medium' }, 0, REAL).record).filter((r) => r.resistKind);
+    expect(plain.length).toBeGreaterThan(0);
+    for (const r of plain) expect(r.catchRoll).toBeUndefined();
   });
-  it('a thrown saber meets the victim’s best answer, no barrier; a Force catch that stops it wrenches it from its arc', () => {
-    const b = forceUser('b', 40, { defense: def({ catchStrength: 90 }) });
+  it('a thrown saber: no barrier; the cut first, then the Force catch against the throw; a catch wrenches it from its arc', () => {
+    const b = forceUser('b', 40, { agility: 30, defense: def({ catchStrength: 90 }) });
     expect(thrownDefenderOf(b, REAL).catchLevel).toBe(90);
     expect(thrownDefenderOf(b, { ...REAL, forceNegated: true }).catchLevel).toBe(0);
-    const s = startDuel(forceUser('a', 60), [b], seedRng('st'));
-    const recs = many(40, (i) => resolveForceAction({ ...s, rng: seedRng(`st${i}`) }, { side: 'A', kind: 'saberThrow', level: 60, ci: 60, effort: 'standard', forceOutput: 40 }, 0, REAL).record);
+    const s = startDuel(forceUser('a', 70), [b], seedRng('st'));
+    const recs = many(60, (i) => resolveForceAction({ ...s, rng: seedRng(`st${i}`) }, { side: 'A', kind: 'saberThrow', level: 60, ci: 60, effort: 'standard', forceOutput: 40 }, 0, REAL).record);
     for (const r of recs) expect(r.defense ?? []).toEqual([]);
     const hits = recs.flatMap((r) => r.saberHits ?? []);
     expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(h.answer).toBe('catch');
-    expect(recs.some((r) => r.saberDropped)).toBe(true);
+    for (const h of hits) {
+      expect(h.answer).toBe('cut');
+      // The first answer stopped it: no catch roll. Through it: the catch rolls.
+      if (h.margin < 4 && !h.caught) expect(h.catchRoll).toBeUndefined();
+      if (h.caught) expect(h.quality).toBeNull();
+    }
+    expect(hits.some((h) => h.catchRoll)).toBe(true);
+    expect(recs.some((r) => r.saberDropped && r.outcome === 'caught')).toBe(true);
   });
 });
 

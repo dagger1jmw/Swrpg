@@ -54,8 +54,17 @@ function tallyDefences(f: FightResult, into: Tally): void {
     const side = fr.side === 'A' ? 'foe' : 'player';
     if (fr.resistKind === 'forceResistance') add(side, 'Force resistance', !fr.success);
     else if (fr.resistKind === 'saber') add(side, 'deflection (lightsaber vs lightning)', !fr.success);
-    else if (fr.resistKind === 'catch' || fr.resistKind === 'cut' || fr.resistKind === 'dodge') add(side, `${fr.resistKind} (thrown object or ${fr.kind})`, !fr.success);
-    for (const h of fr.saberHits ?? []) if (h.answer) add(side, `${h.answer} (thrown saber)`, h.quality === null);
+    else if (fr.resistKind === 'cut' || fr.resistKind === 'dodge') {
+      // A thrown object (D-718): the first answer, then the Force catch's second chance when it failed.
+      add(side, `${fr.resistKind} (${fr.kind})`, fr.outcome === 'cut' || fr.outcome === 'dodged');
+      if (fr.catchRoll) add(side, `Force catch, second chance (${fr.kind})`, fr.outcome === 'caught');
+    }
+    for (const h of fr.saberHits ?? []) {
+      if (!h.answer) continue;
+      // The first answer stopped it when it got no catch roll and did not hit; the catch, when it caught it.
+      add(side, `${h.answer} (thrown saber)`, !h.catchRoll && h.quality === null);
+      if (h.catchRoll) add(side, 'Force catch, second chance (thrown saber)', h.caught === true);
+    }
   }
 }
 const tallyLines = (t: Tally): string[] => Object.entries(t).sort().map(([k, v]) => `  ${k.padEnd(52)} ${String(v.n).padStart(7)}  stopped ${((100 * v.stopped) / Math.max(1, v.n)).toFixed(1).padStart(5)}%`);

@@ -82,7 +82,7 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
   - Choke, Throw, Saber Throw and Saber Recall are applications: their base's strength once open, with the first-use penalty.
   - Every roll names its terms (D-708), e.g. "Push: Telekinesis 62 x practised 0.8".
 
-## 5a. Shields and Force resistance (D-716, D-717)
+## 5a. Shields and Force resistance (D-716, D-717, D-718)
 
 Barrier and Protection Bubble are Push applications; Force Resistance is a Control Pain application (moved from Tutaminis). The numbers live in `src/data/forceDefense.config.ts` (all invented, to tune); the rules in `src/engine/forceDefense.ts`.
 
@@ -103,7 +103,7 @@ Barrier and Protection Bubble are Push applications; Force Resistance is a Contr
 - **Protection bubble.** Personal: the user's body and at most one more person, never a group shield. Takes 2 + strength / 15 hits; stops everything a barrier does plus vacuum, explosions and falls; a blade or blow striking it costs the striker 2 Vitality. Raising it takes stillness and the exchange; holding it the user only defends and cannot move. Load 0.5 an exchange. Below strength 35 it holds one exchange. Reflex from strength 50, at +3 difficulty.
   - **The trap:** from bubble strength 60 (anyone with the bubble; normal first-use rules), a contest of bubble strength - 3 against the target's Force Control (Agility for a non-Force user). The trapped foe's shots rebound on them as a graze; they break out by wearing it down (pounding it each exchange) or with Force Breach.
 - **Standing orders.** "I raise a barrier when I sense lightning coming": from barrier (or bubble) strength 50, the order fires once on that trigger with no reaction roll, and the player gives up the exchange's attack. Below 50 it is refused with the reason.
-- **A single large thrown object (D-717).** A boulder, a tree, a crate or a thrown saber meets no barrier. The character answers with the best of a Force catch (Move Object strength: it stops in the air), a lightsaber cut or parry (the form level, saber in hand) or a dodge (Agility); the engine picks the highest and shows the roll with its terms named (D-708). Cover still blocks a thrown object first. A thrown saber stopped by a Force catch is wrenched from its arc and drops.
+- **A single large thrown object (D-717, D-718).** A boulder, a tree, a crate or a thrown saber meets no barrier. Cover still blocks a thrown object first. The first answer is the better of a lightsaber cut or parry (the form level, saber in hand) and a dodge (Agility). If that fails and the defender can use the Force (and isn't already acting with it this exchange), a Force catch (Move Object strength) gets a second chance: against the throw's roll for a thrown object, against the thrower's control roll for a thrown saber. Both rolls are shown with their terms named (D-708). A thrown saber stopped by the catch is wrenched from its arc and drops.
 - **Story hazards.** A narrated explosion, collapse, fall or blast (`hazardResolved`, terrain hazards) rolls the same reflex; a hold stops the wound, a tear-through halves it, and the line goes in the RESOLVED block.
 - **Force resistance.**
   - Passive: the resistance roll is Force Control alone (Barrier and Absorb no longer stand in for it).

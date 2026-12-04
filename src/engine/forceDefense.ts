@@ -335,9 +335,12 @@ export function shieldActionRefusal(kind: 'barrier' | 'bubble' | 'holdBack' | 't
   return null;
 }
 
-// ---------------------------------------------------------------- a single thrown object (D-717)
+// ---------------------------------------------------------------- a single thrown object (D-717, D-718)
 
-/** The three answers to a single large thrown object (a boulder, a crate, a thrown saber): no barrier (D-717). */
+/**
+ * The answers to a single large thrown object (a boulder, a crate, a thrown saber): no barrier (D-717). First the better of a
+ * lightsaber cut or parry and a dodge; if that fails, a Force catch gets a second chance (D-718).
+ */
 export type ThrownDefenseKind = 'catch' | 'cut' | 'dodge';
 export const THROWN_DEFENSE_TEXT: Readonly<Record<ThrownDefenseKind, string>> = { catch: 'Force catch', cut: 'lightsaber cut or parry', dodge: 'dodge' };
 
@@ -353,30 +356,33 @@ export interface ThrownDefender {
   cutTerms?: Modifier[];
   /** Extra modifiers on the dodge (an object's dodge modifier). */
   dodgeMods?: Modifier[];
-  /** Modifiers on any of the three (adapted to the pattern, and the like). */
+  /** Modifiers on the first answer (adapted to the pattern, and the like). */
   mods?: Modifier[];
+  /** Already acting with the Force this exchange: no Force catch (D-718). */
+  actingWithForce?: boolean;
 }
 
-/** Which answer the defender reaches for: the best level available (catch, then cut, then dodge on a tie). */
-export function bestThrownDefense(d: ThrownDefender): { kind: ThrownDefenseKind; level: number } {
-  const opts: { kind: ThrownDefenseKind; level: number }[] = [
-    ...(d.catchLevel > 0 ? [{ kind: 'catch' as const, level: d.catchLevel }] : []),
-    ...(d.cutLevel > 0 ? [{ kind: 'cut' as const, level: d.cutLevel }] : []),
-    { kind: 'dodge', level: d.agility },
-  ];
-  return opts.reduce((a, b) => (b.level > a.level + 1e-9 ? b : a));
+/** The first answer (D-718): the better of a lightsaber cut or parry (saber in hand) and a dodge; the dodge on a tie. */
+export function bestThrownDefense(d: ThrownDefender): { kind: 'cut' | 'dodge'; level: number } {
+  return d.cutLevel > d.agility + 1e-9 ? { kind: 'cut', level: d.cutLevel } : { kind: 'dodge', level: d.agility };
 }
 
-/**
- * The defender's roll against a single thrown object (D-717): the best of a Force catch (Move Object strength: it stops in the
- * air), a lightsaber cut or parry (the form level) or a dodge (Agility), the engine's pick, with its terms named (D-708).
- */
-export function thrownDefenseRoll(rng: RngState, d: ThrownDefender): [{ kind: ThrownDefenseKind; roll: BasicRoll }, RngState] {
+/** The first answer's roll (D-718), its terms named (D-708). */
+export function thrownDefenseRoll(rng: RngState, d: ThrownDefender): [{ kind: 'cut' | 'dodge'; roll: BasicRoll }, RngState] {
   const best = bestThrownDefense(d);
-  const terms: Modifier[] = best.kind === 'catch' ? [{ source: 'Move Object strength', value: best.level / 10 }] : best.kind === 'cut' ? (d.cutTerms ?? [{ source: 'lightsaber form', value: best.level / 10 }]) : [{ source: 'Agility', value: best.level / 10 }];
+  const terms: Modifier[] = best.kind === 'cut' ? (d.cutTerms ?? [{ source: 'lightsaber form', value: best.level / 10 }]) : [{ source: 'Agility', value: best.level / 10 }];
   const mods = [...(best.kind === 'dodge' ? (d.dodgeMods ?? []) : []), ...(d.mods ?? [])];
   const [roll, r] = basicRoll(rng, best.level, mods, terms);
   return [{ kind: best.kind, roll }, r];
+}
+
+/** Whether the defender can try the Force catch (D-718): Move Object strength, and not already acting with the Force. */
+export const canForceCatch = (d: ThrownDefender): boolean => d.catchLevel > 0 && d.actingWithForce !== true;
+
+/** The second chance (D-718): a Force catch, d20 + Move Object strength / 10, named. Null when the defender can't. */
+export function forceCatchRoll(rng: RngState, d: ThrownDefender): [BasicRoll | null, RngState] {
+  if (!canForceCatch(d)) return [null, rng];
+  return basicRoll(rng, d.catchLevel, [], [{ source: 'Move Object strength', value: d.catchLevel / 10 }]);
 }
 
 // ---------------------------------------------------------------- contests on a foe

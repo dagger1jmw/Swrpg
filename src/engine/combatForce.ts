@@ -31,7 +31,7 @@ import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNot
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
-import { auraBonus, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
+import { auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
 /** Integration line = 25 + CI; G = level - line (no penalty when G <= 0). */
@@ -154,6 +154,8 @@ export interface ForceContestResult {
   /** The target's roll: Willpower, Force resistance, a dodge or a saber deflection; null when nothing was rolled. */
   resist: BasicRoll | null;
   resistKind: 'willpower' | 'forceResistance' | 'dodge' | 'saber' | 'catch' | 'cut' | null;
+  /** A thrown object's second chance (D-718): the Force catch roll, when the first answer failed and the target could try it. */
+  catchRoll?: BasicRoll;
   /** The difficulty that applied (DC), or null for a pure contest. */
   dc: number | null;
   margin: number;
@@ -225,12 +227,19 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
     [o, rng] = i.barrier(rng);
     if (o === 'held') return done('shielded', null, null);
   }
-  // A single thrown object (D-717): no barrier and no Force resistance; the best of a Force catch, a lightsaber cut or parry, or a dodge.
+  // A single thrown object (D-717, D-718): no barrier and no Force resistance. First the better of a lightsaber cut or parry and
+  // a dodge; if that fails, a Force catch (Move Object strength) gets a second chance.
   if (i.kind === 'throw') {
     if (!t.canReact) return done('success', null, null);
+    const td: ThrownDefender = { catchLevel: t.catchLevel ?? 0, cutLevel: t.saberLevel, agility: t.agility, ...(t.saberTerms ? { cutTerms: t.saberTerms } : {}), dodgeMods: [{ source: 'dodging', value: DODGE_MOD['telekinesis'] ?? 0 }], mods: defense };
     let th: { kind: ThrownDefenseKind; roll: BasicRoll };
-    [th, rng] = thrownDefenseRoll(rng, { catchLevel: t.catchLevel ?? 0, cutLevel: t.saberLevel, agility: t.agility, ...(t.saberTerms ? { cutTerms: t.saberTerms } : {}), dodgeMods: [{ source: 'dodging', value: DODGE_MOD['telekinesis'] ?? 0 }], mods: defense });
-    return done(user.total >= th.roll.total ? 'success' : THROWN_OUTCOME[th.kind], th.roll, th.kind === 'dodge' ? 'dodge' : th.kind);
+    [th, rng] = thrownDefenseRoll(rng, td);
+    if (user.total < th.roll.total) return done(THROWN_OUTCOME[th.kind], th.roll, th.kind);
+    let c: BasicRoll | null;
+    [c, rng] = forceCatchRoll(rng, td);
+    if (!c) return done('success', th.roll, th.kind);
+    const [r0, r1] = done(c.total > user.total ? 'caught' : 'success', th.roll, th.kind);
+    return [{ ...r0, catchRoll: c }, r1];
   }
   if (i.kind === 'lightning' && t.saberLevel > 0 && t.canReact) {
     [resist, rng] = basicRoll(rng, t.saberLevel, defense);
@@ -326,8 +335,11 @@ export interface SaberThrowHit {
   margin: number;
   quality: HitQuality | null;
   cutDown: boolean;
-  /** How the victim answered the thrown blade (D-717): a Force catch, a lightsaber cut or parry, or a dodge. */
+  /** The victim's first answer to the thrown blade (D-718): a lightsaber cut or parry, or a dodge. */
   answer?: ThrownDefenseKind;
+  /** The Force catch's second-chance roll, when the first answer failed (D-718), and whether it caught the blade. */
+  catchRoll?: BasicRoll;
+  caught?: boolean;
 }
 
 export interface ForceActionRecord {
@@ -339,6 +351,8 @@ export interface ForceActionRecord {
   user: BasicRoll | null;
   resist: BasicRoll | null;
   resistKind: ForceContestResult['resistKind'];
+  /** A thrown object's Force catch, the second chance (D-718). */
+  catchRoll?: BasicRoll;
   dc: number | null;
   margin: number;
   success: boolean;
@@ -539,15 +553,25 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       for (const victim of minionArc) {
         let roll: BasicRoll;
         [roll, rng] = basicRoll(rng, formLevel, [], fighterLevelTerms(user));
-        // A thrown saber is a single thrown object (D-717): the victim answers with the best of a Force catch (Move Object
-        // strength), a lightsaber cut or parry (the form level) or a dodge (Agility); no barrier. A Force catch that stops the
-        // blade wrenches it from its arc: it drops.
+        // A thrown saber is a single thrown object (D-717, D-718): no barrier. The victim's first answer is the better of a
+        // lightsaber cut or parry (the form level) and a dodge (Agility); if the blade still gets through, a Force catch (Move
+        // Object strength against the thrower's control roll) gets a second chance, and a catch wrenches it from its arc: it drops.
+        const td = thrownDefenderOf(victim, ctx);
         let th: { kind: ThrownDefenseKind; roll: BasicRoll };
-        [th, rng] = thrownDefenseRoll(rng, thrownDefenderOf(victim, ctx));
+        [th, rng] = thrownDefenseRoll(rng, td);
         const defense = th.roll;
-        const margin = roll.total - defense.total;
+        let margin = roll.total - defense.total;
+        let catchRoll: BasicRoll | null = null;
+        let caught = false;
+        if (Math.round(margin) >= (victim.minion ? SABER_THROW.hitMargin : 4) && contest.user) {
+          [catchRoll, rng] = forceCatchRoll(rng, td);
+          if (catchRoll && catchRoll.total > contest.user.total) {
+            if (SABER_THROW.interruptDropsSaber) saberDropped = true;
+            margin = Math.min(margin, -1);
+            caught = true;
+          }
+        }
         const hitBand = Math.round(margin) >= (victim.minion ? SABER_THROW.hitMargin : 4);
-        if (!hitBand && th.kind === 'catch' && SABER_THROW.interruptDropsSaber) saberDropped = true;
         const quality = qualityOf(Math.round(margin));
         const hitIt = hitBand && quality !== null && !saberDropped;
         const after0 = victim;
@@ -560,7 +584,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           hit = { by: input.side, ...d.hit, avoided: false };
         }
         if (isDying(after.wounds) || isIncapacitated(after.wounds) || cannotDuel(after)) after = { ...after, out: true };
-        saberHits.push({ targetId: victim.id, roll, defense, margin, quality: hitIt ? quality : null, cutDown: hitIt && after.out, answer: th.kind });
+        saberHits.push({ targetId: victim.id, roll, defense, margin, quality: hitIt ? quality : null, cutDown: hitIt && after.out, answer: th.kind, ...(catchRoll ? { catchRoll, caught } : {}) });
         if (victim.id === target.id) updatedTarget = after;
         else s = { ...s, opponents: s.opponents.map((o) => (o.id === after.id ? after : o)) };
         extraRecords.push({
@@ -578,7 +602,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           effA: formLevel,
           effB: fighterEffectiveLevel(victim),
           seconds: 0,
-          notes: [`thrown saber: ${hitIt && hit ? minionHitNote(user.name, victim.name, after, hit) : `misses ${victim.name}`}${saberDropped ? `; ${victim.name} catches it with the Force and wrenches it from its arc` : ''} (${victim.name}'s ${THROWN_DEFENSE_TEXT[th.kind]}: ${rollLine(defense)})`],
+          notes: [`thrown saber: ${hitIt && hit ? minionHitNote(user.name, victim.name, after, hit) : `misses ${victim.name}`}${saberDropped ? `; ${victim.name} catches it with the Force and wrenches it from its arc` : ''} (${victim.name}'s ${THROWN_DEFENSE_TEXT[th.kind]}: ${rollLine(defense)}${catchRoll && contest.user ? `; Force catch: ${rollLine(catchRoll)} vs the throw's control ${contest.user.total.toFixed(1)}` : ''})`],
           surprise: false,
         });
         if (saberDropped) break;
@@ -643,6 +667,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     user: contest.user,
     resist: contest.resist,
     resistKind: contest.resistKind,
+    ...(contest.catchRoll ? { catchRoll: contest.catchRoll } : {}),
     dc: contest.dc,
     margin: contest.margin,
     success,
@@ -678,7 +703,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${stoodDown ? `; ${target.name} stands down` : ''}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
