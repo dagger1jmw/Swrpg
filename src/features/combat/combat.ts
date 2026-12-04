@@ -188,6 +188,8 @@ export const combatSliceSchema = z.object({
   fates: z.array(z.object({ npcId: z.string(), fightId: z.string(), options: z.array(z.enum(NPC_FATES)), atAbs: z.number().optional(), locationId: z.string().nullable().optional(), dying: z.boolean().optional() })),
   last: fightSummarySchema.nullable(),
   seq: z.number().int().min(1),
+  /** The Tactics card's reflex toggle (D-716): off = the reflex barrier and bubble spend no Force. Absent = on. */
+  reflexOff: z.boolean().optional(),
 });
 export type CombatSlice = z.infer<typeof combatSliceSchema>;
 

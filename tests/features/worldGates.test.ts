@@ -217,7 +217,8 @@ describe('A2: the power bar', () => {
       expect(selectWorldFacts(s).wonFight).toBeNull();
       if (s.combat.last!.reason === 'brokeOff') drawn++;
     }
-    expect(drawn).toBeGreaterThan(5); // a sword this good would otherwise have won these
+    // A sword this good would otherwise have won these. Since D-716 Malgus's reflex barrier catches some of the blows, so fewer (above 5 before, 3 now).
+    expect(drawn).toBeGreaterThan(2);
   });
 
   it('a Master only delays: a short hold, never a win', () => {

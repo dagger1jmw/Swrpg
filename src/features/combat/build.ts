@@ -39,6 +39,49 @@ import { fightStyle } from '../../engine/martialStyles';
 import { selectNpcTraitHoldings, selectTraitHoldings } from '../traits/selectors';
 import { traitRollMod, type TraitHolding } from '../traits/selectors';
 import type { FighterTraitEdges } from '../../engine/duel';
+import { isImmune, shieldStrength, type FighterDefense } from '../../engine/forceDefense';
+import { disciplineLevel } from '../../engine/forceTechniques';
+import { APPLICATION_BY_ID } from '../../data/forceTechniques';
+import { FORCE_USER_MIN_LEVEL } from '../../data/forceResistance.config';
+import { selectApplicationOpen, selectFirstUsePenalty, selectTechniqueStrength } from '../progression/selectors';
+
+/** Sentinels reach Force immunity earlier (D-716 D20; Wookieepedia: Sentinels specialize in Force resistance). */
+const SENTINELS: readonly string[] = ['jediSentinel'];
+
+/**
+ * A character's Force defenses (D-716): barrier and bubble strength (the Push technique's strength, less each application's first-use
+ * penalty while unfamiliar), Force Sense for the reaction, Force Control for resistance and immunity. Undefined for anyone who is not
+ * a Force user.
+ */
+export function playerDefense(s: GameState, reflexOff = false): FighterDefense | undefined {
+  const fc = selectLevelExact(s, 'forceControl');
+  const fs = selectLevelExact(s, 'forceSense');
+  if (Math.max(fc, fs) < FORCE_USER_MIN_LEVEL) return undefined;
+  const push = selectTechniqueStrength(s, 'push');
+  return {
+    barrier: shieldStrength(push, selectApplicationOpen(s, 'barrier'), selectFirstUsePenalty(s, 'barrier')),
+    bubble: shieldStrength(push, selectApplicationOpen(s, 'protectionBubble'), selectFirstUsePenalty(s, 'protectionBubble')),
+    forceSense: fs,
+    forceControl: fc,
+    ...(isImmune(fc, SENTINELS.includes(selectArchetype(s))) ? { immune: true } : {}),
+    ...(reflexOff ? { reflexOff: true } : {}),
+  };
+}
+
+/**
+ * An NPC's Force defenses from its levels (D-716): the Barrier skill is the Push technique's strength once Barrier is open (a canon
+ * sheet's own value where it lists one); the bubble opens at Telekinesis 50 (0.6 Force Control + 0.4 Force Output). Generated NPCs
+ * know their ordinary applications (D-711), so no first-use penalty.
+ */
+export function npcDefense(levels: Readonly<Record<string, number>>, archetype: string | null): FighterDefense | undefined {
+  const lv = (k: string): number => levels[k] ?? 0;
+  const fc = lv('forceControl');
+  if (Math.max(fc, lv('forceSense')) < FORCE_USER_MIN_LEVEL) return undefined;
+  const barrier = lv('forceBarrier');
+  const tk = disciplineLevel('telekinesis', (st) => lv(st));
+  const bubble = barrier > 0 && tk >= (APPLICATION_BY_ID.get('protectionBubble')?.threshold ?? 50) - 1e-9 ? barrier : 0;
+  return { barrier, bubble, forceSense: lv('forceSense'), forceControl: fc, ...(isImmune(fc, archetype !== null && SENTINELS.includes(archetype)) ? { immune: true } : {}) };
+}
 
 /** The fighting skill for a loadout: the best of the given forms for sabers, blaster, melee, or Agility unarmed. */
 function fightingSkill(loadout: Loadout, levelOf: (id: string) => number, preferredForm: string | null): { skillId: string; form: string | null } {
@@ -117,6 +160,10 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
     dead: false,
     pendingManeuver: null,
     forceResistance: forceResistanceOf((id) => selectLevelExact(s, id)),
+    ...(() => {
+      const d = playerDefense(s);
+      return d ? { defense: d } : {};
+    })(),
     forceTraits: speciesForceTraits(c.speciesId),
     speciesId: c.speciesId,
     weaponHand: c.dominantHand,
@@ -143,7 +190,8 @@ function styleFor(held: Readonly<Record<string, number>>, weapon: WeaponKind, sk
   return st ? { style: st } : {};
 }
 
-export function fighterFromLevels(id: string, name: string, levels: Readonly<Record<string, number>>, loadout: Loadout, opts: { minion: boolean; vitalityLost: number; wounds: readonly Wound[]; lasting: readonly LastingInjury[]; shatterpoint: number; lightSide: boolean; forceBody?: number; styles?: Readonly<Record<string, number>> }): Fighter {
+export function fighterFromLevels(id: string, name: string, levels: Readonly<Record<string, number>>, loadout: Loadout, opts: { minion: boolean; vitalityLost: number; wounds: readonly Wound[]; lasting: readonly LastingInjury[]; shatterpoint: number; lightSide: boolean; forceBody?: number; styles?: Readonly<Record<string, number>>; archetype?: string }): Fighter {
+  const defense = npcDefense(levels, opts.archetype ?? null);
   const lv = (k: string): number => levels[k] ?? 0;
   const { skillId, form } = fightingSkill(loadout, lv, null);
   // The Force in the body, as the player's is (D-495).
@@ -188,6 +236,7 @@ export function fighterFromLevels(id: string, name: string, levels: Readonly<Rec
     dead: false,
     pendingManeuver: null,
     forceResistance: forceResistanceOf(lv),
+    ...(defense ? { defense } : {}),
   };
 }
 
@@ -225,6 +274,7 @@ export function buildNpcFighter(s: GameState, npcId: string, live = true): { fig
     lightSide: gen.path === 'jedi',
     ...(canon ? { forceBody: namedForceBody(canon) } : {}),
     ...(npc.styles ? { styles: npc.styles } : {}),
+    archetype,
   });
   const blade = loadout.weapon === 'lightsaber' ? (canon?.bladeColor ?? bladeColorFor(gen.path, archetype, gen.seed)) : null;
   // The weapon's and the armor's own names from the description, or the Vong caste's (pass 4 issue 12).

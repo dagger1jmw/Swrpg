@@ -638,6 +638,20 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         return { slice: { ...slice, styles: { ...slice.styles, [id]: next } }, notes: [`${m.name}: ${Math.round(held.p * 100)}% -> ${Math.round(next.p * 100)}% (fought with it)`] };
       },
     },
+    /**
+     * Engine: a reflex barrier or bubble outside a fight (D-716 A5, F24: a story hazard). It counts as practice of Push, as a Force
+     * use in a fight does (USE_PRACTICE_HOURS), and the application's use count grows (its first-use penalty fades).
+     */
+    forceReflexUsed: {
+      schema: z.object({ type: z.literal('forceReflexUsed'), appId: z.enum(['barrier', 'protectionBubble']) }),
+      sources: ['engine'],
+      handle: (slice, e) => {
+        const appId = String(e['appId']);
+        const notes: string[] = [];
+        const techniques = addTechniqueHours(slice, { push: USE_PRACTICE_HOURS }, notes);
+        return { slice: { ...slice, ...(techniques ? { techniques } : {}), appUses: { ...(slice.appUses ?? {}), [appId]: (slice.appUses?.[appId] ?? 0) + 1 } }, notes: [`reflex ${appId === 'barrier' ? 'barrier' : 'bubble'}: ${USE_PRACTICE_HOURS} h of Push practice`, ...notes] };
+      },
+    },
     /** Engine and dev: a style at a proficiency (a created character's background, a test). */
     styleSet: {
       schema: z.object({ type: z.literal('styleSet'), styleId: z.string(), p: z.number().min(0).max(1) }),

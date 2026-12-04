@@ -7,6 +7,7 @@ import { techniqueTermLabel } from '../../engine/forceTechniques';
 import { sparGroupLevel } from '../../engine/appliedExperience';
 import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
+import { THREATS, type ShieldPower, type ThreatKind } from '../../data/forceDefense.config';
 import { STRIKE_AT, strikeIntentFor, INTERRUPT_CATEGORIES, INTERRUPT_CAUSES, INTERRUPT_FIGHTER_WORDS, INTERRUPT_RESTATES, CAPTOR_RULES, FATE_ACT_NOTE, FATE_BY_STAKES, FATE_CHOICE_EXPIRY, FATE_ROLL, HEROIC_ACT, MANEUVERS, NPC_FATES, SPARRING_MODES, STANCES, TACTICS, FORM_CHANGE_COST, isNarratedBeat, type BeatReason, type FateKind, type InterruptCategory, type InterruptCause, type NpcFate } from '../../data/combat.config';
 import { afterBout, newSession, runSession, sessionOutcome, type SparSessionState } from '../../engine/sparSession';
 import { roundStats } from '../../engine/tournamentStats';
@@ -136,6 +137,8 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   const sparring = spec.stakes === 'spar' ? (asked === 'academy' && selectPath(s) !== 'sith' ? 'controlled' : (asked ?? sparringModeFor(s))) : null;
   const ctx = buildContext(s, spec.terrainTags, spec.stakes, sparring);
   let player = buildPlayerFighter(s, spec.stakes !== 'spar');
+  // The reflex toggle carries across fights (D-716).
+  if (s.combat.reflexOff && player.defense) player = { ...player, defense: { ...player.defense, reflexOff: true } };
   if (sparring === 'trainingSaber' && (player.weapon === 'lightsaber' || player.weapon === 'trainingSaber')) player = { ...player, weapon: 'trainingSaber' };
   const sparOpps = sparring === 'trainingSaber' ? opponents.map((o) => (o.weapon === 'lightsaber' ? { ...o, weapon: 'trainingSaber' as const } : o)) : opponents;
   // An ambush claim becomes a perception contest (rolls §5): defender d20 + Force Sense / 10 vs attacker d20 + stealth / 10.
@@ -259,7 +262,9 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   // The exchanges for combat XP (m9-tune2): the gap from rested levels, the run against one opponent (a long close run pays more),
   // the track, good form, strain and pushing through.
   const exchanges = fightExchanges(duel.log, { skillAt: (i) => active.exchangeSkills[i] ?? duel.a.skillId, boutLengths: active.session?.bouts.map((x) => x.exchanges) ?? [], willpower: duel.a.willpower });
-  const forceUses = duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind }));
+  // A reflex or readied barrier or bubble is a Force use too (D-716 A5): practice of Push, and its application's use count.
+  const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier' })));
+  const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind })), ...reflexUses];
   // A spar with several partners counts as one at the strongest's level + 10 per extra (D-163); otherwise the largest gap.
   // An opponent who fought an ally the whole time (D-212) is not the player's: no gap, no heroic act, no fate.
   const faced = duel.opponents.filter((o) => !(o.engagedElsewhere && !o.out));
@@ -518,6 +523,8 @@ const stepSchema = z.object({
   action: z.enum(FORCE_ACTION_KINDS as unknown as [ForceActionKind, ...ForceActionKind[]]).optional(),
   objectTag: z.string().optional(),
   aim: z.enum(BODY_PARTS).optional(),
+  power: z.enum(['barrier', 'bubble']).optional(),
+  trigger: z.enum([...THREATS, 'any']).optional(),
 });
 
 /** A step from the intent / beat schema to the engine's step (invalid combinations are dropped). */
@@ -525,7 +532,7 @@ function toStep(x: z.infer<typeof stepSchema>): SequenceStep | null {
   if (x.kind === 'stance' && x.stance) return { kind: 'stance', stance: x.stance };
   if (x.kind === 'tactic' && x.tactic) return { kind: 'tactic', tactic: x.tactic };
   if (x.kind === 'maneuver' && x.maneuver) return { kind: 'maneuver', maneuver: x.maneuver };
-  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}) };
+  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}), ...(x.action === 'ready' ? { readyPower: x.power ?? 'barrier', trigger: x.trigger ?? 'any' } : {}) };
   if (x.kind === 'strike') return x.aim ? { kind: 'strike', aim: x.aim } : { kind: 'strike' };
   if (x.kind === 'redirect') return { kind: 'redirect' };
   if (x.kind === 'defend') return { kind: 'defend' };
@@ -806,7 +813,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         tactic: z.enum(TACTICS).optional(),
         maneuver: z.enum(MANEUVERS).optional(),
         form: z.string().optional(),
-        force: z.object({ kind: z.enum(FORCE_ACTION_KINDS as unknown as [ForceActionKind, ...ForceActionKind[]]), effort: z.enum(['light', 'standard', 'heavy', 'allOut']).optional(), objectTag: z.string().optional() }).optional(),
+        force: z.object({ kind: z.enum(FORCE_ACTION_KINDS as unknown as [ForceActionKind, ...ForceActionKind[]]), effort: z.enum(['light', 'standard', 'heavy', 'allOut']).optional(), objectTag: z.string().optional(), power: z.enum(['barrier', 'bubble']).optional(), trigger: z.enum([...THREATS, 'any']).optional() }).optional(),
         targetRef: z.string().optional(),
         steps: z.array(stepSchema).max(SEQUENCE_SCHEMA_MAX).optional(),
       }),
@@ -822,6 +829,11 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         let duel: DuelState = { ...before, a: { ...before.a } };
         let action = String(e['action']);
         const notes: string[] = [];
+        // Holding a barrier or bubble, the player defends only (D-716): any attack or move lets it drop first.
+        if (duel.a.defense?.shield && dropsShield(action, e)) {
+          notes.push(`${duel.a.name} lets the ${duel.a.defense.shield.mode === 'trap' ? 'bubble trap' : duel.a.defense.shield.power} drop to act`);
+          duel = { ...duel, a: { ...duel.a, defense: { ...duel.a.defense, shield: null } } };
+        }
         // A truce offer stands until the player answers it: accepted here, declined by any other action (D-181).
         if (action === 'acceptTruce') {
           if (!active.truceOffer) return { reject: 'no truce has been offered' };
@@ -918,10 +930,10 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             }
           }
         } else if (action === 'force') {
-          const f = e['force'] as { kind: ForceActionKind; effort?: 'light' | 'standard' | 'heavy' | 'allOut'; objectTag?: string };
+          const f = e['force'] as { kind: ForceActionKind; effort?: 'light' | 'standard' | 'heavy' | 'allOut'; objectTag?: string; power?: ShieldPower; trigger?: ThreatKind | 'any' };
           // An ability the character does not know: the step line "FAILED (you don't know X)", a quiet no-effect beat with
           // no exchange and no AI call (D-210), never a rejected event that leaves the narrator nothing to tell.
-          const r0 = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'forceAction', action: f.kind, ...(f.effort ? { effort: f.effort } : {}), ...(f.objectTag ? { objectTag: f.objectTag } : {}) }], 1, active.objectSizes, forceProfile(s));
+          const r0 = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'forceAction', action: f.kind, ...(f.effort ? { effort: f.effort } : {}), ...(f.objectTag ? { objectTag: f.objectTag } : {}), ...(f.kind === 'ready' ? { readyPower: f.power ?? 'barrier', trigger: f.trigger ?? 'any' } : {}) }], 1, active.objectSizes, forceProfile(s));
           const r = spendTheMoment(r0, duel, ctxD, day, active.objectSizes, forceProfile(s));
           const settled = settle({ ...slice, active: { ...active, patternUses: r.state.patternUses, objects: r.state.objects } }, s, { ...active, patternUses: r.state.patternUses, objects: r.state.objects }, before, r.state.duel, ...beatFor(duel, r.state.duel, 'forceAction', r.lines), r.lines);
           return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
@@ -991,6 +1003,53 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         if ((duel.a.pushing === true) === on) return { slice };
         const { pushing: _was, ...a } = duel.a;
         return { slice: { ...slice, active: { ...active, duel: { ...duel, a: on ? { ...a, pushing: true } : a } } }, notes: [on ? 'pushing through: every exchange costs double the strain' : 'no longer pushing through'] };
+      },
+    },
+    /**
+     * The Tactics card's reflex toggle (D-716 A3): a setting like Push through, no exchange. Off, the reflex barrier and bubble
+     * spend no Force (a raised or readied shield still works). It carries across fights; outside one it only sets the preference.
+     */
+    reflexSet: {
+      schema: z.object({ type: z.literal('reflexSet'), on: z.boolean() }),
+      sources: ['player'],
+      handle: (slice, e) => {
+        const on = e['on'] === true;
+        const base = on ? (({ reflexOff: _r, ...rest }) => rest)(slice) : { ...slice, reflexOff: true };
+        const active = slice.active;
+        const duel = active?.duel as DuelState | undefined;
+        if (!active || !duel?.a.defense) return { slice: base, notes: [on ? 'reflex shield on' : 'reflex shield off: no Force spent on reflex barriers'] };
+        const { reflexOff: _was, ...d } = duel.a.defense;
+        return { slice: { ...base, active: { ...active, duel: { ...duel, a: { ...duel.a, defense: on ? d : { ...d, reflexOff: true } } } } }, notes: [on ? 'reflex shield on' : 'reflex shield off: no Force spent on reflex barriers'] };
+      },
+    },
+    /**
+     * The Force resistance aura (D-716 D19): a setting, no exchange. Personal only; +3 on resisting physical and mental powers; 3
+     * Force points a round (RESISTANCE.auraSustain a exchange); it drops past the Force limit. Needs the Force Resistance application.
+     */
+    auraSet: {
+      schema: z.object({ type: z.literal('auraSet'), on: z.boolean() }),
+      sources: ['player'],
+      handle: (slice, e, ctx) => {
+        const active = slice.active;
+        if (!active) return { reject: 'no fight in progress' };
+        const duel = active.duel as DuelState;
+        const on = e['on'] === true;
+        if (on && (!duel.a.defense || !selectApplicationOpen(ctx.state, 'forceResistance'))) return { reject: 'the Force Resistance application is not open (Control Pain known, Self 35)' };
+        if (!duel.a.defense) return { slice };
+        return { slice: { ...slice, active: { ...active, duel: { ...duel, a: { ...duel.a, defense: { ...duel.a.defense, aura: on } } } } }, notes: [on ? 'Force resistance aura up: +3 against physical and mental powers, 3 Force a round' : 'Force resistance aura down'] };
+      },
+    },
+    /** Drop a raised barrier, bubble or bubble trap (D-716): a setting, no exchange. */
+    shieldDropped: {
+      schema: z.object({ type: z.literal('shieldDropped') }),
+      sources: ['player'],
+      handle: (slice) => {
+        const active = slice.active;
+        if (!active) return { reject: 'no fight in progress' };
+        const duel = active.duel as DuelState;
+        const sh = duel.a.defense?.shield;
+        if (!sh) return { reject: 'no shield is up' };
+        return { slice: { ...slice, active: { ...active, duel: { ...duel, a: { ...duel.a, defense: { ...duel.a.defense!, shield: null } } } } }, notes: [`${duel.a.name} lets the ${sh.mode === 'trap' ? 'bubble trap' : sh.power} drop`] };
       },
     },
     stanceSet: {
@@ -1376,6 +1435,16 @@ function spendTheMoment(r: SequenceResult, before: DuelState, ctx: Parameters<ty
 /** Whether a Force action or a sequence attempted anything (an exchange, or a rolled step: D-194, D-199). */
 function attemptedAnything(before: DuelState, after: DuelState, lines: readonly string[]): boolean {
   return after.log.length !== before.log.length || lines.some((l) => /: (DONE|FAILED) \(/.test(l) && !/^step \d+ stance /.test(l) && !l.includes(`FAILED (${UNKNOWN_PREFIX}`));
+}
+
+/** Shield actions and settings that keep a held shield up (D-716); anything else is an attack or a move, and drops it. */
+const KEEPS_SHIELD = new Set(['continue', 'fightOn', 'resolve', 'narrate', 'clarify', 'acceptTruce', 'playBout', 'stopSession', 'posture', 'shatterpoint', 'formChange']);
+const KEEPS_SHIELD_FORCE = new Set<string>(['barrier', 'bubble', 'ready']);
+function dropsShield(action: string, e: Record<string, unknown>): boolean {
+  if (KEEPS_SHIELD.has(action)) return action === 'posture' && e['position'] === true;
+  if (action === 'force') return !KEEPS_SHIELD_FORCE.has(String((e['force'] as { kind?: string } | undefined)?.kind));
+  if (action === 'sequence') return ((e['steps'] as { kind: string; action?: string }[] | undefined) ?? []).some((x) => !(x.kind === 'stance' || x.kind === 'defend' || (x.kind === 'forceAction' && KEEPS_SHIELD_FORCE.has(String(x.action)))));
+  return true;
 }
 
 /** The beat after a Force action or a sequence: noEffect (quiet, no exchange) when nothing was attempted (D-194). */

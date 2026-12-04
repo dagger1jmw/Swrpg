@@ -9,6 +9,7 @@ import { BLOCKADE_ACTIONS } from '../../data/blockades';
 import { PACING_LEVELS } from '../../data/pacing.config';
 import { MANEUVERS, STANCES, TACTICS } from '../../data/combat.config';
 import { BODY_PARTS, HAZARD_TYPES } from '../../data/health.config';
+import { THREATS } from '../../data/forceDefense.config';
 import { CARE_PLACES, SURGERY_PROCEDURES } from '../../data/medicine.config';
 import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.config';
 import { INTENT_SITUATIONS } from '../../data/traits';
@@ -19,7 +20,9 @@ export const sequenceStepSchema = z.object({
   stance: z.enum(STANCES).optional(),
   tactic: z.enum(['feint', 'taunt']).optional(),
   maneuver: z.enum(MANEUVERS).optional(),
-  action: z.enum(['push', 'choke', 'lightning', 'throw', 'mindTrick', 'saberThrow', 'recall']).optional().describe('forceAction: push, choke, lightning, throw an object, mindTrick, saberThrow (throw the lightsaber and guide it back), recall (call a dropped saber back)'),
+  action: z.enum(['push', 'choke', 'lightning', 'throw', 'mindTrick', 'saberThrow', 'recall', 'barrier', 'bubble', 'holdBack', 'trap', 'ready']).optional().describe('forceAction: push, choke, lightning, throw an object, mindTrick, saberThrow (throw the lightsaber and guide it back), recall (call a dropped saber back), barrier (raise a Force barrier around oneself), bubble (raise a protection bubble around oneself), holdBack (cast a barrier on the foe to hold them back), trap (seal the foe in a protection bubble), ready (a readied reaction: the player says to raise a shield WHEN a named attack comes, e.g. "I cast a barrier when I sense lightning coming"; set power and trigger)'),
+  power: z.enum(['barrier', 'bubble']).optional().describe('ready: the shield to raise (barrier unless the player says bubble)'),
+  trigger: z.enum([...THREATS, 'any']).optional().describe('ready: the attack that triggers it (lightning, blaster, projectile, saber, melee, push, thrown, debris, explosion, fall, vacuum), or any'),
   objectTag: z.string().max(40).optional().describe('throw: a terrain tag holding throwable objects (loose rock, debris, crates, machinery)'),
   aim: z.enum(BODY_PARTS).optional().describe('strike: only when the player names where the strike goes (head, torso, an arm, a leg, a hand)'),
 });

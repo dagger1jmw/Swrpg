@@ -14,7 +14,8 @@ import { ABILITY_FORCE_GROUP } from '../data/forceResistance.config';
 import { characterForceTraits, forceContest, forceResistanceOf, FORCE_OUTCOME_TEXT, type ForceTarget } from '../engine/combatForce';
 import type { RngState } from '../engine/rng';
 import { selectFatigue, selectIsDying, selectIsSpent, selectLastingPenalty, selectWoundPenalty, selectWounds } from '../features/health/selectors';
-import { npcInsideForce, npcOwnForceTraits, selectNpc, selectNpcLevel } from '../features/npcs/selectors';
+import { npcInsideForce, npcOwnForceTraits, selectNpc, selectNpcGen, selectNpcLevel } from '../features/npcs/selectors';
+import { isImmune } from '../engine/forceDefense';
 import { selectLevelExact } from '../features/progression/selectors';
 import { masterSceneHelp, selectMasterTeacherHere } from '../features/duty/selectors';
 import { STABILIZE_DIFFICULTY } from '../data/health.config';
@@ -902,7 +903,10 @@ export function playXpFromCheck(state: GameState, c: { actionType: string; skill
 function mindContestCard(state: GameState, abilityId: string, npcId: string): { card: CheckCard; rng: RngState } {
   const npc = selectNpc(state, npcId)!;
   const lv = (id: string): number => selectNpcLevel(state, npcId, id);
-  const target: ForceTarget = { name: npc.name, willpower: lv('willpower'), agility: lv('agility'), forceResistance: forceResistanceOf(lv), traits: characterForceTraits(npc.speciesId, npcInsideForce(npc), npcOwnForceTraits(npc)), bodySize: 'humanoid', inCover: false, canReact: true, saberLevel: 0 };
+  // Mastered Force resistance (D-716 D20): immune to mind and status powers under its Force Control (Sentinels from 80).
+  const fr = forceResistanceOf(lv);
+  const immune = fr > 0 && isImmune(lv('forceControl'), (selectNpcGen(state, npcId)?.archetype ?? '') === 'jediSentinel');
+  const target: ForceTarget = { name: npc.name, willpower: lv('willpower'), agility: lv('agility'), forceResistance: fr, traits: characterForceTraits(npc.speciesId, npcInsideForce(npc), npcOwnForceTraits(npc)), bodySize: 'humanoid', inCover: false, canReact: true, saberLevel: 0, ...(immune ? { immune: { forceControl: lv('forceControl') } } : {}) };
   const level = selectPerformance(state, abilityId);
   // The target's traits (M8 item 16): a Stubborn mind resists a trick (+2 to its side, shown as -2 on the user's roll).
   const resist = selectNpcMindTrickResist(state, npcId);
@@ -912,7 +916,7 @@ function mindContestCard(state: GameState, abilityId: string, npcId: string): { 
   const card: CheckCard = {
     kind: 'check',
     // An immune mind makes no roll (D-216): the label says so instead of showing an empty d20.
-    label: `${abilityId === 'mindTrick' ? 'Mind trick' : abilityId} on ${npc.name}${r.outcome === 'immune' ? ': immune, no roll' : ''}`,
+    label: `${abilityId === 'mindTrick' ? 'Mind trick' : abilityId} on ${npc.name}${r.outcome === 'immune' ? ': immune, no roll' : r.outcome === 'forceImmune' ? `: immune (mastered Force resistance; Force Control ${lv('forceControl').toFixed(0)} over the technique's ${level.toFixed(0)}), no roll` : ''}`,
     skillId: abilityId,
     d20: r.user?.d20 ?? 0,
     natural: r.user?.natural ?? null,

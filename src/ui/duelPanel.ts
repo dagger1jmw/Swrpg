@@ -13,15 +13,17 @@ import { CARD_ONLY_NOTE, partText, type DuelState, type ExchangeRecord } from '.
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
 import { selectIsDying } from '../features/health/selectors';
 import { selectNpc } from '../features/npcs/selectors';
-import { selectLevelExact } from '../features/progression/selectors';
+import { selectApplicationOpen, selectLevelExact } from '../features/progression/selectors';
 import type { GameState } from '../state/gameState';
 import type { CombatDraft } from '../turn/combatTurn';
 import type { CombatActionInput, TurnInput } from '../turn/record';
 import { redirectOptions } from '../engine/sequence';
+import { hasReflex } from '../engine/forceDefense';
+import { TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {
@@ -262,6 +264,12 @@ export interface DuelPanelProps {
   setStance(stance: Stance): void;
   /** Push through (m9-tune2 addendum 3e): a setting too, no turn. */
   setPush(on: boolean): void;
+  /** The reflex barrier toggle (D-716): a setting, no turn. */
+  setReflex(on: boolean): void;
+  /** Drop a raised barrier, bubble or bubble trap (D-716): a setting, no turn. */
+  dropShield(): void;
+  /** The Force resistance aura (D-716 D19): a setting, no turn. */
+  setAura(on: boolean): void;
   /** The target is a setting too (D-182): no turn. */
   setTarget(targetRef: string): void;
   /** While a fight is on, the narrator's tactical suggestions from the last turn live in the panel (D-181). */
@@ -393,9 +401,23 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       ['Mind trick', 'mindTrick', 'mindTrick'],
       ['Saber throw', 'saberThrow', 'telekinesis'],
       ['Recall saber', 'recall', 'telekinesis'],
+      // The shields (D-716): shown only where the fighter's strengths open them (the trap from bubble strength 60).
+      ['Raise barrier', 'barrier', 'forceBarrier'],
+      ['Raise bubble', 'bubble', 'forceBarrier'],
+      ['Barrier on foe', 'holdBack', 'forceBarrier'],
+      ['Bubble trap', 'trap', 'forceBarrier'],
     ] as const
     // The saber throw shows only when the engine would allow it (pass 4 issue 9: live at Telekinesis 2, then refused).
-  ).filter(([, kind, ability]) => selectLevelExact(s, ability) >= 1 && (kind === 'recall' ? !!d.a.saberLost : kind === 'saberThrow' ? canThrowSaber(d.a, selectLevelExact(s, ability)) : true));
+  ).filter(([, kind, ability]) => {
+    const def = d.a.defense;
+    if (kind === 'barrier' || kind === 'holdBack') return (def?.barrier ?? 0) >= 1 && !def?.shield;
+    if (kind === 'bubble') return (def?.bubble ?? 0) >= 1 && !def?.shield;
+    if (kind === 'trap') return (def?.bubble ?? 0) >= TRAP.minStrength && !def?.shield;
+    return selectLevelExact(s, ability) >= 1 && (kind === 'recall' ? !!d.a.saberLost : kind === 'saberThrow' ? canThrowSaber(d.a, selectLevelExact(s, ability)) : true);
+  });
+  // The reflex (D-716): the toggle shows once the character has it; a raised shield shows its hits left and a drop button.
+  const reflexHad = !!d.a.defense && (hasReflex('barrier', d.a.defense.barrier) || hasReflex('bubble', d.a.defense.bubble));
+  const held = d.a.defense?.shield ?? null;
   const throwable = Object.entries(active.objects).filter(([, n]) => n > 0);
   const forceRisk = forceMeterView(d.a.meters.f, d.a.caps.f);
   const formSelect = forms.length
@@ -559,7 +581,15 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         el('div', { class: 'seg' }, STANCES.map((st) => toggle(st, d.a.stance === st, p.busy, () => d.a.stance !== st && p.setStance(st), `${st} stance (a setting: no exchange)`))),
         // Push through (m9-tune2 addendum 3e): double the strain each exchange; good form pays more and builds stamina.
         toggle('Push through', d.a.pushing === true, p.busy, () => p.setPush(d.a.pushing !== true), 'Push through: every exchange costs double the strain; keeping good form while tired pays more and builds stamina (a setting: no exchange)'),
+        reflexHad ? toggle('Reflex barrier', d.a.defense?.reflexOff !== true, p.busy, () => p.setReflex(d.a.defense?.reflexOff === true), 'Reflex barrier: when an attack lands, a barrier (or bubble) goes up by reflex if you react in time; each attempt costs Force, win or lose (a setting: no exchange)') : null,
+        d.a.defense && selectApplicationOpen(s, 'forceResistance') ? toggle('Resistance aura', d.a.defense.aura === true, p.busy, () => p.setAura(d.a.defense?.aura !== true), 'Force resistance aura: +3 against physical and mental powers aimed at you, 3 Force a round (a setting: no exchange)') : null,
       ]),
+      held
+        ? el('div', { class: 'beat-row' }, [
+            el('span', { class: 'hint', text: `${held.mode === 'trap' ? `Bubble trap on ${names[held.targetId ?? ''] ?? 'the foe'}` : held.power === 'barrier' ? 'Barrier up' : 'Bubble up'}: ${Math.max(0, held.left).toFixed(1)} hits left, ${held.exchanges} exchange${held.exchanges === 1 ? '' : 's'} held; you defend only` }),
+            el('button', { class: 'small act secondary', text: 'Drop it', attrs: p.busy ? { disabled: 'true' } : {}, on: { click: () => p.dropShield() } }),
+          ])
+        : null,
       more,
     ]),
   ]);

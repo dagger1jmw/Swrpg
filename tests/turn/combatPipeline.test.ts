@@ -126,7 +126,10 @@ describe('typed sequences (D-146)', () => {
   it('a typed sequence uses one narration call (plus the intent call)', async () => {
     const s0 = session();
     const { deps, provider } = setup([...many(1), { callType: 'intent', data: { actionType: 'fight', targets: [], references: [], unknownNames: [], sequence: [{ kind: 'stance', stance: 'aggressive' }, { kind: 'forceAction', action: 'push' }, { kind: 'strike' }] } }, ...many(1)]);
-    const s1 = await inFight(deps, s0);
+    const s1f = await inFight(deps, s0);
+    // This test counts calls, not barriers: the opponent's reflex barrier is off, so the Push lands as it did before D-716.
+    const duel1 = s1f.state.combat.active!.duel as DuelState;
+    const s1 = { ...s1f, state: { ...s1f.state, combat: { ...s1f.state.combat, active: { ...s1f.state.combat.active!, duel: { ...duel1, opponents: duel1.opponents.map((o) => (o.defense ? { ...o, defense: { ...o.defense, reflexOff: true } } : o)) } } } } };
     const before = provider.calls.length;
     const t = await playTurn(deps, s1, { kind: 'typed', text: 'I go aggressive, Force-push him off balance and strike' });
     expect(provider.calls.slice(before).map((c) => c.opts.callType)).toEqual(['intent', 'narrative']);

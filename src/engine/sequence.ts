@@ -14,12 +14,14 @@ import type { BeatReason } from '../data/combat.config';
 import type { Modifier } from './rolls';
 import { SKILL_BY_ID } from '../data/skills';
 import { basicRoll } from './rolls';
+import { POWER_NAME, shieldActionRefusal } from './forceDefense';
+import { THREAT_TEXT, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
 export type SequenceStep =
   | { kind: 'stance'; stance: Stance }
   | { kind: 'tactic'; tactic: Extract<Tactic, 'feint' | 'taunt'> }
   | { kind: 'maneuver'; maneuver: Maneuver }
-  | { kind: 'forceAction'; action: ForceActionKind; effort?: ForceEffort; objectTag?: string }
+  | { kind: 'forceAction'; action: ForceActionKind; effort?: ForceEffort; objectTag?: string; readyPower?: ShieldPower; trigger?: ThreatKind | 'any' }
   | { kind: 'strike'; aim?: BodyPart }
   /** Send the shooter's blaster bolts back (m9-fix-deflect): the main form against the shooter's Blaster roll. */
   | { kind: 'redirect' }
@@ -232,6 +234,8 @@ export function runSequence(
           firstUse,
           ...(force.termOf ? { levelLabel: force.termOf(step.action) } : {}),
           ...(force.firstUsePenaltyOf && force.firstUsePenaltyOf(step.action) < 0 ? { appPenalty: force.firstUsePenaltyOf(step.action) } : {}),
+          ...(step.readyPower ? { readyPower: step.readyPower } : {}),
+          ...(step.trigger ? { trigger: step.trigger } : {}),
         },
         day,
         ctx,
@@ -342,6 +346,9 @@ function forceSuccessText(r: ForceActionRecord, target: string): string {
     return `the saber flies its arc (${hits} of ${(r.saberHits ?? []).length} strikes hit; each is listed) and returns to hand`;
   }
   if (r.kind === 'recall') return 'the saber flies back to hand';
+  if (r.kind === 'barrier' || r.kind === 'bubble' || r.kind === 'ready') return forceReason(r).replace(/^succeeds: /, '');
+  if (r.kind === 'holdBack') return `the barrier holds ${target} back: an opening`;
+  if (r.kind === 'trap') return `${target} is sealed in a protection bubble`;
   if (r.kind === 'mindTrick') return r.stoodDown ? `${target} stands down and leaves the fight` : `${target} hesitates: an opening`;
   if (r.damage) return r.damage.D <= 0 ? `${target} is struck but unharmed (no damage)` : r.damage.severity ? `hits ${target}: ${r.damage.severity} wound to the ${partText(r.damage.part)}` : `hits ${target}: no wound (winded)`;
   return `${target} is thrown off balance: an opening, no injury`;
@@ -349,7 +356,7 @@ function forceSuccessText(r: ForceActionRecord, target: string): string {
 
 /** A step's name for the log. */
 export function stepLabel(step: SequenceStep): string {
-  if (step.kind === 'forceAction') return step.action === 'saberThrow' ? 'saber throw' : step.action === 'recall' ? 'saber recall' : step.action === 'mindTrick' ? 'mind trick' : `Force ${step.action}`;
+  if (step.kind === 'forceAction') return SHIELD_STEP_LABEL[step.action]?.(step) ?? (step.action === 'saberThrow' ? 'saber throw' : step.action === 'recall' ? 'saber recall' : step.action === 'mindTrick' ? 'mind trick' : `Force ${step.action}`);
   if (step.kind === 'maneuver') return `maneuver (${step.maneuver})`;
   if (step.kind === 'tactic') return step.tactic;
   if (step.kind === 'stance') return `stance (${step.stance})`;
@@ -357,6 +364,15 @@ export function stepLabel(step: SequenceStep): string {
   if (step.kind === 'defend') return 'defend (parry)';
   return step.aim ? `strike (aimed at the ${partText(step.aim)})` : 'strike';
 }
+
+/** The shield steps' names (D-716). */
+const SHIELD_STEP_LABEL: Partial<Record<ForceActionKind, (s: Extract<SequenceStep, { kind: 'forceAction' }>) => string>> = {
+  barrier: () => 'raise a Force barrier',
+  bubble: () => 'raise a protection bubble',
+  holdBack: () => 'barrier on the foe (hold back)',
+  trap: () => 'bubble trap',
+  ready: (s) => `ready a ${POWER_NAME[s.readyPower ?? 'barrier']} for ${s.trigger && s.trigger !== 'any' ? `a ${THREAT_TEXT[s.trigger]}` : 'any attack'}`,
+};
 
 /** The reason for a step whose ability the character does not know (D-210). */
 export const UNKNOWN_PREFIX = "you don't know ";
@@ -369,6 +385,12 @@ function cannotAttempt(step: SequenceStep, duel: DuelState, force: ForceProfile)
   if (force.levelOf(step.action) < 1) return `${UNKNOWN_PREFIX}${SKILL_BY_ID.get(ability)?.name ?? ability}`;
   if (step.action === 'saberThrow' && !canThrowSaber(duel.a, force.levelOf(step.action))) return duel.a.saberLost ? 'the saber is on the ground: recall it first' : 'needs a lightsaber in hand, telekinesis 15 and a form 10';
   if (step.action === 'recall' && !duel.a.saberLost) return 'the saber is already in hand';
+  // A shield below its strength, or a readied order under 50, is refused with the reason (D-716 C16, E23): no exchange.
+  if (step.action === 'barrier' || step.action === 'bubble' || step.action === 'holdBack' || step.action === 'trap' || step.action === 'ready') {
+    const why = shieldActionRefusal(step.action, duel.a.defense, step.readyPower ?? 'barrier');
+    if (why) return why;
+    if (step.action === 'trap' && duel.a.defense?.shield) return 'already holding a shield: drop it first';
+  }
   // A mind trick on a mind it cannot touch costs nothing (D-194).
   const t = duel.opponents[duel.target];
   if (step.action === 'mindTrick' && t) {

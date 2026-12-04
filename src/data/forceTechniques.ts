@@ -274,6 +274,8 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('reduceInjury', 'Reduce Injury', 'controlPain', 50, 'complex'),
   app('crucitorn', 'Crucitorn', 'controlPain', 70, 'advanced'),
   app('stunNegation', 'Shrug off a Stun', 'controlPain', 35, 'complex'),
+  // The Force resistance aura (D-716 D19): a Self-discipline use (was a Tutaminis application). The passive resistance is Force Control.
+  app('forceResistance', 'Force Resistance', 'controlPain', 35, 'moderate'),
   // ---- Hibernation Trance
   app('altusSopor', 'Altus sopor', 'hibernation', 12, 'basic'),
   app('forceSustenance', 'Force Sustenance', 'hibernation', 40, 'complex'),
@@ -377,7 +379,6 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('transformEnergy', 'Transform energy', 'tutaminis', 65, 'advanced'),
   app('channelEnergy', 'Channel absorbed energy', 'tutaminis', 55, 'complex'),
   app('energyResistance', 'Energy Resistance', 'tutaminis', 30, 'moderate'),
-  app('forceResistance', 'Force Resistance', 'tutaminis', 35, 'moderate'),
   app('forceFlash', 'Force-flash', 'tutaminis', 20, 'basic'),
   app('ionize', 'Ionize', 'tutaminis', 45, 'complex'),
   app('electronicManipulation', 'Electronic Manipulation', 'tutaminis', 65, 'advanced'),
@@ -520,6 +521,12 @@ export const ACTION_TECHNIQUE: Readonly<Record<string, AbilityMapping>> = {
   mindTrick: { kind: 'technique', id: 'mindTrick' },
   saberThrow: { kind: 'application', id: 'saberThrow' },
   recall: { kind: 'application', id: 'saberRecall' },
+  // The shields (D-716): Push applications.
+  barrier: { kind: 'application', id: 'barrier' },
+  bubble: { kind: 'application', id: 'protectionBubble' },
+  holdBack: { kind: 'application', id: 'barrier' },
+  trap: { kind: 'application', id: 'protectionBubble' },
+  ready: { kind: 'application', id: 'barrier' },
 };
 
 // ---------------------------------------------------------------- the curriculum (section E)

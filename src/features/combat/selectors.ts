@@ -6,7 +6,8 @@ import { selectNpcLevels } from '../npcs/selectors';
 import { selectLevelExact, selectPerformance } from '../progression/selectors';
 import type { GameState } from '../../state/gameState';
 import type { ActiveFight, CombatSlice, FightSummary } from './combat';
-import { buildPlayerFighter } from './build';
+import { buildPlayerFighter, playerDefense } from './build';
+import type { FighterDefense } from '../../engine/forceDefense';
 
 export const selectCombat = (s: GameState): CombatSlice => s.combat;
 export const selectActiveFight = (s: GameState): ActiveFight | null => s.combat.active;
@@ -32,3 +33,5 @@ export const selectShipCrew = (s: GameState): Crew => crewFromLevels({ piloting:
 /** An NPC as a ship's crew, or as a turret gunner (Gunnery, never Blaster; D-513). */
 export const selectNpcShipCrew = (s: GameState, id: string): Crew => crewFromLevels(selectNpcLevels(s, id));
 export { buildContext, buildPlayerFighter, fighterFromLevels } from './build';
+/** The player's Force defenses now (D-716): barrier and bubble strength, Force Sense and Control; the reflex toggle's preference. */
+export const selectPlayerDefense = (s: GameState): FighterDefense | undefined => playerDefense(s, s.combat.reflexOff === true);

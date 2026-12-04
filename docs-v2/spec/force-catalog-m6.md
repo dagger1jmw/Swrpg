@@ -226,14 +226,14 @@ The third family, drafted 2026-11-20 and checked against Wookieepedia Legends. T
 
 | Ability | Tier | Cost type | Base cost | Free use | Learning class | Alignment |
 | --- | --- | --- | --- | --- | --- | --- |
-| Force Barrier | Basic | Sustained | 2 per round | Outside combat only, level 40 | Manifestation | Neutral |
+| Force Barrier (Push application; reflex from 25, D-716) | Basic | Sustained, or reactive (reflex) | 2 per round | Outside combat only, level 40 | Manifestation | Neutral |
 | Thought Shield | Basic | Passive once trained | 0 from level 40; 2 per round before that | Level 40 (becomes second nature) | Taught | Neutral |
 | Force-flash | Basic | Instant | 10 | Level 40, fuzzing a holocam only (the blinding flash is never free) | Taught | Neutral |
-| Force Resistance | Moderate | Passive, plus an active aura | Passive free; aura 3 per round | Passive always | Taught | Neutral |
+| Force Resistance (Control Pain application, D-716) | Moderate | Passive, plus an active aura; immunity at Force Control 90 (Sentinels 80) | Passive free; aura 3 per round | Passive always | Taught | Neutral |
 | Energy Resistance | Moderate | Sustained | 3 per round | Never | Taught | Light leaning |
 | Tutaminis (absorbs Force Absorb, D-341) | Basic; tiers by level: ordinary energy, then lightning, then catching a lightsaber blade | Reactive, per absorbed attack | 10, scaled by the attack's size | Never | Taught | Light |
 | Force Deflection | Complex | Reactive, per deflection | 25, scaled by the attack's size | Never | Taught | Neutral |
-| Protection Bubble | Complex | Sustained; must be still to cast | 5 per round | Never | Taught | Neutral |
+| Protection Bubble (Push application; personal, user plus one, D-716) | Complex | Sustained; must be still to cast and to hold | 5 per round | Never | Taught | Neutral |
 | Force Concealment | Complex | Sustained, per minute | 5 | Override: free from level 61 outside combat, half cost in combat | Taught | Neutral |
 | Force Clouding | Complex | Sustained, per minute | 5 | Same override as Concealment | Lore-locked (Sith) | Dark, lesser |
 | Force Scattering | Complex | Sustained, per minute | 5 | Never | Taught | Neutral |
@@ -265,6 +265,12 @@ The old `ForceAbsorb` key resolves to Tutaminis. It is filed light side; Legends
 - **Electric Judgment (Part3b f7; D-346)** is in the forbidden class: prohibited to Jedi Knights (on Sabla-Mandibu's forbidden list), studied by Masters under controlled conditions from at least 990 BBY, "uncommon and controversial", and used openly by the New Jedi Order. Kinetite, energy packed into a ball of kinetic force, is one of its applications (Part3b b3).
 - **Force-meld (Part3b f6; D-345):** ancient use on Columus (Awdrysta Pina) and rare use in the Old Order (Jorus C'baoth). It is unavailable from 19 BBY to 25 ABY. Anakin Solo redeveloped it for the New Jedi Order during the Yuuzhan Vong War.
 - **Force resistance and hibernation trance** stay neutral (D-342), although Wookieepedia files both light side (Part3b c7).
+
+**Revision notes (2026-12-04, m9-force-defense, D-716; rules in spec/force-techniques.md section 5a):**
+- **Force Barrier** is a Push application on the techniques model: strength = Push's strength less the first-use penalty. It goes up by reflex (automatic from strength 25, a reaction roll then a hold roll) or is raised as the turn's action. A raised barrier takes about 1 + strength / 20 ordinary hits (a lightsaber, lightning or a heavy weapon counts double) and collapses when spent; the lore's "holds only a few attacks before collapsing, depending on strength". On an ally or a foe at +1 a round; Suppression or Breach collapses it as a contest. Free outside combat from level 40 (unchanged). Stops matter, energy and sound (Kenobi's sonic grenades); never a choke.
+- **Protection Bubble** is a Push application, personal: the user and at most one more person. **Override of the lore file's "a shell large enough to protect multiple people"** (Jared's brief: never a group shield; shared war-shields are logged for later). Stillness to cast and to hold (the holder defends only). Takes 2 + strength / 15 hits; stops vacuum, explosions and falls as well. Anyone with the bubble can attempt the trap from strength 60 (not taught-only); the trapped target's attacks stay inside with them. Below strength 35 it holds one exchange.
+- **Force Resistance** moves from Tutaminis to Control Pain (Self): passive resistance is Force Control alone. The aura (+3, personal, 3 a round) and Force immunity from Force Control 90 (80 for Sentinels, who specialize in it), which renders mind and status powers inert unless the user's strength in them reaches the target's Force Control. Push, choke and lightning stay contests. Neutral (D-342). Force Control lowers the pull of Sith artifacts and dark places.
+- **Lore check:** the Wookieepedia pages returned HTTP 402 to the fetch on 2026-12-04; the check used the 2026-11-20 corrections already in the lore file and the table below (aliases, use on others, few hits, stillness, trap, immunity, Sentinels). Nothing new contradicts them.
 
 **Corrections found against Wookieepedia (all applied to the lore file 2026-11-20, including the Tutaminis, Force Absorb and Force Breach tier changes and the Concealment free-use exception):**
 

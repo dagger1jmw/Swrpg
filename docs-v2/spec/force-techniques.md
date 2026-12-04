@@ -74,13 +74,40 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
   - A grip on an object is neutral.
   - Generated Jedi NPCs never take a dark use. The player may make one (the deed is theirs).
   - The alignment system does not exist yet, so the deed is tagged in the data only (open question 6).
-- **Protection Bubble** needs stillness. Its threshold (50) is above Barrier's (12).
+- **Protection Bubble** needs stillness. Its threshold (50) is above Barrier's (12). The shields and Force resistance in play: section 5a (D-716).
 - **Tutaminis:** absorbing energy, then dissipating it, transforming it, or channelling it into the user's own powers (Plagueis turning blaster fire into lightning; Corran Horn feeding it into his telekinesis). Redirecting energy back out is Deflection, a Push application.
 - **Electric Judgment** opens only when taught (`appsTaught`).
 - **Combat Force actions:**
   - Push, Lightning and Mind Trick roll their base technique.
   - Choke, Throw, Saber Throw and Saber Recall are applications: their base's strength once open, with the first-use penalty.
   - Every roll names its terms (D-708), e.g. "Push: Telekinesis 62 x practised 0.8".
+
+## 5a. Shields and Force resistance (D-716)
+
+Barrier and Protection Bubble are Push applications; Force Resistance is a Control Pain application (moved from Tutaminis). The numbers live in `src/data/forceDefense.config.ts` (all invented, to tune); the rules in `src/engine/forceDefense.ts`.
+
+- **Strength.** Shield strength = the Push technique's strength (Telekinesis x the Push step factor) less 10 x the application's first-use penalty while it is unfamiliar.
+- **The reflex (two rolls, D-708 terms named).**
+  - Automatic from barrier strength 25 and bubble strength 50; below that the power can only be raised on purpose.
+  - Not when surprised-and-acting, not while already using the Force this exchange (unless a readied order applies), not with the reflex switched off, not in spars or a Force-null bubble, and only while the Force meter is within 1.0.
+  - Reaction: d20 + strength / 10 + Force Sense x 0.25 / 10 + precognition's warning 2 (if it fired) - surprise 6, against the threat's speed (lightning 15, blaster and projectile 14, saber and explosion 13, melee 12, Push and debris 11, thrown 9, fall and vacuum 8; bubble +3). A natural 1 fails.
+  - Hold: shield strength against the attack's power (a Force attack's technique strength; a weapon's base damage x 1.25; a hazard's D x 2); ties hold. Held = absorbed. Lost = torn through: a strike lands one quality step lower, lightning or a thrown object at x0.5, a Push still lands.
+  - Cost: load 0.3 (barrier) or 0.5 (bubble) per attempt, win or lose. The Tactics card's "Reflex barrier" toggle turns it off.
+  - Practice: each reflex use is 0.25 h of Push and one use of the application.
+- **Raised barrier.** The turn's action; already up (no reaction roll). The holder defends and moves but does not attack; any attacking action drops it. Takes 1 + strength / 20 ordinary hits (a lightsaber, lightning, a heavy weapon or an explosion counts 2); collapses when spent. Load 0.2 an exchange (+0.1 on another). Stops bolts, projectiles, thrown objects, debris, blasts and sound, lightsaber strikes, Push and lightning; never a choke. Free outside combat from strength 40.
+  - On an ally or on a foe ("hold back": a contest, +2 opening).
+  - Force Suppression or Force Breach collapses it as a contest.
+- **Protection bubble.** Personal: the user's body and at most one more person, never a group shield. Takes 2 + strength / 15 hits; stops everything a barrier does plus vacuum, explosions and falls; a blade or blow striking it costs the striker 2 Vitality. Raising it takes stillness and the exchange; holding it the user only defends and cannot move. Load 0.5 an exchange. Below strength 35 it holds one exchange. Reflex from strength 50, at +3 difficulty.
+  - **The trap:** from bubble strength 60 (anyone with the bubble; normal first-use rules), a contest of bubble strength - 3 against the target's Force Control (Agility for a non-Force user). The trapped foe's shots rebound on them as a graze; they break out by wearing it down (pounding it each exchange) or with Force Breach.
+- **Standing orders.** "I raise a barrier when I sense lightning coming": from barrier (or bubble) strength 50, the order fires once on that trigger with no reaction roll, and the player gives up the exchange's attack. Below 50 it is refused with the reason.
+- **Story hazards.** A narrated explosion, collapse, fall or blast (`hazardResolved`, terrain hazards) rolls the same reflex; a hold stops the wound, a tear-through halves it, and the line goes in the RESOLVED block.
+- **Force resistance.**
+  - Passive: the resistance roll is Force Control alone (Barrier and Absorb no longer stand in for it).
+  - The aura: a Control Pain use (the Force Resistance application, threshold 35), +3 to resistance against physical and mental powers, personal only, load 0.3 an exchange.
+  - Immunity: from Force Control 90 (80 for a Jedi Sentinel), mind and status powers fail outright unless the user's technique strength in them is at or above the target's Force Control. Push, choke and lightning stay contests.
+  - Dark side objects and places: Force Control removes a share of a carried Sith artifact's or a dark place's multiplier above 1, rising smoothly from 0 at Force Control 40 to 0.6 at 100 (engine only until the alignment system exists).
+  - Alignment neutral (D-342).
+- **Later:** shared war-shields held by several Jedi (Wall of Light's company).
 
 ## 6. The curriculum (section E)
 
@@ -151,7 +178,7 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 
 **Enhance Attribute** (base, basic, neutral). Applications (9): Force Valor 40; Remove Fatigue 30; Battlemind 45; Force Enrage 35 dark; Hatred 35 dark; Force Body 75; Alchaka 20; Contort/Escape 20; Short-term Memory Enhancement 25.
 
-**Control Pain** (base, complex, neutral). Applications (8): Breath Control 30; Tapas 30; Reduce Injury 50; Crucitorn 70; Shrug off a Stun 35; Remain Conscious 20; Control Disease 35; Return to Consciousness 40.
+**Control Pain** (base, complex, neutral). Applications (9): Breath Control 30; Tapas 30; Reduce Injury 50; Crucitorn 70; Shrug off a Stun 35; Remain Conscious 20; Control Disease 35; Return to Consciousness 40; Force Resistance 35 (moved from Tutaminis, D-716).
 
 **Hibernation Trance** (base, complex, neutral). Applications (6): Altus sopor 12; Force Sustenance 40; Serenity (Trance) 50 light; Palawa Trance 60 (tradition: Followers of Palawa); Restful Sleep in Danger 30; Place in Hibernation Trance 45.
 
@@ -189,7 +216,7 @@ Generated from `src/data/forceTechniques.ts`. Format: name, then threshold on th
 
 **Lightning** (base, complex, dark; carries `forceLightning`). Applications (18): Force Shock 12 dark; Chain Lightning 50 dark; Force Tempest 55 dark; Sith Barrage 50 dark; Lightning Shield 55 dark; Lightning Grenade 60 dark; Sith Seeker 60 dark; Lightning Stream 40 dark; Force Storm (lightning) 80 dark; Force Maelstrom 85 dark; Darkshear 75 dark; Electric Judgment 60 light (taught only) [`electricJudgment`]; Kinetite 70 light (taught only); Lightning Burst 50 dark; Sickening Blast 55 dark; Hassat-durr 65 dark; Lightning Bomb 65 dark; Lightning Storm 70 dark.
 
-**Tutaminis** (base, basic, neutral; carries `forceAbsorb`). Applications (10): Absorb blaster fire 20; Absorb lightning 45; Dissipate energy 25; Transform energy 65; Channel absorbed energy 55; Energy Resistance 30; Force Resistance 35; Force-flash 20; Ionize 45; Electronic Manipulation 65.
+**Tutaminis** (base, basic, neutral; carries `forceAbsorb`). Applications (9): Absorb blaster fire 20; Absorb lightning 45; Dissipate energy 25; Transform energy 65; Channel absorbed energy 55; Energy Resistance 30; Force-flash 20; Ionize 45; Electronic Manipulation 65.
 
 **Pyrokinesis** (base, moderate, neutral). Applications (5): Combustion 70; Ignite 15; Wall of Flame 50; Convection 40; Fireball Belch 30 (tradition: Thok).
 

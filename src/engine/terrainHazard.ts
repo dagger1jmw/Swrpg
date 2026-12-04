@@ -10,6 +10,7 @@ import type { DuelState, Fighter } from './duel';
 import { nextFloat, type RngState } from './rng';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
+import { hazardShield } from './forceDefense';
 
 /** The top of the minor band (W 1-9, health §5). */
 const MINOR_MAX_W = 9;
@@ -26,9 +27,9 @@ export interface TerrainHazard {
   minorOnly?: boolean | undefined;
 }
 
-function hurtBy(f: Fighter, h: TerrainHazard, rng: RngState, day: number, prefix = 'terrain'): { f: Fighter; rng: RngState; note: string } {
+function hurtBy(f: Fighter, h: TerrainHazard, rng: RngState, day: number, prefix = 'terrain', share = 1): { f: Fighter; rng: RngState; note: string } {
   const { D: full, bypass } = hazardDamage(h.type, h.severity);
-  const D = full * (f.speciesId ? traitHazardFactor(f.speciesId, h.type) : 1);
+  const D = full * (f.speciesId ? traitHazardFactor(f.speciesId, h.type) : 1) * share;
   const [part, r] = rollLocation(rng, h.type === 'fall' ? FALL_LOCATION_WEIGHTS : LOCATION_WEIGHTS);
   const raw = applyDamage(f.vitality, D, bypass);
   const dmg = h.minorOnly ? { ...raw, W: Math.min(MINOR_MAX_W, Math.max(1, raw.W)) } : raw;
@@ -55,9 +56,20 @@ export function hazardOnAll(d: DuelState, hazard: { type: HazardType; severity: 
   let rng = d.rng;
   const notes: string[] = [];
   const h: TerrainHazard = { chance: 1, severity: hazard.severity, type: hazard.type, label: hazard.cause };
-  const hit = (f: Fighter): Fighter => {
-    if (f.out || f.dead) return f;
-    const x = hurtBy(f, h, rng, day, 'hazard');
+  const hit = (f0: Fighter): Fighter => {
+    if (f0.out || f0.dead) return f0;
+    // A barrier or bubble against the narrated hazard (D-716 F24): the same reflex tests; held, it stops the wound; torn through, half.
+    let f = f0;
+    let share = 1;
+    if (f.defense) {
+      const sh = hazardShield(f, rng, { type: hazard.type, severity: hazard.severity });
+      rng = sh.rng;
+      f = sh.f;
+      share = sh.share;
+      if (sh.event) notes.push(sh.event.line);
+      if (share === 0) return f;
+    }
+    const x = hurtBy(f, h, rng, day, 'hazard', share);
     rng = x.rng;
     notes.push(x.note);
     return x.f;

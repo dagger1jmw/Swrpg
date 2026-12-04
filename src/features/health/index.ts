@@ -23,7 +23,9 @@ import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent } from '../../state/types';
 import { DEV_REFUSAL, selectArchetype, selectCharacter, selectIsTestCharacter, selectPath, selectSpeciesId } from '../character/selectors';
 import { selectNow } from '../clock/selectors';
-import { selectLevelExact, selectPerformance } from '../progression/selectors';
+import { selectCapacities, selectLevelExact, selectPerformance } from '../progression/selectors';
+import { selectPlayerDefense } from '../combat/selectors';
+import { hazardShield } from '../../engine/forceDefense';
 import { emptyHealth, healthSliceSchema, lastingSchema, metersSchema, migrateHealthV1, woundSchema, type HealthSlice } from './health';
 import { selectFatigue, selectMaxVitality, selectMeters, selectStatusLabel, selectVitality } from './selectors';
 
@@ -194,8 +196,18 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
         const type = e['hazard'] as (typeof HAZARD_TYPES)[number];
         const sev = Number(e['severity']) as 1 | 2 | 3;
         const full = hazardDamage(type, sev);
-        const h = { ...full, D: full.D * traitHazardFactor(selectSpeciesId(ctx.state), type) };
-        const [part, rng] = rollLocation(ctx.state.meta.rngState, type === 'fall' ? FALL_LOCATION_WEIGHTS : LOCATION_WEIGHTS);
+        // A barrier or bubble against it (D-716 F24): the reflex's two tests; held, no wound; torn through, about half. The reflex's
+        // Force load goes on the meter; the line goes to the RESOLVED block for the narrator.
+        const shield = hazardShield({ name: selectCharacter(ctx.state).name, defense: selectPlayerDefense(ctx.state), meters: { f: slice.meters.f }, caps: { f: selectCapacities(ctx.state).f } }, ctx.state.meta.rngState, { type, severity: sev });
+        const shieldNotes = shield.event ? [shield.event.line] : [];
+        const fAfter = shield.f.meters.f;
+        const practice: GameEvent[] = shield.event ? [{ type: 'forceReflexUsed', appId: shield.event.power === 'bubble' ? 'protectionBubble' : 'barrier' }] : [];
+        if (shield.share === 0) {
+          const pendingHazards0 = e['fromPending'] ? slice.pendingHazards.slice(1) : slice.pendingHazards;
+          return { slice: { ...slice, pendingHazards: pendingHazards0, meters: { ...slice.meters, f: fAfter } }, emit: practice, notes: [...shieldNotes, `${type} (severity ${sev}): stopped by the ${shield.event!.power}, no harm`], rng: shield.rng };
+        }
+        const h = { ...full, D: full.D * traitHazardFactor(selectSpeciesId(ctx.state), type) * shield.share };
+        const [part, rng] = rollLocation(shield.rng, type === 'fall' ? FALL_LOCATION_WEIGHTS : LOCATION_WEIGHTS);
         const vit = selectVitality(ctx.state);
         const d = applyDamage(vit, h.D, h.bypass, false, true);
         // Minor only (m9-playtest4b item 2: trouble that catches the character): the wound is capped at the minor band's top.
@@ -208,8 +220,8 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
         const extra = { ...(cause ? { cause } : {}), ...(type === 'poison' ? { toxin: 'poison' as const } : {}), ...(type === 'explosion' && deep ? { fragments: true } : {}) };
         const wounds: Wound[] = sevName ? [{ id: 'new', part: part as BodyPart, severity: sevName, W, stabilized: false, healProgress: 0, day: selectNow(ctx.state).day, source: `hazard:${type}`, ...extra }] : [];
         const pendingHazards = e['fromPending'] ? slice.pendingHazards.slice(1) : slice.pendingHazards;
-        const r = addWounds({ ...slice, vitalityLost: lost, pendingHazards }, ctx.state, wounds, String(e['cause']));
-        return { slice: r.slice, emit: r.emit, notes: [`${type} (severity ${sev}): D ${h.D.toFixed(1)}${sevName ? '' : ', no wound'}`, ...r.notes], rng };
+        const r = addWounds({ ...slice, vitalityLost: lost, pendingHazards, meters: { ...slice.meters, f: fAfter } }, ctx.state, wounds, String(e['cause']));
+        return { slice: r.slice, emit: [...practice, ...(r.emit ?? [])], notes: [...shieldNotes, `${type} (severity ${sev}): D ${h.D.toFixed(1)}${sevName ? '' : ', no wound'}`, ...r.notes], rng };
       },
     },
     /** Stabilizing (a Medicine check, Force Heal (Self) or a healer): mortal wounds become stabilized criticals. */

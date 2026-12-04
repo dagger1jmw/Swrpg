@@ -101,8 +101,11 @@ export const LIGHTNING_DIFFICULTY = 10;
  */
 export const DODGE_MOD: Readonly<Record<string, number>> = { forcePush: -5, forceLightning: -6, telekinesis: 0, saberThrow: 0 };
 
-/** A Force user's resistance (grip, Push, lightning without a saber): the best of these levels. */
-export const FORCE_RESISTANCE_SKILLS: readonly string[] = ['forceControl', 'forceBarrier', 'forceAbsorb'];
+/**
+ * A Force user's resistance (grip, Push, lightning without a saber): the best of these levels. Force Control alone since D-716
+ * (m9-force-defense D18: the resistance roll is the character's Force Control; Barrier and Absorb no longer stand in for it).
+ */
+export const FORCE_RESISTANCE_SKILLS: readonly string[] = ['forceControl'];
 /** Mind group: a Force user adds this share of their Force resistance level to the Willpower roll. */
 export const MIND_FORCE_RESIST_SHARE = 0.5;
 /** A fighter counts as a Force user at this Force Control or Force Sense level or more. */

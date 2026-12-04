@@ -68,6 +68,8 @@ import { barEnd, barWound, breakOff } from './powerBar';
 import { FORCE_USER_MIN_LEVEL, type BodySize, type ForceTrait } from '../data/forceResistance.config';
 import { rollBoutHazards, type TerrainHazard } from './terrainHazard';
 import { growRead, readModifier, reads } from './reads';
+import { breachContest, shieldIncoming, sustainDefense, weaponPower, weaponThreat, type DefenseEvent, type FighterDefense } from './forceDefense';
+import { RAISED, type ShieldPower } from '../data/forceDefense.config';
 
 export type SideId = 'A' | 'B';
 
@@ -150,8 +152,13 @@ export interface Fighter {
   coordination?: number;
   /** A minion kind's accuracy on its attack rolls (D-161: B1 droids shoot poorly); named fighters have none. */
   accuracy?: number;
-  /** Force resistance level (D-192): Force users only (the best of Force Control, Barrier, Absorb); absent or 0 otherwise. */
+  /** Force resistance level (D-192 as amended by D-716): Force users only, their Force Control; absent or 0 otherwise. */
   forceResistance?: number;
+  /**
+   * Force barrier, protection bubble and Force resistance (m9-force-defense, D-716; engine/forceDefense.ts): the shields' strengths,
+   * a shield raised on purpose, a readied reaction, the aura, immunity. Absent = none.
+   */
+  defense?: FighterDefense;
   /** Traits for Force resolution (D-192): a droid, immune to mind abilities, invisible to the Force. */
   forceTraits?: readonly ForceTrait[];
   /** Build for telekinetic difficulty (D-192); absent = humanoid. */
@@ -243,6 +250,8 @@ export interface Hit {
   stun?: SubdueMode;
   /** The hit landed on a prosthetic limb: Vitality only, no wound (D-164; the card says so, pass 5 issue 10). */
   prosthetic?: boolean;
+  /** A Force barrier or bubble absorbed it (D-716): no damage; `avoided` is set too, so the track reads it as a miss. */
+  shielded?: ShieldPower;
 }
 
 export interface ExchangeRecord {
@@ -283,6 +292,8 @@ export interface ExchangeRecord {
   redirect?: RedirectOutcome;
   /** The player's defend action this exchange (m9-fix-parry): how the parry went. */
   defend?: DefendOutcome;
+  /** Force barriers and bubbles this exchange (D-716): each reflex, readied or raised shield's rolls and result. */
+  defense?: DefenseEvent[];
 }
 
 /**
@@ -474,9 +485,15 @@ export function allDownReason(s: DuelState, reason: 'incapacitated' | 'dying' | 
 }
 
 export const engaged = (s: DuelState): Fighter[] => s.opponents.filter((o) => !o.out && !o.engagedElsewhere);
+/** The opponent sealed in the player's bubble trap (D-716), or null. */
+export const trappedId = (s: DuelState): string | null => (s.a.defense?.shield?.mode === 'trap' ? (s.a.defense.shield.targetId ?? null) : null);
+/** The target: the one chosen, else the first engaged; one sealed in a bubble trap only when nobody else is left (D-716). */
 export const currentTarget = (s: DuelState): Fighter | null => {
   const t = s.opponents[s.target];
-  return t && !t.out && !t.engagedElsewhere ? t : engaged(s)[0] ?? null;
+  const trapped = trappedId(s);
+  if (t && !t.out && !t.engagedElsewhere && t.id !== trapped) return t;
+  const all = engaged(s);
+  return all.find((o) => o.id !== trapped) ?? all[0] ?? null;
 };
 
 export const isRanged = (f: Fighter): boolean => RANGED_WEAPONS.includes(f.weapon);
@@ -804,6 +821,95 @@ function precogTrialUpkeep(s: DuelState, ctx: DuelContext): DuelState {
   return next;
 }
 
+// ---------------------------------------------------------------- Force barrier and bubble (D-716)
+
+/** A strike torn through a barrier lands one quality step lower (about half, forceDefense.config TORN_THROUGH_SHARE). */
+const STEP_DOWN: Readonly<Record<HitQuality, HitQuality>> = { critical: 'clean', clean: 'solid', solid: 'graze', graze: 'graze' };
+const qualityMin = (q: HitQuality): number => STRIKE_QUALITY.find(([, x]) => x === q)?.[0] ?? STRIKE_MIN_MARGIN;
+
+/**
+ * A landed strike against the defender's shield (D-716): raised, readied, or the reflex (engine/forceDefense.ts). None in a spar
+ * (an exercise, no threat), inside a Force-null bubble, or against a striker outside the Force (the shield still stops a weapon:
+ * only the Force-null bubble stops it).
+ */
+function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
+  if (!def.defense || ctx.sparring !== null || ctx.forceNegated) return null;
+  const threat = weaponThreat(atk.weapon);
+  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce });
+}
+
+/**
+ * The bubble trap at the start of an exchange (C16): the sealed foe pounds the wall, wearing it by its weapon's weight; a shooter's
+ * bolt rebounds into it (a graze with its own weapon); Force Breach may tear the bubble open. The trap is released when the foe is
+ * out or the wall is spent. `onlyTrapped`: the sealed foe is the only one left, so the exchange is the wall alone.
+ */
+function trapTick(s: DuelState, ctx: DuelContext, day: number): { s: DuelState; notes: string[]; onlyTrapped: boolean } {
+  const id = trappedId(s);
+  const sh = s.a.defense?.shield;
+  if (!id || !sh) return { s, notes: [], onlyTrapped: false };
+  const release = (st: DuelState): DuelState => ({ ...st, a: { ...st.a, defense: { ...st.a.defense!, shield: null } } });
+  let f = s.opponents.find((o) => o.id === id);
+  if (!f || f.out) return { s: release(s), notes: [`the bubble trap around ${f?.name ?? 'the foe'} is released`], onlyTrapped: false };
+  let rng = s.rng;
+  const notes: string[] = [];
+  const breach = f.defense?.forceBreach ?? 0;
+  if (breach > 0) {
+    let b: { broken: boolean };
+    [b, rng] = breachContest(rng, breach, sh.strength);
+    if (b.broken) {
+      const st = release({ ...s, rng });
+      return { s: st, notes: [`${f.name} tears the bubble trap open with Force Breach`], onlyTrapped: false };
+    }
+  }
+  const threat = weaponThreat(f.weapon);
+  const left = sh.left - (threat === 'saber' || f.weapon === 'heavy' ? RAISED.heavyWeight : 1);
+  if (threat === 'blaster' || threat === 'projectile') {
+    const d = damageFighter(f, 'graze', STRIKE_MIN_MARGIN, f.weapon, ctx, rng, day, f.wounds.length + 1, false);
+    rng = d.rng;
+    f = isDying(d.f.wounds) || isIncapacitated(d.f.wounds) || cannotDuel(d.f) || (d.f.minion && d.f.vitality <= 0) ? { ...d.f, out: true } : d.f;
+    notes.push(`${f.name} fires inside the bubble trap: the bolt rebounds into ${f.name}${f.out ? ', out of the fight' : ''}`);
+  } else notes.push(`${f.name} strikes at the bubble trap's wall`);
+  let st: DuelState = { ...s, rng, opponents: s.opponents.map((o) => (o.id === id ? f! : o)) };
+  if (left <= 1e-9) {
+    st = release(st);
+    notes.push(`the bubble trap is worn through: ${f.name} breaks out`);
+  } else st = { ...st, a: { ...st.a, defense: { ...st.a.defense!, shield: { ...sh, left } } } };
+  const only = trappedId(st) === id && !f.out && engaged(st).every((o) => o.id === id);
+  return { s: st, notes, onlyTrapped: only };
+}
+
+/**
+ * An exchange with only the sealed foe left (C16): no blows pass the wall; the player holds the bubble (its upkeep) and time runs.
+ * The track holds.
+ */
+function trappedExchange(s: DuelState, notes: string[], extras: ExchangeExtras): DuelState {
+  const B = currentTarget(s)!;
+  const [secs, rng] = nextInt(s.rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
+  const u = sustainDefense(s.a);
+  const a = { ...u.f, meters: { ...u.f.meters, p: u.f.meters.p + EXERTION_PER_EXCHANGE * 0.5 } };
+  const rec: ExchangeRecord = {
+    n: s.exchange + 1,
+    kind: 'buildUp',
+    targetId: B.id,
+    rollA: null,
+    rollB: null,
+    margin: 0,
+    advBefore: s.advantage,
+    advAfter: s.advantage,
+    striker: null,
+    hit: null,
+    maneuver: null,
+    effA: fighterEffectiveLevel(s.a),
+    effB: fighterEffectiveLevel(B),
+    seconds: extras.duringForce === true ? 0 : secs,
+    notes: [...notes, `${s.a.name} holds the bubble trap around ${B.name}`, ...u.notes],
+    surprise: false,
+    duringForce: true,
+    ...(extras.step !== undefined ? { step: extras.step } : {}),
+  };
+  return settleEnd({ ...s, a, rng, exchange: s.exchange + 1, seconds: s.seconds + rec.seconds, surprise: null, spentNow: null, log: [...s.log, rec] });
+}
+
 /** Resolves one exchange between A and the current target (rolls §3-5). `day` stamps new wounds. */
 export interface ExchangeExtras {
   /** Extra modifiers on A's roll (sequence chain bonuses). */
@@ -840,6 +946,14 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const targetNow = currentTarget(s);
   if (!targetNow) return barEnd({ ...s, end: { winner: 'A', reason: 'allOut' } });
   const notes: string[] = [];
+  const defenseEvents: DefenseEvent[] = [];
+  // The bubble trap (D-716): the sealed foe pounds its wall (a shooter's bolt rebounds into it; Force Breach may tear it open).
+  {
+    const t = trapTick(s, ctx, day);
+    s = t.s;
+    notes.push(...t.notes);
+    if (t.onlyTrapped) return trappedExchange(s, notes, extras);
+  }
   // Start of exchange: Force insight for either side.
   for (const side of ['A', 'B'] as const) {
     const f = side === 'A' ? s.a : currentTarget(s)!;
@@ -853,7 +967,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const B = currentTarget(s)!;
   const nEngaged = engaged(s).length;
   // Numbers (rolls §5 as amended by D-158): +1 per extra attacker engaged x its coordination, rounded down, max +3.
-  const extra = engaged(s).filter((o) => o.id !== B.id).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
+  // A foe sealed in the bubble trap cannot reach the player (D-716).
+  const extra = engaged(s).filter((o) => o.id !== B.id && o.id !== trappedId(s)).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
   // A defender caught by surprise gets no numbers modifier for that strike (D-170): the others cannot cover them.
   const numbersOnA = s.surprise === 'A' ? 0 : Math.min(CIRCUMSTANCE.maxNumbers, Math.floor(extra + 1e-9));
   // Each side's read on the other's Form or style (m9-adaptation C): on its attack and defense alike.
@@ -872,7 +987,9 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const strainBefore = strainOf(A);
   const advBefore = s.advantage;
   const surprise = s.surprise !== null;
-  const defendOnly = extras.duringForce === true;
+  // Holding a raised barrier or bubble (or a foe in the bubble trap, D-716): the player defends and does not attack, and time runs.
+  const holdingShield = extras.duringForce !== true && !!A.defense?.shield;
+  const defendOnly = extras.duringForce === true || holdingShield;
   // The defend action (m9-fix-parry): the exchange is the opponent's strike against the player's defence.
   const defending = extras.defend === true && !surprise && !defendOnly && !redirecting;
   let defendOutcome: DefendOutcome | undefined;
@@ -916,10 +1033,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   }
   const [rolledSecs, r2] = nextInt(rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
   rng = r2;
-  const secs = defendOnly ? 0 : rolledSecs;
+  const secs = extras.duringForce === true ? 0 : rolledSecs;
 
   let advAfter: number;
   let hit: Hit | null = null;
+  let contact: { side: SideId; v: number } | null = null;
   let maneuver: { by: SideId; kind: Maneuver } | null = null;
   let aOut = A;
   let bOut = B;
@@ -944,7 +1062,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     // While using the Force the player only defends (D-204): winning the exchange holds the track, never gains.
     if (defendOnly) {
       advAfter = Math.min(advBefore, advAfter);
-      notes.push(`${A.name} is using the Force and only defends`);
+      notes.push(holdingShield ? `${A.name} holds the ${A.defense!.shield!.mode === 'trap' ? 'bubble trap' : A.defense!.shield!.power} and only defends` : `${A.name} is using the Force and only defends`);
     }
     // Cut-down (D-158): against a minion, a build-up margin of 6+ is already a hit, unless the minion wears
     // saber-resistant armor. Minion groups are mass, not duelists.
@@ -1003,15 +1121,31 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         // Why the Force meter rises with no Force action (Jared, D-222; pass 2 balance row 6): said on the card.
         notes.push(precogCardNote(defF.name, pc.avoided));
       }
+      // A Force barrier or bubble (D-716): raised, readied, or the reflex; never in a spar, nor inside a Force-null bubble.
+      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true });
+      if (sh) {
+        rng = sh.rng;
+        defF = sh.f;
+        if (sh.event) {
+          defenseEvents.push(sh.event);
+          notes.push(sh.event.line);
+        }
+      }
       if (pc.avoided) {
         hit = { by: striker, quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: true };
         notes.push(`${defF.name}: precognitive defense`);
+      } else if (sh?.outcome === 'held') {
+        hit = { by: striker, quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: true, shielded: sh.event!.power };
+        if (sh.event!.power === 'bubble' && !isRanged(atkF)) contact = { side: striker, v: RAISED.bubbleContactVitality };
       } else if (ctx.sparring === 'controlled' && !(band(margin) >= CONTROLLED_ACCIDENT.minMargin && natural1)) {
         hit = { by: striker, quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: false, point: true };
         end = { winner: striker, reason: 'point' };
       } else {
         const accident = ctx.sparring === 'controlled';
-        const q = accident ? CONTROLLED_ACCIDENT.quality : quality;
+        // Torn through a barrier (D-716): the strike lands about half, one quality step lower.
+        const torn = sh?.outcome === 'tornThrough';
+        const q = accident ? CONTROLLED_ACCIDENT.quality : torn ? STEP_DOWN[quality] : quality;
+        const strikeMargin = torn ? Math.min(band(margin), qualityMin(q)) : band(margin);
         if (accident) notes.push('accident: a controlled strike lands for real');
         const vitalityOnly = ctx.sparring === 'trainingSaber' || atkF.weapon === 'trainingSaber';
         const woundSeq = defF.wounds.length + 1;
@@ -1023,7 +1157,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
           hit = { by: striker, ...d.hit, avoided: false };
         } else {
           // An accident lands as a graze: the lowest strike margin.
-          const d = damageFighter(defF, q, accident ? STRIKE_MIN_MARGIN : band(margin), atkF.weapon, ctx, rng, day, woundSeq, vitalityOnly, accident ? null : (atkF.aim ?? null), accident ? null : (atkF.intent ?? null));
+          const d = damageFighter(defF, q, accident ? STRIKE_MIN_MARGIN : strikeMargin, atkF.weapon, ctx, rng, day, woundSeq, vitalityOnly, accident ? null : (atkF.aim ?? null), accident ? null : (atkF.intent ?? null));
           rng = d.rng;
           defF = d.f;
           hit = { by: striker, ...d.hit, avoided: false };
@@ -1064,9 +1198,21 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         if (!PRECOG_TRIAL.enabled) bOut = { ...bOut, meters: { ...bOut.meters, f: addFixedLoad(bOut.meters.f, PRECOG.load) } };
         notes.push(precogCardNote(B.name, pc.avoided));
       }
+      const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false });
+      if (rsh) {
+        rng = rsh.rng;
+        bOut = rsh.f;
+        if (rsh.event) {
+          defenseEvents.push(rsh.event);
+          notes.push(rsh.event.line);
+        }
+      }
       if (pc.avoided) {
         hit = { by: 'A', quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: true };
         notes.push(`${B.name}: precognitive defense`);
+      } else if (rsh?.outcome === 'held') {
+        hit = { by: 'A', quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: true, shielded: rsh.event!.power };
+        if (rsh.event!.power === 'bubble' && !isRanged(A)) contact = { side: 'A', v: RAISED.bubbleContactVitality };
       } else if (ctx.sparring === 'controlled') {
         hit = { by: 'A', quality, D: 0, part: 'torso', W: 0, severity: null, vitalityLost: 0, severed: false, avoided: false, point: true };
         end = { winner: 'A', reason: 'point' };
@@ -1084,6 +1230,12 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     }
     if (striker === 'A') bOut = defF;
     else aOut = defF;
+    // A blade or a blow on a bubble stings the striker a little (D-716): Vitality only, no wound.
+    if (contact) {
+      if (contact.side === 'A') aOut = { ...aOut, vitality: Math.max(0, aOut.vitality - contact.v) };
+      else bOut = { ...bOut, vitality: Math.max(0, bOut.vitality - contact.v) };
+      notes.push(`${contact.side === 'A' ? A.name : B.name} strikes the bubble and is stung (-${contact.v} Vitality)`);
+    }
     // A landed hit or maneuver resets the track; a knockdown starts the next at +2 for the striker; a strike that
     // misses or is blocked keeps the pressure, one step toward 0 (D-156).
     const missed = !maneuver && (!hit || hit.avoided);
@@ -1136,6 +1288,13 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   });
   aOut = exert(aOut);
   bOut = exert(bOut);
+  // A raised shield's (or the aura's) upkeep this exchange (D-716): held past the Force limit it drops.
+  for (const side of ['A', 'B'] as const) {
+    const u = sustainDefense(side === 'A' ? aOut : bOut);
+    if (side === 'A') aOut = u.f;
+    else bOut = u.f;
+    notes.push(...u.notes);
+  }
 
   const spentNow: SideId | null = A.vitality > 0 && aOut.vitality <= 0 ? 'A' : B.vitality > 0 && bOut.vitality <= 0 ? 'B' : null;
   // End conditions.
@@ -1288,6 +1447,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     ...(defendOnly ? { duringForce: true } : {}),
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
     ...(defendOutcome ? { defend: defendOutcome } : {}),
+    ...(defenseEvents.length ? { defense: defenseEvents } : {}),
   };
   return barEnd({
     ...next,
