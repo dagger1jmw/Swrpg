@@ -56,4 +56,4 @@ Crime lord Intelligence pace 1.2. Consular Charisma about 34 and Sentinel 30 at 
 
 ## Publishing
 
-__PUBLISH__
+`git push origin rebuild:main` moved main from 002694f to 705f99c, and the Pages deploy (Actions run 47276265374) succeeded.
