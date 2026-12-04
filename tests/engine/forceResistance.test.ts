@@ -125,14 +125,14 @@ describe('saber throw (D-193)', () => {
     }
     expect(found).toBe(true);
   });
-  it('against a duelist: one strike they can deflect; a Force user can wrench it from its arc', () => {
+  it('against a duelist: one strike they can deflect; a Force user can catch it and wrench it from its arc (D-717)', () => {
     let interrupted = false;
     for (let i = 0; i < 200 && !interrupted; i++) {
-      const s = startDuel(knight(), [forceUser('sith', 70, { forceResistance: 90 })], seedRng(`d${i}`));
+      const s = startDuel(knight(), [forceUser('sith', 70, { forceResistance: 90, defense: { barrier: 0, bubble: 0, forceSense: 70, forceControl: 90, catchStrength: 90 } })], seedRng(`d${i}`));
       const r = resolveForceAction(s, { side: 'A', kind: 'saberThrow', level: 60, ci: 60, effort: 'standard', forceOutput: 0 }, 0, CTX);
       if (r.record.saberHits) expect(r.record.saberHits.length).toBe(1);
       if (r.record.saberDropped && r.record.saberHits) {
-        expect(r.record.outcome).toBe('forceResisted');
+        expect(r.record.outcome).toBe('caught');
         expect(r.state.a.weapon).toBe('unarmed');
         interrupted = true;
       }

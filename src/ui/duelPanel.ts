@@ -23,7 +23,7 @@ import { TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {

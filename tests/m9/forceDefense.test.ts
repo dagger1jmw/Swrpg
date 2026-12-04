@@ -41,7 +41,8 @@ import { forceUser, REAL } from '../support/duelSim';
 
 const def = (over: Partial<FighterDefense> = {}): FighterDefense => ({ barrier: 60, bubble: 60, forceSense: 40, forceControl: 60, ...over });
 const holder = (over: Partial<FighterDefense> = {}, f = 0) => ({ name: 'Jedi', defense: def(over), meters: { f }, caps: { f: 6 } });
-const blasterBolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false };
+// A volley (D-717: the reflex answers 4 or more bolts at once, not a single bolt).
+const blasterBolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false, volley: 4 };
 const many = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
 const rate = (xs: boolean[]): number => xs.filter(Boolean).length / xs.length;
 
@@ -105,11 +106,12 @@ describe('A2: strength, does it hold?', () => {
     expect(weaponPower('lightsaber')).toBeGreaterThan(weaponPower('blasterPistol'));
   });
   it('a torn-through strike lands about half (one quality step lower) in a duel', () => {
-    // Over many seeds a defender with a weak reflex barrier takes some strikes torn through: the hit lands, never as a critical.
+    // Over many seeds a defender with a weak reflex barrier takes some heavy-repeater strikes torn through: the hit lands, never
+    // as a critical (D-717: the reflex answers a heavy repeating weapon, not a blade).
     let torn = 0;
     for (let i = 0; i < 300 && torn < 3; i++) {
       const a = forceUser('a', 60, { defense: def({ barrier: 26, bubble: 0 }) });
-      const b = forceUser('b', 80, { weapon: 'lightsaber' });
+      const b = forceUser('b', 80, { weapon: 'heavy' });
       let s: DuelState = { ...startDuel(a, [b], seedRng(`t${i}`)), advantage: -3 };
       s = resolveExchange(s, REAL, 0);
       const rec = s.log[s.log.length - 1]!;

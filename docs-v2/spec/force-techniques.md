@@ -82,24 +82,28 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
   - Choke, Throw, Saber Throw and Saber Recall are applications: their base's strength once open, with the first-use penalty.
   - Every roll names its terms (D-708), e.g. "Push: Telekinesis 62 x practised 0.8".
 
-## 5a. Shields and Force resistance (D-716)
+## 5a. Shields and Force resistance (D-716, D-717)
 
 Barrier and Protection Bubble are Push applications; Force Resistance is a Control Pain application (moved from Tutaminis). The numbers live in `src/data/forceDefense.config.ts` (all invented, to tune); the rules in `src/engine/forceDefense.ts`.
 
 - **Strength.** Shield strength = the Push technique's strength (Telekinesis x the Push step factor) less 10 x the application's first-use penalty while it is unfamiliar.
 - **The reflex (two rolls, D-708 terms named).**
   - Automatic from barrier strength 25 and bubble strength 50; below that the power can only be raised on purpose.
+  - **What it answers (D-717).** A Jedi's first answer to a blade, a bolt or a thrown object is the lightsaber or the body; the reflex is for what those can't handle, and for Force attacks. It fires on: any Force attack (Push and every Push application, lightning and its variants); heavy blaster or slug fire (4 or more bolts at the character in one exchange, every engaged shooter firing, or a heavy repeating weapon); explosions and blasts, grenades included; mass projectiles and debris (a rockslide, a collapse, shrapnel, Ballistakinesis); and the bubble's falls and vacuum. It never fires on a melee or lightsaber strike from the fighter one is crossing blades with, on a single blaster bolt (the lightsaber deflects and redirects, the existing deflection rules: the exchange roll), or on a single thrown object (below).
+  - At most one reflex attempt per fighter per exchange.
+  - Against a Force attack the barrier is tried first; Force Control resistance (and a saber's catch of lightning) applies to whatever gets through.
   - Not when surprised-and-acting, not while already using the Force this exchange (unless a readied order applies), not with the reflex switched off, not in spars or a Force-null bubble, and only while the Force meter is within 1.0.
   - Reaction: d20 + strength / 10 + Force Sense x 0.25 / 10 + precognition's warning 2 (if it fired) - surprise 6, against the threat's speed (lightning 15, blaster and projectile 14, saber and explosion 13, melee 12, Push and debris 11, thrown 9, fall and vacuum 8; bubble +3). A natural 1 fails.
   - Hold: shield strength against the attack's power (a Force attack's technique strength; a weapon's base damage x 1.25; a hazard's D x 2); ties hold. Held = absorbed. Lost = torn through: a strike lands one quality step lower, lightning or a thrown object at x0.5, a Push still lands.
   - Cost: load 0.3 (barrier) or 0.5 (bubble) per attempt, win or lose. The Tactics card's "Reflex barrier" toggle turns it off.
   - Practice: each reflex use is 0.25 h of Push and one use of the application.
-- **Raised barrier.** The turn's action; already up (no reaction roll). The holder defends and moves but does not attack; any attacking action drops it. Takes 1 + strength / 20 ordinary hits (a lightsaber, lightning, a heavy weapon or an explosion counts 2); collapses when spent. Load 0.2 an exchange (+0.1 on another). Stops bolts, projectiles, thrown objects, debris, blasts and sound, lightsaber strikes, Push and lightning; never a choke. Free outside combat from strength 40.
+- **Raised barrier.** The turn's action; already up (no reaction roll). The holder defends and moves but does not attack; any attacking action drops it. Takes 1 + strength / 20 ordinary hits (a lightsaber, lightning, a heavy weapon or an explosion counts 2); collapses when spent. Raised on purpose (or readied), it stops anything it can, lightsaber strikes included (D-717 keeps this). Load 0.2 an exchange (+0.1 on another). Stops bolts, projectiles, thrown objects, debris, blasts and sound, lightsaber strikes, Push and lightning; never a choke. Free outside combat from strength 40.
   - On an ally or on a foe ("hold back": a contest, +2 opening).
   - Force Suppression or Force Breach collapses it as a contest.
 - **Protection bubble.** Personal: the user's body and at most one more person, never a group shield. Takes 2 + strength / 15 hits; stops everything a barrier does plus vacuum, explosions and falls; a blade or blow striking it costs the striker 2 Vitality. Raising it takes stillness and the exchange; holding it the user only defends and cannot move. Load 0.5 an exchange. Below strength 35 it holds one exchange. Reflex from strength 50, at +3 difficulty.
   - **The trap:** from bubble strength 60 (anyone with the bubble; normal first-use rules), a contest of bubble strength - 3 against the target's Force Control (Agility for a non-Force user). The trapped foe's shots rebound on them as a graze; they break out by wearing it down (pounding it each exchange) or with Force Breach.
 - **Standing orders.** "I raise a barrier when I sense lightning coming": from barrier (or bubble) strength 50, the order fires once on that trigger with no reaction roll, and the player gives up the exchange's attack. Below 50 it is refused with the reason.
+- **A single large thrown object (D-717).** A boulder, a tree, a crate or a thrown saber meets no barrier. The character answers with the best of a Force catch (Move Object strength: it stops in the air), a lightsaber cut or parry (the form level, saber in hand) or a dodge (Agility); the engine picks the highest and shows the roll with its terms named (D-708). Cover still blocks a thrown object first. A thrown saber stopped by a Force catch is wrenched from its arc and drops.
 - **Story hazards.** A narrated explosion, collapse, fall or blast (`hazardResolved`, terrain hazards) rolls the same reflex; a hold stops the wound, a tear-through halves it, and the line goes in the RESOLVED block.
 - **Force resistance.**
   - Passive: the resistance roll is Force Control alone (Barrier and Absorb no longer stand in for it).

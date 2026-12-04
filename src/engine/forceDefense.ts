@@ -11,6 +11,8 @@ import {
   RAISED,
   READIED,
   REFLEX,
+  REFLEX_TRIGGER,
+  REFLEX_VOLLEY_FROM,
   RESISTANCE,
   STOPS,
   THREAT_SPEED,
@@ -39,6 +41,16 @@ export function shieldStrength(pushStrength: number, open: boolean, firstUsePena
 
 /** The reflex is automatic from this strength (barrier 25, bubble 50); below, the power can only be raised on purpose. */
 export const hasReflex = (power: ShieldPower, strength: number): boolean => strength >= REFLEX.auto[power] - 1e-9;
+
+/**
+ * Whether the reflex fires on this threat at all (D-717): always on a Force attack, an explosion, debris, a fall or vacuum; on
+ * blaster or slug fire only as a volley (REFLEX_VOLLEY_FROM bolts at once) or from a heavy repeating weapon; never on a blade or
+ * blow from the fighter one is crossing blades with, nor on a single thrown object.
+ */
+export function reflexTriggers(threat: ThreatKind, volley: number, weapon?: WeaponKind): boolean {
+  const t = REFLEX_TRIGGER[threat];
+  return t === 'always' || (t === 'volley' && (weapon === 'heavy' || volley >= REFLEX_VOLLEY_FROM));
+}
 
 /** Whether a shield stops a threat at all (a choke never; explosions, falls and vacuum only a bubble). */
 export const stops = (power: ShieldPower, threat: ThreatKind): boolean => STOPS[power].includes(threat);
@@ -106,6 +118,10 @@ export interface FighterDefense {
   immune?: boolean;
   /** Force Breach strength (a separate technique); absent = none. */
   forceBreach?: number;
+  /** Move Object strength (the Force catch against a single thrown object, D-717); absent = none. */
+  catchStrength?: number;
+  /** The exchange of the last reflex attempt: at most one a fighter an exchange (D-717). */
+  reflexAt?: number;
 }
 
 /** What a shield did against one attack, with both rolls (D-708: every term named). */
@@ -201,6 +217,10 @@ export interface IncomingAttack {
   precogFired: boolean;
   /** Already acting with the Force this exchange: no reflex (a readied order still fires). */
   actingWithForce: boolean;
+  /** Bolts at the holder in this exchange (D-717: the reflex answers a volley, not a single bolt); absent = 1. */
+  volley?: number;
+  /** The exchange number, for the one-reflex-an-exchange limit (D-717); absent = no limit (a story hazard). */
+  exchange?: number;
 }
 
 export type ShieldOutcome = 'none' | 'held' | 'tornThrough' | 'tooSlow';
@@ -231,7 +251,8 @@ export function shieldIncoming<F extends ShieldHolder>(f: F, rng: RngState, x: I
     return { f: { ...f, defense: { ...d, shield: collapsed ? null : { ...sh, left } } }, rng, outcome: 'held', event: e };
   }
   const readied = d.readied && (d.readied.trigger === 'any' || d.readied.trigger === x.threat) && stops(d.readied.power, x.threat) ? d.readied : null;
-  const power: ShieldPower | null = readied ? readied.power : x.actingWithForce || d.reflexOff ? null : reflexPower(d, x.threat);
+  const reflexBarred = x.actingWithForce || d.reflexOff || !reflexTriggers(x.threat, x.volley ?? 1, x.weapon) || (x.exchange !== undefined && d.reflexAt === x.exchange);
+  const power: ShieldPower | null = readied ? readied.power : reflexBarred ? null : reflexPower(d, x.threat);
   if (!power) return { f, rng, outcome: 'none', event: null };
   const strength = power === 'barrier' ? d.barrier : d.bubble;
   if (!readied && !forceWithin(f.meters.f, f.caps.f, 1.0)) return { f, rng, outcome: 'none', event: null };
@@ -259,7 +280,7 @@ export function shieldIncoming<F extends ShieldHolder>(f: F, rng: RngState, x: I
   }
   const e: DefenseEvent = { side: x.side, fighterId: x.fighterId, power, mode: readied ? 'readied' : 'reflex', threat: x.threat, up, held, reaction, dc, shieldRoll, attackRoll, load, line: '' };
   e.line = defenseLine(f.name, e);
-  const next = { ...f, meters: { ...f.meters, f: addFixedLoad(f.meters.f, load) }, defense: { ...d, ...(readied ? { readied: null } : {}) } };
+  const next = { ...f, meters: { ...f.meters, f: addFixedLoad(f.meters.f, load) }, defense: { ...d, ...(readied ? { readied: null } : x.exchange !== undefined ? { reflexAt: x.exchange } : {}) } };
   return { f: next, rng: r, outcome: !up ? 'tooSlow' : held ? 'held' : 'tornThrough', event: e };
 }
 
@@ -312,6 +333,50 @@ export function shieldActionRefusal(kind: 'barrier' | 'bubble' | 'holdBack' | 't
     if (s < READIED.minStrength - 1e-9) return `a readied ${POWER_NAME[readyPower]} needs ${POWER_NAME[readyPower]} strength ${READIED.minStrength} (yours ${s.toFixed(1)}): the order is refused`;
   }
   return null;
+}
+
+// ---------------------------------------------------------------- a single thrown object (D-717)
+
+/** The three answers to a single large thrown object (a boulder, a crate, a thrown saber): no barrier (D-717). */
+export type ThrownDefenseKind = 'catch' | 'cut' | 'dodge';
+export const THROWN_DEFENSE_TEXT: Readonly<Record<ThrownDefenseKind, string>> = { catch: 'Force catch', cut: 'lightsaber cut or parry', dodge: 'dodge' };
+
+/** What a defender can answer a thrown object with; a level of 0 = not available. */
+export interface ThrownDefender {
+  /** Move Object strength, when the defender can use the Force now (a Force user, not in a Force-null bubble). */
+  catchLevel: number;
+  /** The lightsaber form level, when a saber is in hand. */
+  cutLevel: number;
+  /** Agility. */
+  agility: number;
+  /** The lightsaber's own named terms on the roll (D-708); absent = "lightsaber form". */
+  cutTerms?: Modifier[];
+  /** Extra modifiers on the dodge (an object's dodge modifier). */
+  dodgeMods?: Modifier[];
+  /** Modifiers on any of the three (adapted to the pattern, and the like). */
+  mods?: Modifier[];
+}
+
+/** Which answer the defender reaches for: the best level available (catch, then cut, then dodge on a tie). */
+export function bestThrownDefense(d: ThrownDefender): { kind: ThrownDefenseKind; level: number } {
+  const opts: { kind: ThrownDefenseKind; level: number }[] = [
+    ...(d.catchLevel > 0 ? [{ kind: 'catch' as const, level: d.catchLevel }] : []),
+    ...(d.cutLevel > 0 ? [{ kind: 'cut' as const, level: d.cutLevel }] : []),
+    { kind: 'dodge', level: d.agility },
+  ];
+  return opts.reduce((a, b) => (b.level > a.level + 1e-9 ? b : a));
+}
+
+/**
+ * The defender's roll against a single thrown object (D-717): the best of a Force catch (Move Object strength: it stops in the
+ * air), a lightsaber cut or parry (the form level) or a dodge (Agility), the engine's pick, with its terms named (D-708).
+ */
+export function thrownDefenseRoll(rng: RngState, d: ThrownDefender): [{ kind: ThrownDefenseKind; roll: BasicRoll }, RngState] {
+  const best = bestThrownDefense(d);
+  const terms: Modifier[] = best.kind === 'catch' ? [{ source: 'Move Object strength', value: best.level / 10 }] : best.kind === 'cut' ? (d.cutTerms ?? [{ source: 'lightsaber form', value: best.level / 10 }]) : [{ source: 'Agility', value: best.level / 10 }];
+  const mods = [...(best.kind === 'dodge' ? (d.dodgeMods ?? []) : []), ...(d.mods ?? [])];
+  const [roll, r] = basicRoll(rng, best.level, mods, terms);
+  return [{ kind: best.kind, roll }, r];
 }
 
 // ---------------------------------------------------------------- contests on a foe
@@ -375,10 +440,10 @@ export const darkPullMultiplier = (mult: number, forceControl: number): number =
  * A story hazard against a character with the reflex (F24): the same two tests. The damage share that lands: 0 held, 0.5 torn
  * through, 1 too slow or no reflex.
  */
-export function hazardShield<F extends ShieldHolder>(f: F, rng: RngState, hazard: { type: HazardType; severity: 1 | 2 | 3 }, surprised = false): { f: F; rng: RngState; share: number; event: DefenseEvent | null } {
+export function hazardShield<F extends ShieldHolder>(f: F, rng: RngState, hazard: { type: HazardType; severity: 1 | 2 | 3 }, surprised = false, exchange?: number): { f: F; rng: RngState; share: number; event: DefenseEvent | null } {
   const threat = hazardThreat(hazard.type);
   if (!threat) return { f, rng, share: 1, event: null };
-  const r = shieldIncoming(f, rng, { side: 'A', fighterId: 'pc', threat, power: hazardPower(hazard.type, hazard.severity), label: THREAT_TEXT[threat], surprised, precogFired: false, actingWithForce: false });
+  const r = shieldIncoming(f, rng, { side: 'A', fighterId: 'pc', threat, power: hazardPower(hazard.type, hazard.severity), label: THREAT_TEXT[threat], surprised, precogFired: false, actingWithForce: false, ...(exchange !== undefined ? { exchange } : {}) });
   return { f: r.f, rng: r.rng, share: r.outcome === 'held' ? 0 : r.outcome === 'tornThrough' ? 0.5 : 1, event: r.event };
 }
 

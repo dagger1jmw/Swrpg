@@ -102,6 +102,31 @@ export const REFLEX = {
   load: { barrier: 0.3, bubble: 0.5 } as Readonly<Record<ShieldPower, number>>,
 } as const;
 
+/**
+ * When the reflex fires (m9-force-defense2, Jared, 4 Dec 2026; D-717). A Jedi's first answer to a blade, a bolt or a thrown object
+ * is the lightsaber or the body; the reflex barrier is for what those cannot handle, and for Force attacks. 'always': any Force
+ * attack (Push and its applications, lightning and its variants), explosions, mass projectiles and debris, and the bubble's falls
+ * and vacuum. 'volley': blaster or slug fire only when it comes as a volley (REFLEX_VOLLEY_FROM bolts at the character in one
+ * exchange) or from a heavy repeating weapon; fewer, the lightsaber deflects (the exchange roll). 'never': a melee or lightsaber
+ * strike from the fighter one is crossing blades with, or a single thrown object (catch, cut or dodge instead). A shield raised on
+ * purpose, or a readied one, still stops anything it can.
+ */
+export const REFLEX_TRIGGER: Readonly<Record<ThreatKind, 'always' | 'volley' | 'never'>> = {
+  lightning: 'always',
+  push: 'always',
+  explosion: 'always',
+  debris: 'always',
+  fall: 'always',
+  vacuum: 'always',
+  blaster: 'volley',
+  projectile: 'volley',
+  saber: 'never',
+  melee: 'never',
+  thrown: 'never',
+};
+/** Heavy fire: this many bolts at the character in one exchange (invented, Jared's brief: 4 or more). */
+export const REFLEX_VOLLEY_FROM = 4;
+
 /** A strong attack tears through: it lands at about half. A strike one quality step lower; lightning or a thrown object x this. */
 export const TORN_THROUGH_SHARE = 0.5;
 

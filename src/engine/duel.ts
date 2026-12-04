@@ -828,14 +828,25 @@ const STEP_DOWN: Readonly<Record<HitQuality, HitQuality>> = { critical: 'clean',
 const qualityMin = (q: HitQuality): number => STRIKE_QUALITY.find(([, x]) => x === q)?.[0] ?? STRIKE_MIN_MARGIN;
 
 /**
- * A landed strike against the defender's shield (D-716): raised, readied, or the reflex (engine/forceDefense.ts). None in a spar
- * (an exercise, no threat), inside a Force-null bubble, or against a striker outside the Force (the shield still stops a weapon:
- * only the Force-null bubble stops it).
+ * A landed strike against the defender's shield (D-716 as amended by D-717): a raised or readied shield stops what it can; the
+ * reflex only answers a volley (the bolts at the defender this exchange) or a heavy repeating weapon, never a blade, a blow or a
+ * single bolt (the exchange roll is the parry and the deflection). None in a spar (an exercise, no threat) or inside a Force-null
+ * bubble.
  */
-function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
+function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; volley: number; exchange: number }): ReturnType<typeof shieldIncoming<Fighter>> | null {
   if (!def.defense || ctx.sparring !== null || ctx.forceNegated) return null;
   const threat = weaponThreat(atk.weapon);
-  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce });
+  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange });
+}
+
+/**
+ * The bolts at the player this exchange (D-717): every engaged shooter fires at once (one sealed in the bubble trap cannot). A
+ * melee striker fires none; the reflex never answers a blade.
+ */
+export function volleyAtPlayer(s: DuelState, striker: Fighter): number {
+  if (!isRanged(striker)) return 0;
+  const trapped = trappedId(s);
+  return engaged(s).filter((o) => o.id !== trapped && isRanged(o)).length;
 }
 
 /**
@@ -1122,7 +1133,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         notes.push(precogCardNote(defF.name, pc.avoided));
       }
       // A Force barrier or bubble (D-716): raised, readied, or the reflex; never in a spar, nor inside a Force-null bubble.
-      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true });
+      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true, volley: striker === 'B' ? volleyAtPlayer(s, atkF) : isRanged(atkF) ? 1 : 0, exchange: s.exchange });
       if (sh) {
         rng = sh.rng;
         defF = sh.f;
@@ -1198,7 +1209,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         if (!PRECOG_TRIAL.enabled) bOut = { ...bOut, meters: { ...bOut.meters, f: addFixedLoad(bOut.meters.f, PRECOG.load) } };
         notes.push(precogCardNote(B.name, pc.avoided));
       }
-      const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false });
+      const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false, volley: isRanged(A) ? 1 : 0, exchange: s.exchange });
       if (rsh) {
         rng = rsh.rng;
         bOut = rsh.f;

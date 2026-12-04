@@ -63,6 +63,8 @@ export function playerDefense(s: GameState, reflexOff = false): FighterDefense |
     bubble: shieldStrength(push, selectApplicationOpen(s, 'protectionBubble'), selectFirstUsePenalty(s, 'protectionBubble')),
     forceSense: fs,
     forceControl: fc,
+    // The Force catch against a single thrown object (D-717): Move Object's strength (the telekinesis ability skill).
+    ...(selectLevelExact(s, 'telekinesis') > 0 ? { catchStrength: selectLevelExact(s, 'telekinesis') } : {}),
     ...(isImmune(fc, SENTINELS.includes(selectArchetype(s))) ? { immune: true } : {}),
     ...(reflexOff ? { reflexOff: true } : {}),
   };
@@ -80,7 +82,7 @@ export function npcDefense(levels: Readonly<Record<string, number>>, archetype: 
   const barrier = lv('forceBarrier');
   const tk = disciplineLevel('telekinesis', (st) => lv(st));
   const bubble = barrier > 0 && tk >= (APPLICATION_BY_ID.get('protectionBubble')?.threshold ?? 50) - 1e-9 ? barrier : 0;
-  return { barrier, bubble, forceSense: lv('forceSense'), forceControl: fc, ...(isImmune(fc, archetype !== null && SENTINELS.includes(archetype)) ? { immune: true } : {}) };
+  return { barrier, bubble, forceSense: lv('forceSense'), forceControl: fc, ...(lv('telekinesis') > 0 ? { catchStrength: lv('telekinesis') } : {}), ...(isImmune(fc, archetype !== null && SENTINELS.includes(archetype)) ? { immune: true } : {}) };
 }
 
 /** The fighting skill for a loadout: the best of the given forms for sabers, blaster, melee, or Agility unarmed. */

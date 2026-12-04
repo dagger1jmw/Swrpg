@@ -62,7 +62,7 @@ export function hazardOnAll(d: DuelState, hazard: { type: HazardType; severity: 
     let f = f0;
     let share = 1;
     if (f.defense) {
-      const sh = hazardShield(f, rng, { type: hazard.type, severity: hazard.severity });
+      const sh = hazardShield(f, rng, { type: hazard.type, severity: hazard.severity }, false, d.exchange);
       rng = sh.rng;
       f = sh.f;
       share = sh.share;

@@ -25,13 +25,13 @@ import { OBJECT_SIZE_RULES, type ObjectSize } from '../data/terrain';
 import { traitHazardFactor } from '../data/speciesTraits';
 import { applyDamage, damageOf, hazardDamage, rollLocation, severityOf } from './damage';
 import { applyForceLoad, forceLoadPerUse, rollCollapse } from './forceMeter';
-import { basicRoll, dcForRating, type BasicRoll, type Modifier } from './rolls';
+import { basicRoll, dcForRating, rollLine, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
 import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, isRanged, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
-import { auraBonus, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, weaponPower, type DefenseEvent, type ShieldOutcome } from './forceDefense';
+import { auraBonus, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
 /** Integration line = 25 + CI; G = level - line (no penalty when G <= 0). */
@@ -84,7 +84,7 @@ const SHIELD_RAISE_LOAD: Partial<Record<ForceActionKind, number>> = { barrier: 0
 // ---------------------------------------------------------------- the contest (D-192)
 
 /** Why a Force use failed, as the engine decided it (the narrator explains failures only with these; D-192). */
-export type ForceOutcome = 'success' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted';
+export type ForceOutcome = 'success' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut';
 export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   success: 'succeeds',
   skillTooLow: 'fails: the roll fell short of the difficulty (the skill was not enough this time)',
@@ -100,6 +100,8 @@ export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   forceImmune: "fails: the target's mastered Force resistance makes them immune (the technique's strength is under their Force Control)",
   shielded: "fails: the target's Force barrier caught it",
   shieldResisted: 'fails: the target held against it',
+  caught: 'fails: the target caught it with the Force and stopped it in the air',
+  cut: "fails: the target cut it apart or parried it with the lightsaber",
 };
 
 /** What a Force use reads from its target. Null target = an object or the user's own saber. */
@@ -120,6 +122,10 @@ export interface ForceTarget {
   immune?: { forceControl: number };
   /** The Force resistance aura's bonus on the target's resistance rolls (D-716 D19), d20 points; absent = none. */
   aura?: number;
+  /** Move Object strength for a Force catch of a thrown object (D-717); absent or 0 = none. */
+  catchLevel?: number;
+  /** The saber form level's named terms, for the cut or parry roll (D-708); absent = one term. */
+  saberTerms?: Modifier[];
 }
 
 export interface ForceContestInput {
@@ -136,13 +142,18 @@ export interface ForceContestInput {
   negated: boolean;
   /** Extra defense for the target (sequence adaptation). */
   targetDefense?: number;
+  /**
+   * The target's barrier or bubble against a Push or lightning (D-717): tried first, once the attack is made (past its
+   * difficulty and any cover); Force resistance and the rest apply only to what gets through. Returns the shield's outcome.
+   */
+  barrier?: (rng: RngState) => [ShieldOutcome, RngState];
 }
 
 export interface ForceContestResult {
   user: BasicRoll | null;
   /** The target's roll: Willpower, Force resistance, a dodge or a saber deflection; null when nothing was rolled. */
   resist: BasicRoll | null;
-  resistKind: 'willpower' | 'forceResistance' | 'dodge' | 'saber' | null;
+  resistKind: 'willpower' | 'forceResistance' | 'dodge' | 'saber' | 'catch' | 'cut' | null;
   /** The difficulty that applied (DC), or null for a pure contest. */
   dc: number | null;
   margin: number;
@@ -208,11 +219,24 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   }
   // Avoidable: cover blocks lightning and thrown objects; a saber catches lightning; a Force user counters; else a dodge.
   if (t.inCover && (i.kind === 'lightning' || i.kind === 'throw')) return done('cover', null, null);
+  // A Force attack meets the target's barrier first (D-717); resistance and the rest apply to whatever gets through.
+  if (i.barrier && (i.kind === 'push' || i.kind === 'lightning')) {
+    let o: ShieldOutcome;
+    [o, rng] = i.barrier(rng);
+    if (o === 'held') return done('shielded', null, null);
+  }
+  // A single thrown object (D-717): no barrier and no Force resistance; the best of a Force catch, a lightsaber cut or parry, or a dodge.
+  if (i.kind === 'throw') {
+    if (!t.canReact) return done('success', null, null);
+    let th: { kind: ThrownDefenseKind; roll: BasicRoll };
+    [th, rng] = thrownDefenseRoll(rng, { catchLevel: t.catchLevel ?? 0, cutLevel: t.saberLevel, agility: t.agility, ...(t.saberTerms ? { cutTerms: t.saberTerms } : {}), dodgeMods: [{ source: 'dodging', value: DODGE_MOD['telekinesis'] ?? 0 }], mods: defense });
+    return done(user.total >= th.roll.total ? 'success' : THROWN_OUTCOME[th.kind], th.roll, th.kind === 'dodge' ? 'dodge' : th.kind);
+  }
   if (i.kind === 'lightning' && t.saberLevel > 0 && t.canReact) {
     [resist, rng] = basicRoll(rng, t.saberLevel, defense);
     return done(user.total >= resist.total ? 'success' : 'deflected', resist, 'saber');
   }
-  if (t.forceResistance > 0 && i.kind !== 'throw') {
+  if (t.forceResistance > 0) {
     [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura]);
     return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
   }
@@ -220,6 +244,9 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense]);
   return done(user.total >= resist.total ? 'success' : 'dodged', resist, 'dodge');
 }
+
+/** A thrown-object defence's failure outcome for the user (D-717). */
+const THROWN_OUTCOME: Readonly<Record<ThrownDefenseKind, ForceOutcome>> = { catch: 'caught', cut: 'cut', dodge: 'dodged' };
 
 /** Force resistance (D-192 as amended by D-716): Force users only, their Force Control; 0 for everyone else. */
 export function forceResistanceOf(levelOf: (id: string) => number): number {
@@ -250,6 +277,8 @@ export function forceTargetOf(f: Fighter, s: DuelState, ctx: DuelContext, attack
     inCover: ctx.cover === true && isRanged(f),
     canReact: s.surprise !== attacker && !f.out,
     saberLevel: hasSaber(f) ? fighterEffectiveLevel(f) : 0,
+    ...(hasSaber(f) ? { saberTerms: fighterLevelTerms(f) } : {}),
+    ...(f.defense?.catchStrength && !ctx.forceNegated ? { catchLevel: f.defense.catchStrength } : {}),
     ...(f.defense?.immune ? { immune: { forceControl: f.defense.forceControl } } : {}),
     ...(f.defense?.aura ? { aura: auraBonus(true) } : {}),
   };
@@ -297,6 +326,8 @@ export interface SaberThrowHit {
   margin: number;
   quality: HitQuality | null;
   cutDown: boolean;
+  /** How the victim answered the thrown blade (D-717): a Force catch, a lightsaber cut or parry, or a dodge. */
+  answer?: ThrownDefenseKind;
 }
 
 export interface ForceActionRecord {
@@ -369,8 +400,22 @@ function shieldActionContest(rng: RngState, input: ForceActionInput, user: Fight
   return [{ user: c.user, resist: c.resist, resistKind: forceUser ? 'forceResistance' : 'dodge', dc: null, margin: c.user.total - c.resist.total, success: c.success, outcome: c.success ? 'success' : c.user.natural === 'nat1' ? 'natural1' : 'shieldResisted' }, r];
 }
 
-/** The threat a Force attack is to a shield (D-716): Push, lightning, a thrown object or a thrown saber. */
-const FORCE_THREAT: Partial<Record<ForceActionKind, ThreatKind>> = { push: 'push', lightning: 'lightning', throw: 'thrown', saberThrow: 'saber' };
+/**
+ * The threat a Force attack is to a shield (D-716 as amended by D-717): Push and lightning. A thrown object or a thrown saber is
+ * met by a catch, a cut or a dodge instead.
+ */
+const FORCE_THREAT: Partial<Record<ForceActionKind, ThreatKind>> = { push: 'push', lightning: 'lightning' };
+
+/** What a fighter can answer a single thrown object with (D-717): a Force catch, a lightsaber cut or parry, or a dodge. */
+export function thrownDefenderOf(f: Fighter, ctx: DuelContext): ThrownDefender {
+  return {
+    catchLevel: ctx.forceNegated ? 0 : (f.defense?.catchStrength ?? 0),
+    cutLevel: hasSaber(f) ? fighterEffectiveLevel(f) : 0,
+    ...(hasSaber(f) ? { cutTerms: fighterLevelTerms(f) } : {}),
+    agility: fighterAgility(f),
+    dodgeMods: [{ source: 'dodging', value: DODGE_MOD['saberThrow'] ?? 0 }],
+  };
+}
 
 /** Unarmed after dropping the saber (D-193): Agility, no form, until a recall. */
 function dropSaber(f: Fighter): Fighter {
@@ -425,6 +470,22 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   const isRecall = input.kind === 'recall';
   const tgt = isRecall ? null : forceTargetOf(target, s, ctx, input.side);
   let contest: ForceContestResult = { user: null, resist: null, resistKind: null, dc: null, margin: 0, success: false, outcome: 'skillTooLow' };
+  // The target's Force barrier or bubble against a Push or lightning (D-716, D-717): raised, readied, or the reflex, tried
+  // inside the contest before Force resistance.
+  const defenseEvents: DefenseEvent[] = [];
+  let shieldOut = 'none' as ShieldOutcome;
+  let shieldedTarget = null as Fighter | null;
+  const threat = FORCE_THREAT[input.kind];
+  const barrier: ForceContestInput['barrier'] | undefined =
+    threat && target.defense && ctx.sparring === null && !ctx.forceNegated
+      ? (r0) => {
+          const sh = shieldIncoming(target, r0, { side: input.side === 'A' ? 'B' : 'A', fighterId: target.id, threat, power: ci.effectiveLevel, label: input.kind === 'lightning' ? 'Lightning' : 'Push', surprised: !(tgt?.canReact ?? true), precogFired: false, actingWithForce: false, exchange: s.exchange });
+          shieldedTarget = sh.f;
+          shieldOut = sh.outcome;
+          if (sh.event) defenseEvents.push(sh.event);
+          return [sh.outcome, sh.rng];
+        }
+      : undefined;
   if (!misfire && !collapse && shieldKind) [contest, rng] = shieldActionContest(rng, input, user, target, ctx);
   else if (!misfire && !collapse) {
     // The saber throw's first roll is control: difficulty only (its strikes are rolled per target below).
@@ -440,22 +501,10 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
       negated: ctx.forceNegated === true,
       ...(input.targetDefense ? { targetDefense: input.targetDefense } : {}),
+      ...(barrier && !asObject ? { barrier } : {}),
     });
   }
   let success = contest.success;
-  // The target's Force barrier or bubble against a Push, lightning or a thrown object (D-716): raised, readied, or the reflex.
-  const defenseEvents: DefenseEvent[] = [];
-  let shieldOut: ShieldOutcome = 'none';
-  let shieldedTarget: Fighter | null = null;
-  const threat = FORCE_THREAT[input.kind];
-  if (success && threat && input.kind !== 'saberThrow' && target.defense && ctx.sparring === null && !ctx.forceNegated) {
-    const sh = shieldIncoming(target, rng, { side: input.side === 'A' ? 'B' : 'A', fighterId: target.id, threat, power: ci.effectiveLevel, label: input.kind === 'throw' ? 'thrown object' : input.kind === 'lightning' ? 'Lightning' : 'Push', surprised: !(tgt?.canReact ?? true), precogFired: false, actingWithForce: false });
-    rng = sh.rng;
-    shieldedTarget = sh.f;
-    shieldOut = sh.outcome;
-    if (sh.event) defenseEvents.push(sh.event);
-    if (sh.outcome === 'held') success = false;
-  }
   const tornShare = shieldOut === 'tornThrough' ? TORN_THROUGH_SHARE : 1;
   // Backlash mental load goes onto the user's mental meter (health §2 via forceMeter.ts; D-194).
   let updatedUser: Fighter = { ...user, meters: { ...user.meters, f: fl.meters.f, p: user.meters.p + EXERTION_PER_EXCHANGE, ...(user.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: user.out || collapse };
@@ -489,31 +538,19 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       const formLevel = fighterEffectiveLevel(user);
       for (const victim of minionArc) {
         let roll: BasicRoll;
-        let defense: BasicRoll;
         [roll, rng] = basicRoll(rng, formLevel, [], fighterLevelTerms(user));
-        // A duelist deflects with their own fighting skill; a Force user may interrupt it with their own Force.
-        [defense, rng] = basicRoll(rng, fighterEffectiveLevel(victim), [], fighterLevelTerms(victim));
-        let margin = roll.total - defense.total;
-        // A duelist's barrier or bubble against the thrown blade (D-716).
-        let after0 = victim;
-        if (Math.round(margin) >= (victim.minion ? SABER_THROW.hitMargin : 4) && victim.defense && ctx.sparring === null && !ctx.forceNegated) {
-          const sh = shieldIncoming(victim, rng, { side: input.side === 'A' ? 'B' : 'A', fighterId: victim.id, threat: 'saber', power: weaponPower(user.weapon), label: 'thrown saber', weapon: user.weapon, surprised: false, precogFired: false, actingWithForce: false });
-          rng = sh.rng;
-          after0 = sh.f;
-          if (sh.event) defenseEvents.push(sh.event);
-          if (sh.outcome === 'held') margin = Math.min(margin, -1);
-          else if (sh.outcome === 'tornThrough') margin = Math.min(margin, SABER_THROW.hitMargin);
-        }
-        if (!victim.minion && (victim.forceResistance ?? 0) > 0 && contest.user) {
-          let grab: BasicRoll;
-          [grab, rng] = basicRoll(rng, victim.forceResistance ?? 0, []);
-          if (grab.total > contest.user.total) {
-            if (SABER_THROW.interruptDropsSaber) saberDropped = true;
-            margin = Math.min(margin, -1);
-          }
-        }
+        // A thrown saber is a single thrown object (D-717): the victim answers with the best of a Force catch (Move Object
+        // strength), a lightsaber cut or parry (the form level) or a dodge (Agility); no barrier. A Force catch that stops the
+        // blade wrenches it from its arc: it drops.
+        let th: { kind: ThrownDefenseKind; roll: BasicRoll };
+        [th, rng] = thrownDefenseRoll(rng, thrownDefenderOf(victim, ctx));
+        const defense = th.roll;
+        const margin = roll.total - defense.total;
+        const hitBand = Math.round(margin) >= (victim.minion ? SABER_THROW.hitMargin : 4);
+        if (!hitBand && th.kind === 'catch' && SABER_THROW.interruptDropsSaber) saberDropped = true;
         const quality = qualityOf(Math.round(margin));
-        const hitIt = Math.round(margin) >= (victim.minion ? SABER_THROW.hitMargin : 4) && quality !== null && !saberDropped;
+        const hitIt = hitBand && quality !== null && !saberDropped;
+        const after0 = victim;
         let after = after0;
         let hit: ExchangeRecord['hit'] = null;
         if (hitIt) {
@@ -523,7 +560,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           hit = { by: input.side, ...d.hit, avoided: false };
         }
         if (isDying(after.wounds) || isIncapacitated(after.wounds) || cannotDuel(after)) after = { ...after, out: true };
-        saberHits.push({ targetId: victim.id, roll, defense, margin, quality: hitIt ? quality : null, cutDown: hitIt && after.out });
+        saberHits.push({ targetId: victim.id, roll, defense, margin, quality: hitIt ? quality : null, cutDown: hitIt && after.out, answer: th.kind });
         if (victim.id === target.id) updatedTarget = after;
         else s = { ...s, opponents: s.opponents.map((o) => (o.id === after.id ? after : o)) };
         extraRecords.push({
@@ -541,7 +578,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           effA: formLevel,
           effB: fighterEffectiveLevel(victim),
           seconds: 0,
-          notes: [`thrown saber: ${hitIt && hit ? minionHitNote(user.name, victim.name, after, hit) : `misses ${victim.name}`}${saberDropped && !victim.minion ? `; ${victim.name} wrenches it from its arc with the Force` : ''}`],
+          notes: [`thrown saber: ${hitIt && hit ? minionHitNote(user.name, victim.name, after, hit) : `misses ${victim.name}`}${saberDropped ? `; ${victim.name} catches it with the Force and wrenches it from its arc` : ''} (${victim.name}'s ${THROWN_DEFENSE_TEXT[th.kind]}: ${rollLine(defense)})`],
           surprise: false,
         });
         if (saberDropped) break;
@@ -597,7 +634,8 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   } else {
     s = { ...s, a: updatedTarget, opponents: s.opponents.map((o) => (o.id === updatedUser.id ? updatedUser : o)) };
   }
-  const outcome: ForceOutcome = shieldOut === 'held' ? 'shielded' : input.kind === 'saberThrow' && contest.success && !success ? 'forceResisted' : contest.outcome;
+  // A thrown saber stopped by a Force catch (D-717): caught and wrenched from its arc.
+  const outcome: ForceOutcome = shieldOut === 'held' ? 'shielded' : input.kind === 'saberThrow' && contest.success && !success ? 'caught' : contest.outcome;
   const record: ForceActionRecord = {
     kind: input.kind,
     abilityId,

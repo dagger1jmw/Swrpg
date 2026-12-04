@@ -29,6 +29,37 @@ const consularBase = async (age: number, startDate = CLONE_WARS_DATE): Promise<G
 };
 /** A barrier or bubble mattered in a fight (D-716): one went up against an attack (held, or torn through and lessened). */
 const shieldMattered = (f: FightResult): boolean => (f.finalDuel?.log ?? []).some((r) => (r.defense ?? []).some((x) => x.up));
+/**
+ * How often each defence answers a threat (D-717), by side (the player's defences, the opponents'): a barrier or bubble (each
+ * reflex, readied or raised shield that met an attack), the lightsaber's deflection (each exchange against a shooter with no
+ * shield, the exchange roll being the deflection; lightning caught by a saber), a Force catch, a lightsaber cut or parry or a dodge
+ * against a thrown object or blade, and Force resistance. "stopped" = the threat did no harm (a shield held; no hit landed).
+ */
+type Tally = Record<string, { n: number; stopped: number }>;
+function tallyDefences(f: FightResult, into: Tally): void {
+  const d = f.finalDuel;
+  if (!d) return;
+  const add = (side: 'player' | 'foe', kind: string, stopped: boolean): void => {
+    const t = (into[`${side} ${kind}`] ??= { n: 0, stopped: 0 });
+    t.n++;
+    if (stopped) t.stopped++;
+  };
+  const sideOf = (id: string): 'player' | 'foe' => (id === d.a.id ? 'player' : 'foe');
+  for (const r of d.log as ExchangeRecord[]) {
+    for (const e of r.defense ?? []) if (e.up || e.mode === 'reflex') add(sideOf(e.fighterId), `${e.power} (${e.mode})`, e.held);
+    const opp = d.opponents.find((o) => o.id === r.targetId);
+    if (r.kind !== 'force' && opp && ['blasterPistol', 'blasterRifle', 'heavy', 'slugPistol', 'slugRifle', 'scatterGun'].includes(opp.weapon) && (d.a.weapon === 'lightsaber' || d.a.weapon === 'trainingSaber') && !(r.defense ?? []).some((e) => e.fighterId === d.a.id)) add('player', 'deflection (lightsaber vs bolts)', !(r.hit && !r.hit.avoided && r.hit.by !== 'A'));
+    const fr = r.force;
+    if (!fr) continue;
+    const side = fr.side === 'A' ? 'foe' : 'player';
+    if (fr.resistKind === 'forceResistance') add(side, 'Force resistance', !fr.success);
+    else if (fr.resistKind === 'saber') add(side, 'deflection (lightsaber vs lightning)', !fr.success);
+    else if (fr.resistKind === 'catch' || fr.resistKind === 'cut' || fr.resistKind === 'dodge') add(side, `${fr.resistKind} (thrown object or ${fr.kind})`, !fr.success);
+    for (const h of fr.saberHits ?? []) if (h.answer) add(side, `${h.answer} (thrown saber)`, h.quality === null);
+  }
+}
+const tallyLines = (t: Tally): string[] => Object.entries(t).sort().map(([k, v]) => `  ${k.padEnd(52)} ${String(v.n).padStart(7)}  stopped ${((100 * v.stopped) / Math.max(1, v.n)).toFixed(1).padStart(5)}%`);
+
 const eraBase = async (rank: Parameters<typeof devCharacter>[0], age: number, kind: string | null): Promise<GameState> => devCharacter(rank, age, kind && !minionKindInEra(kind, TEST_YEAR) ? CLONE_WARS_DATE : undefined);
 
 const TERRAINS: Readonly<Record<string, string[]>> = { flatFloor: ['flatFloor'], forest: ['fallenTimber', 'unevenGround'], ice: ['slippery', 'iceChunks'], ruins: ['debris', 'looseRock', 'unevenGround', 'cover'], hangar: ['flatFloor', 'crates', 'machinery'] };
@@ -49,6 +80,9 @@ class Sweep {
   issues: Issue[] = [];
   counts: Record<string, number> = {};
   rows: Record<string, { n: number; win: number; wounded: number; ex: number; captured: number; shield: number }> = {};
+  /** Defence tallies (D-717): duels, and fights against squads. */
+  tally: { duel: Tally; squad: Tally } = { duel: {}, squad: {} };
+  shieldShare: { duel: [number, number]; squad: [number, number] } = { duel: [0, 0], squad: [0, 0] };
   bump(k: string): void {
     this.counts[k] = (this.counts[k] ?? 0) + 1;
   }
@@ -59,7 +93,13 @@ class Sweep {
   record(key: string, f: FightResult): void {
     const r = (this.rows[key] ??= { n: 0, win: 0, wounded: 0, ex: 0, captured: 0, shield: 0 });
     r.n++;
-    if (shieldMattered(f)) r.shield++;
+    const sec = key.startsWith('duel ') ? 'duel' : 'squad';
+    tallyDefences(f, this.tally[sec]);
+    this.shieldShare[sec][1]++;
+    if (shieldMattered(f)) {
+      r.shield++;
+      this.shieldShare[sec][0]++;
+    }
     if (f.outcome === 'won') r.win++;
     if (f.reason === 'captured') r.captured++;
     if (isWounded(f)) r.wounded++;
@@ -213,6 +253,13 @@ describe('combat sweep', () => {
         '',
         'Counts:',
         ...Object.entries(sw.counts).sort().map(([k, v]) => `  ${k}: ${v}`),
+        '',
+        'Defences answering threats (D-717), duels:',
+        ...tallyLines(sw.tally.duel),
+        `  a shield mattered in ${((100 * sw.shieldShare.duel[0]) / Math.max(1, sw.shieldShare.duel[1])).toFixed(1)}% of ${sw.shieldShare.duel[1]} duels`,
+        'Defences answering threats (D-717), squads (every minion row):',
+        ...tallyLines(sw.tally.squad),
+        `  a shield mattered in ${((100 * sw.shieldShare.squad[0]) / Math.max(1, sw.shieldShare.squad[1])).toFixed(1)}% of ${sw.shieldShare.squad[1]} squad fights`,
         '',
         'D-158 group sizes, Knight at 50:',
         ...sw.table('rates '),
