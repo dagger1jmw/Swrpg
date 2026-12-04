@@ -486,7 +486,9 @@ export const DAILY_LIFE = {
   /**
    * The Padawan's diplomacy (m9-floors3 item 2, Jared, 3 Dec 2026; D-714): a Consular's or a Sentinel's Padawan years carry negotiation
    * and dealing with people on every training day (hours by archetype, invented). The targets asked (a Consular 45 at 30) would need about
-   * 4.8 h a day under the floor-as-minimum rule (D-713); Jared chose this moderate block and lower targets.
+   * 4.8 h a day under the floor-as-minimum rule (D-713); Jared chose this moderate block and lower targets. It pays no fatigue Willpower
+   * (m9-floors3b, D-715; talk is no ordeal): its hours come late in a tiring day, so under D-51 they raised the Padawan's Willpower pace
+   * by about 0.8; casual intensity did not stop that (the rule pays for the tired hours whatever their load) and cost a third of its XP.
    */
   diplomacy: { activityId: 'negotiation', rows: ['padawan'] as readonly string[], hours: { jediConsular: 1.5, jediSentinel: 0.75 } as Readonly<Record<string, number>> },
 } as const;

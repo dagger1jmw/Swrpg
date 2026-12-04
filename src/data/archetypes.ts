@@ -117,16 +117,16 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     weights: { forceKnowledge: 1.0, meditation: 0.8, forceSense: 0.8, forceHealOthers: 0.8, $mainForm: 0.4, strength: 0.3, agility: 0.3, endurance: 0.3, willpower: 0.4, charisma: 1.0 },
     startAge: 4,
     startRange: JEDI_RANGE,
-    // D-714: re-measured on the day loop with the Padawan diplomacy block and the Charisma share, scaled by the measured ratio (D-495
-    // method; reports/m9-floors3.md).
+    // D-714, D-715: re-measured on the day loop with the Padawan diplomacy block (no fatigue Willpower since D-715) and the Charisma
+    // share, scaled by the measured ratio (D-495 method; reports/m9-floors3.md, m9-floors3b.md).
     paces: {
       initiate: { endurance: 0.078, strength: 0.132, agility: 0.104, forceControl: 0.57, forceSense: 0.47, willpower: 0.76, meditation: 0.089, forceKnowledge: 0.391, charisma: 0.004, intelligence: 0.001 },
-      padawan: { endurance: 0.065, strength: 0.05, agility: 0.074, forceControl: 1.073, forceSense: 1.119, willpower: 2.264, meditation: 0.298, forceKnowledge: 0.086, melee: 0.051, charisma: 0.486, intelligence: 0.149 },
-      knight: { endurance: 0.157, strength: 0.122, agility: 0.116, forceControl: 0.07, forceSense: 0.303, willpower: 1.049, meditation: 0.49, forceKnowledge: 1.833, charisma: 0.281, intelligence: 0.056 },
+      padawan: { endurance: 0.065, strength: 0.05, agility: 0.074, forceControl: 1.072, forceSense: 1.118, willpower: 1.459, meditation: 0.297, forceKnowledge: 0.084, melee: 0.051, charisma: 0.476, intelligence: 0.146 },
+      knight: { endurance: 0.157, strength: 0.122, agility: 0.116, forceControl: 0.07, forceSense: 0.297, willpower: 1.118, meditation: 0.49, forceKnowledge: 1.825, charisma: 0.277, intelligence: 0.055 },
     },
     formPaces: {
       initiate: { order: 1.112 },
-      padawan: { fill: 0.045, master: 1.228, solo: 0.276 },
+      padawan: { fill: 0.044, master: 1.227, solo: 0.276 },
       knight: { fill: 0.131 },
     },
   },
@@ -139,17 +139,17 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     weights: { $mainForm: 1.0, forceSense: 0.8, investigation: 0.8, stealth: 0.8, forceControl: 0.6, strength: 0.5, agility: 0.5, endurance: 0.5, willpower: 0.4, charisma: 0.5 },
     startAge: 4,
     startRange: JEDI_RANGE,
-    // D-714: re-measured on the day loop with the Padawan diplomacy block and the Charisma share, scaled by the measured ratio (D-495
-    // method; reports/m9-floors3.md).
+    // D-714, D-715: re-measured on the day loop with the Padawan diplomacy block (no fatigue Willpower since D-715) and the Charisma
+    // share, scaled by the measured ratio (D-495 method; reports/m9-floors3.md, m9-floors3b.md).
     paces: {
       initiate: { endurance: 0.081, strength: 0.136, agility: 0.108, forceControl: 0.571, forceSense: 0.463, willpower: 0.764, meditation: 0.084, forceKnowledge: 0.397, investigation: 0.003, intelligence: 0.001, charisma: 0.001, stealth: 0.004 },
-      padawan: { endurance: 0.093, strength: 0.068, agility: 0.107, forceControl: 1.168, forceSense: 1.177, willpower: 2.268, meditation: 0.241, investigation: 0.085, intelligence: 0.128, charisma: 0.358, stealth: 0.062, melee: 0.052 },
+      padawan: { endurance: 0.092, strength: 0.067, agility: 0.107, forceControl: 1.168, forceSense: 1.176, willpower: 1.587, meditation: 0.241, investigation: 0.084, intelligence: 0.126, charisma: 0.354, stealth: 0.062, melee: 0.052 },
       knight: { endurance: 0.383, strength: 0.2, agility: 0.263, forceControl: 0.383, forceSense: 0.513, willpower: 0.94, meditation: 0.199, investigation: 0.307, intelligence: 0.11, charisma: 0.217, stealth: 0.204, forceKnowledge: 0.141 },
     },
     formPaces: {
       initiate: { fill: 0.001, order: 1.122 },
-      padawan: { fill: 0.082, master: 1.244, solo: 0.288 },
-      knight: { fill: 1.652 },
+      padawan: { fill: 0.082, master: 1.244, solo: 0.289 },
+      knight: { fill: 1.651 },
     },
   },
   {

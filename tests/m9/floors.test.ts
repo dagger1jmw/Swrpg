@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ARCHETYPE_BY_ID, CRIME_LORD_PACE } from '../../src/data/archetypes';
 import { CANON_BY_ID } from '../../src/data/canonNpcs';
 import { dailyLifeBlocks } from '../../src/features/routines/scheduler';
+import { resolveTraining } from '../../src/features/progression/training';
 import { FIRST_USE } from '../../src/data/forceTechniques';
 import { BUDGET, DAILY_LIFE, NATURAL_CHARISMA, NATURAL_INTELLIGENCE } from '../../src/data/progression.config';
 import { absDayFromDate } from '../../src/engine/calendar';
@@ -14,7 +15,7 @@ import { isFloorStat, skillLevel } from '../../src/engine/statFloor';
 import { computeCreation, type CreationInput } from '../../src/features/character/creation';
 import { migrateProgressionV6, migrateProgressionV7 } from '../../src/features/progression/floorMigration';
 import { emptyProgression } from '../../src/features/progression/progression';
-import { selectLevelExact, selectSkillViews } from '../../src/features/progression/selectors';
+import { selectCapacities, selectLevelExact, selectSkillViews } from '../../src/features/progression/selectors';
 import { canonFigureLevelsAt, npcLevelsFor } from '../../src/features/npcs/selectors';
 import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
@@ -170,6 +171,23 @@ describe('m9-floors3 (D-714)', () => {
     expect(pad('jediSentinel')).toBe(0.75);
     expect(pad('jediGuardian')).toBe(0);
     expect(pad('jediConsular', 'knight')).toBe(0);
+  });
+  it('the diplomacy block pays no fatigue Willpower (D-715), at its standard intensity; other blocks still do', () => {
+    const s = make(15);
+    const x = { ...s, character: { ...s.character, archetype: 'jediConsular' } } as GameState;
+    const b = dailyLifeBlocks(x, 'padawan', at(-3661), false).find((y) => y.activityId === 'negotiation')!;
+    expect(b.noFatigueWillpower).toBe(true);
+    expect(b.intensity).toBe('standard');
+    expect(dailyLifeBlocks(x, 'padawan', at(-3661), false).find((y) => y.activityId === 'basicCentering')!.noFatigueWillpower).toBeUndefined();
+    // A tired Padawan: the same session with and without the exemption differs only by its fatigue Willpower.
+    const tired = { ...x, health: { ...x.health, meters: { ...x.health.meters, m: 0.9 * selectCapacities(x).m } } } as GameState;
+    const wp = (no: boolean) => {
+      const r = resolveTraining(tired, { activityId: 'negotiation', hours: 1.5, ...(no ? { noFatigueWillpower: true } : {}) });
+      expect(r.ok).toBe(true);
+      return r.ok ? ((r.events[0] as unknown as { credited: Record<string, number> }).credited['willpower'] ?? 0) : 0;
+    };
+    expect(wp(true)).toBe(0);
+    expect(wp(false)).toBeGreaterThan(0);
   });
   it('the generated lines: a Consular above the floor at 50, the politician still above the Consular; a Guardian on the floor', () => {
     const lv = (id: string, age: number, rank: string) => npcLevelsFor({ archetype: id, path: ARCHETYPE_BY_ID.get(id)!.path, talents: {}, startAge: ARCHETYPE_BY_ID.get(id)!.startAge, warYears: 0, rank, seed: `t:${id}`, minionGrade: 1 } as never, 'human', age, at(-3661))['charisma']!;

@@ -46,6 +46,8 @@ export interface TrainingInput {
   day: DayTraining;
   /** From the 3rd consecutive overtrained day the whole day's fatigue Willpower is halved (§10, D-110). */
   halveFatigueWillpower: boolean;
+  /** The session pays no fatigue Willpower (the Padawan's diplomacy block, D-715). */
+  noFatigueWillpower?: boolean;
   /** Fatigue Willpower already credited today (cap 3.0). */
   willpowerToday: number;
   /** Speed multiplier M per skill (already capped at 2.8). */
@@ -150,7 +152,7 @@ export function computeTrainingXp(input: TrainingInput): TrainingResult {
   // is half of min(3.0, raw).
   const halve = input.halveFatigueWillpower ? 0.5 : 1;
   const room = Math.max(0, FATIGUE_WILLPOWER.dailyCap * halve - input.willpowerToday);
-  const fatigueWanted = Math.min(room, block.fatigueWillpower * halve);
+  const fatigueWanted = input.noFatigueWillpower ? 0 : Math.min(room, block.fatigueWillpower * halve);
   const fatigueWillpower = fatigueWanted > 0 ? credit('willpower', fatigueWanted, fractionOf(fatigueWanted)) : 0;
 
   const practiceHours: Record<string, number> = {};

@@ -116,6 +116,8 @@ export interface TrainingRequest {
    * KNIGHT_TECHNIQUE_HOURS a day of the Force work), split over the techniques known.
    */
   techniqueHours?: number | undefined;
+  /** Engine only (the routine's diplomacy block, D-715): the session pays no fatigue Willpower (D-51). */
+  noFatigueWillpower?: boolean | undefined;
 }
 
 export interface TrainingCard {
@@ -701,6 +703,7 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
     caps,
     day: { hoursByActivity: s.progression.today.hoursByActivity, postWindow: s.progression.today.postWindow, lastPhysicalHeavy: s.progression.today.lastPhysicalHeavy },
     halveFatigueWillpower: s.progression.overtrainStreak >= 2,
+    ...(req.noFatigueWillpower ? { noFatigueWillpower: true } : {}),
     willpowerToday: s.progression.willpowerToday,
     m,
     levelOf: (id) => selectLevelExact(s, id),

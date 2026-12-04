@@ -137,6 +137,7 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
       intensity: b.intensity,
       drillEffort: effort === 'push' ? 'push' : 'standard',
       ...(b.techniqueHours ? { techniqueHours: b.techniqueHours } : {}),
+      ...(b.noFatigueWillpower ? { noFatigueWillpower: true } : {}),
     });
     if (!plan.ok) {
       log.sessions.push({ activityId: b.activityId, skillId: b.skillId, hours: 0, credited: {}, outcome: 'refused', refused: plan.reason });

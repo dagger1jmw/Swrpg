@@ -49,6 +49,8 @@ export interface PlannedBlock {
   startSecond: number;
   /** Daily life outside the training budget (D-427: the meditation block, the Knight's study); m9-playtest2 item 13. */
   life?: boolean;
+  /** The Padawan's diplomacy block (D-715): its hours pay no fatigue Willpower (D-51). */
+  noFatigueWillpower?: boolean;
   /** D-710: hours of this Force session that also count as the Knight's technique practice (the technique block). */
   techniqueHours?: number;
 }
@@ -558,15 +560,15 @@ export function dailyLifeBlocks(s: GameState, row: 'initiate' | 'padawan' | 'kni
   const path = selectPath(s);
   if (path !== 'jedi' && path !== 'sith') return [];
   const out: PlannedBlock[] = [];
-  const block = (activityId: string, hours: number): PlannedBlock => {
+  const block = (activityId: string, hours: number, noFatigueWillpower = false): PlannedBlock => {
     const act = ACTIVITY_BY_ID.get(activityId)!;
     const skillId = act.primary.kind === 'skill' ? act.primary.skill : activityId;
-    return { kind: 'train', activityId, skillId, hours, planned: hours, startSecond: 0, source: { kind: 'solo' }, intensity: act.defaultIntensity, fixed: true, locked: false, fill: false, life: true };
+    return { kind: 'train', activityId, skillId, hours, planned: hours, startSecond: 0, source: { kind: 'solo' }, intensity: act.defaultIntensity, fixed: true, locked: false, fill: false, life: true, ...(noFatigueWillpower ? { noFatigueWillpower } : {}) };
   };
   if (DAILY_LIFE.meditation.fromRows.includes(row)) out.push(block(DAILY_LIFE.meditation.activityId, DAILY_LIFE.meditation.hours));
   // The Padawan's diplomacy (D-714): a Consular's or a Sentinel's negotiation practice, every training day of the Padawan years.
   const diplomacy = DAILY_LIFE.diplomacy.hours[selectCharacter(s).archetype ?? ''] ?? 0;
-  if (diplomacy > 0 && DAILY_LIFE.diplomacy.rows.includes(row) && !accelerated) out.push(block(DAILY_LIFE.diplomacy.activityId, diplomacy));
+  if (diplomacy > 0 && DAILY_LIFE.diplomacy.rows.includes(row) && !accelerated) out.push(block(DAILY_LIFE.diplomacy.activityId, diplomacy, true));
   // The study days: the same weekdays every week (design default: 3 of 7).
   if (row === 'knight' && !accelerated && weekday(day) % 2 === 0 && weekday(day) <= 2 * DAILY_LIFE.knightStudy.daysPerWeek) out.push(block(DAILY_LIFE.knightStudy.activityId[path]!, DAILY_LIFE.knightStudy.hours));
   return out;
