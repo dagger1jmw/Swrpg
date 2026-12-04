@@ -10,7 +10,7 @@ import { playerDroidRefusal } from '../../engine/droids';
 import { STUB_INSTRUCTOR_LEAD, STUB_MASTER_LEAD } from '../../data/stubs';
 import { gainE, sparringE } from '../../engine/appliedExperience';
 import { ARCHETYPE_BY_ID, NPC_ARCHETYPES, jediOutputShare, ORDER_TACTICS_PACE, PATH_ARCHETYPES, PATH_START_RANGE, focusShares, mainShareOf, type ArchetypeDef, type CharacterPath, type Phase } from '../../data/archetypes';
-import { BUDGET, CAREER_YOUTH_TO, FORM_TRANSFER_SHARE, LONG_LIFE, K, NATURAL_CHARISMA, NATURAL_INTELLIGENCE, TALENT_COST, TALENT_POINTS, TRAINING_DAYS_PER_YEAR, type TalentLevel } from '../../data/progression.config';
+import { BUDGET, CAREER_YOUTH_TO, FORM_TRANSFER_SHARE, LONG_LIFE, K, TALENT_COST, TALENT_POINTS, TRAINING_DAYS_PER_YEAR, type TalentLevel } from '../../data/progression.config';
 import { ORDER_REQUIREMENTS, blockHours, orderHoursAt, type RequirementBlock } from '../../data/orderRequirements';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
 import { ABILITY_MAP, APPLICATION_BY_ID, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, LIGHTNING_MIN_OUTPUT, ORDER_TECHNIQUE_SHARE, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type CurriculumPhase, type Discipline } from '../../data/forceTechniques';
@@ -24,7 +24,7 @@ import { DAYS_PER_YEAR, dateFromAbsDay, formatYear } from '../../engine/calendar
 import { HUMAN_YEARS, closedFormLevel, formXps, phasesFor, planSplit, type AgeYears, type FormPlan } from '../../engine/closedForm';
 import { npcNaturalLevel, npcWillpowerStop, npcYears, yearsUntil, npcYearsTrained, lifeExperience } from '../../engine/npcHours';
 import { levelExact, levelWithNatural, xpForLevel } from '../../engine/curve';
-import { isFloorStat, liftOverLife, skillLevel } from '../../engine/statFloor';
+import { skillLevel } from '../../engine/statFloor';
 import { trackedSenseXp } from '../../engine/forceSense';
 import { ageLoss, bodyAgeFromH } from '../../engine/ageing';
 import { ageFromTraining, bodyCapAt, humanEquivalentAge, naturalLevel, speciesLearning, trainingAge, trainingAgeFactor, trainingIntegral } from '../../engine/species';
@@ -122,8 +122,6 @@ export interface CreationResult {
   unbalanced: boolean;
   /** Starting trained XP per skill (the natural baseline is not included). */
   startingXp: Record<string, number>;
-  /** The Intelligence and Charisma floors' lift from the years lived (D-712, engine/statFloor.ts): the skill state's `lift`. */
-  startingLift: Record<string, number>;
   /** Starting applied experience per form group and combat integration per combat Force ability (character-creation §2; M5). */
   startingE: Record<string, { E: number; eSpar: number }>;
   startingCI: Record<string, { CI: number; ciSpar: number }>;
@@ -182,19 +180,6 @@ export const PADAWAN_PLAN_HOURS = 3;
 /** The forms pool key in focus shares (the archetype weights '$mainForm' and '$secondForm' together). */
 export const FORMS_KEY = '$forms';
 const isFormKey = (k: string): boolean => k === '$mainForm' || k === '$secondForm';
-
-/** The adult training age, where the Intelligence and Charisma floors stop rising (D-712, D-474). */
-const FLOOR_ADULT = Math.max(NATURAL_CHARISMA[NATURAL_CHARISMA.length - 1]![0], NATURAL_INTELLIGENCE[NATURAL_INTELLIGENCE.length - 1]![0]);
-/**
- * The training ages a floor stat's lift is read at (D-712): from the start of training to now, every quarter year while the floor is
- * still rising (past adulthood it is flat, and the trained XP only grows), and now.
- */
-function floorSamples(start: number, now: number): number[] {
-  const out: number[] = start < now ? [start] : [];
-  for (let x = start + 0.25; x < Math.min(now, FLOOR_ADULT) - 1e-9; x += 0.25) out.push(x);
-  out.push(now);
-  return out;
-}
 
 /** Archetype weights with the form keys merged into the forms pool. */
 function poolWeights(w: Readonly<Record<string, number>>): Record<string, number> {
@@ -329,7 +314,6 @@ export function computeCreation(input: CreationInput): CreationResult {
     storyException: false,
     unbalanced,
     startingXp: {},
-    startingLift: {},
     startingE: {},
     startingCI: {},
     startingTechniques: {},
@@ -396,7 +380,6 @@ export function computeCreation(input: CreationInput): CreationResult {
     knight: fillFactor('knight', ages.onePhase ? hStart : Math.max(hStart, hAges.knightAge), h),
   };
   const startingXp: Record<string, number> = {};
-  const startingLift: Record<string, number> = {};
   const levels: Record<string, number> = {};
   let maxPace = 0;
   // The ends of the rank phases lived, for Force Sense's closed form (D-495).
@@ -427,11 +410,6 @@ export function computeCreation(input: CreationInput): CreationResult {
     const trainedAt = (age: number, war: number): number => xpForLevel(closedFormLevel({ row, startAge: hStart, age, phases, mult, warYears: war, ...(tacticsRow ? { warPace: ORDER_TACTICS_PACE.front } : {}), ...(own ? { years: own } : {}) }));
     const trained = trainedAt(h, warYears);
     if (trained > 0) startingXp[skill] = trained;
-    // The Intelligence and Charisma floors (D-712): the XP earned while under the floor counted from it, over the years lived.
-    if (trained > 0 && isFloorStat(skill)) {
-      const lift = liftOverLife(floorSamples(hStart, h).map((x) => ({ xp: x === h ? trained : trainedAt(x, 0), natural: naturalLevel(skill, species.id, ageFromTraining(species, x)) })));
-      if (lift > 0) startingLift[skill] = lift;
-    }
     if (skill === 'forceSense' || skill === 'forceControl') stretch[skill] = stretchEnds.map((x) => trainedAt(x, x === h ? warYears : 0));
     if (skill === 'forceOutput') outputAt = (x) => trainedAt(x, 0);
   }
@@ -485,7 +463,7 @@ export function computeCreation(input: CreationInput): CreationResult {
       const room = Math.max(0, xpForLevel(Math.max(ceiling, n)) - xpForLevel(n));
       if (startingXp[id]! > room) startingXp[id] = room;
     }
-    const raw = skillLevel(id, startingXp[id] ?? 0, startingLift[id] ?? 0, n);
+    const raw = skillLevel(id, startingXp[id] ?? 0, n);
     const soft = input.npc ? softCapLevel(raw) : raw;
     const lv = isCeiledSkill(id) ? Math.min(soft, Math.max(ceiling, n)) : soft;
     if (lv > 0) levels[id] = lv;
@@ -610,7 +588,6 @@ export function computeCreation(input: CreationInput): CreationResult {
     startingCI: applied.CI,
     startingTechniques,
     startingAppUses,
-    startingLift,
     levels,
     maxPace,
     focusWeights,

@@ -31,12 +31,12 @@ describe('1. seeded familiarity: the rule', () => {
     for (const id of ['saberThrow', 'forceThrow', 'saberRecall', 'barrier', 'forceDisarm', 'crushObject', 'forceSight']) expect(keepsFirstUse(app(id), false), id).toBe(false);
     // Mace never practised crush on a person: a Jedi takes the penalty the first time. A Sith starts familiar with the dark uses on
     // people (m9-floors item 6, D-712; was kept for everyone under D-711).
-    for (const id of ['forceChoke', 'forceCrush', 'forceKill', 'forceWound', 'heartStun', 'forceCorrupt', 'mindControl', 'mindProbe', 'forceFear']) {
+    for (const id of ['forceChoke', 'forceCrush', 'forceKill', 'forceWound', 'heartStun', 'forceCorrupt', 'mindControl', 'mindProbe', 'forceFear', 'consumeEssence']) {
       expect(keepsFirstUse(app(id), false), id).toBe(true);
       expect(keepsFirstUse(app(id), true), `${id}, dark side history`).toBe(false);
     }
-    // Rare, taught-only and tradition uses keep it for everyone (Consume Essence, the advanced Drain, is rare: not in the brief's list).
-    for (const id of ['electricJudgment', 'saberBarrier', 'telekineticSaberCombat', 'consumeEssence', 'vongsense']) expect(keepsFirstUse(app(id), true), id).toBe(true);
+    // Rare, taught-only and tradition uses keep it for everyone (Consume Essence is a dark use on people since D-713).
+    for (const id of ['electricJudgment', 'saberBarrier', 'telekineticSaberCombat', 'vongsense']) expect(keepsFirstUse(app(id), true), id).toBe(true);
   });
   it('Lightning\'s variants are seeded only with dark side history', () => {
     for (const id of ['forceShock', 'chainLightning', 'lightningStream']) {

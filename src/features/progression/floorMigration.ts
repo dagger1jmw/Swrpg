@@ -1,6 +1,6 @@
-// v6 -> v7 (m9-floors, D-712): Intelligence and Charisma became floors. An old save's level there was its trained XP on top of D-427's
-// small additive natural level; the lift that keeps that level is the XP of the old natural level on the day of the save, so the
-// character keeps its level (or stands on the new floor where that is higher). Pure.
+// Intelligence and Charisma became floors (m9-floors, D-712; a minimum only since m9-floors2, D-713): the level is max(floor, the level
+// of all the XP). An old save's level there was its trained XP on top of D-427's small additive natural level, so each migration folds
+// what the old rule added into the skill's XP, and the character keeps its level (or stands on the floor where that is higher). Pure.
 import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { xpForLevel } from '../../engine/curve';
 import { interp } from '../../engine/interp';
@@ -38,8 +38,19 @@ export function migrateProgressionV6(old: unknown, state?: Record<string, unknow
   for (const [id, table] of Object.entries(D427_NATURAL)) {
     const st = skills[id];
     if (!st || st.xp <= 0) continue;
-    const lift = xpForLevel(interp(table, t));
-    if (lift > 0) skills[id] = { ...st, lift: Math.max(st.lift ?? 0, lift) };
+    // v6 -> v7: the old natural level's XP on the day of the save joins the skill's XP.
+    skills[id] = { ...st, xp: st.xp + xpForLevel(interp(table, t)) };
+  }
+  return { ...slice, skills };
+}
+
+/** v7 -> v8 (D-713): a save made under m9-floors' lift rule; the lift joins the skill's XP (the same level), and the field goes. */
+export function migrateProgressionV7(old: unknown): ProgressionSlice {
+  const slice = old as ProgressionSlice;
+  const skills: ProgressionSlice['skills'] = {};
+  for (const [id, st] of Object.entries(slice.skills)) {
+    const { lift, ...rest } = st as typeof st & { lift?: number };
+    skills[id] = lift && lift > 0 ? { ...rest, xp: rest.xp + lift } : rest;
   }
   return { ...slice, skills };
 }

@@ -474,7 +474,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('adiabaticShield', 'Adiabatic Shield', 'alterEnvironment', 45, 'complex'),
   // Force Drain (a separate technique, Sith sorcery). Placed by Jared, 3 Dec 2026 (D-711; inventory: an application of Force drain);
   // was a separate technique. The only application on a separate technique. Threshold invented. A dark-side use on people: kept.
-  app('consumeEssence', 'Consume Essence', 'forceDrain', 60, 'advanced', 'dark', KEPT),
+  app('consumeEssence', 'Consume Essence', 'forceDrain', 60, 'advanced', 'dark', KEPT_DARK),
 ];
 
 function RARE_APP(): Partial<ApplicationDef> {

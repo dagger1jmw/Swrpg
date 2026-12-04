@@ -269,7 +269,7 @@ export async function createCampaign(
       ...(input.backstory?.trim() ? { backstory: input.backstory.trim() } : {}),
       ...(startOption ? { start: { optionId: startOption.id, faction: startOption.faction, imperialBorn: input.start?.imperialBorn === true } } : {}),
     },
-    ...(c ? { startingXp: xp, startingLift: c.startingLift, startingTechniques: techniques, startingE: c.startingE, startingCI: input.test ? testCI(c.startingCI, known, input.test) : c.startingCI, rank: cr!.rank, backstoryFacts: c.facts } : {}),
+    ...(c ? { startingXp: xp, startingTechniques: techniques, startingE: c.startingE, startingCI: input.test ? testCI(c.startingCI, known, input.test) : c.startingCI, rank: cr!.rank, backstoryFacts: c.facts } : {}),
     ...(input.traits && cr
       ? { traits: { choice: input.traits, quiz: quizDeferred(input) ? ('pending' as const) : input.formative && input.formative !== 'declined' ? ('creation' as const) : ('declined' as const), seed: creationQuizSeed(input), startAge: (absDayFromDate(input.startDate) - absDayFromDate(input.birthDate)) / DAYS_PER_YEAR } }
       : {}),

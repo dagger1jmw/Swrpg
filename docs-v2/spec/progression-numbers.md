@@ -239,14 +239,14 @@ Untrained characters are not at 0 in body and will. Natural level N by Human-equ
   Strength, Agility, Endurance: N = 0.5 * body cap(h) for the species (sec 11), at its peak from
     prime on (D-472: the age loss is taken off the level instead)
   Willpower: N = 4: 10 | 10: 18 | 16: 25 | 20: 30 | 30: 35 | 60: 40 (straight lines, flat outside)
-  Intelligence and Charisma (D-712, replaces D-427's small additive levels): a FLOOR by the training
-    age, 3: 0 | 10: 15 | 15: 25 | 18 (adulthood): 30, flat after it (invented, to tune). Not added XP:
-    level = max(N, level of (trained XP + lift)). The lift is raised to K * N^1.75 - trained XP
-    whenever XP is credited under the floor, so XP earned below the floor counts from the floor up;
-    a character above it keeps its level and gains nothing passive. Closed form (creation, generated
-    NPCs, canon fallbacks): the lift is the most the floor stood above the trained XP at any age of
-    the life lived. Canon sheets keep their listed values. Old saves: the lift is the old additive
-    level's XP on the day of the save, so their levels hold (progression v7).
+  Intelligence and Charisma (D-712, rule D-713; replaces D-427's small additive levels): a FLOOR by
+    the training age, 3: 0 | 10: 15 | 15: 25 | 18 (adulthood): 30, flat after it (invented, to tune).
+    Only a minimum: level = max(N, level of all the XP earned from 0). Training does not stack on
+    it (everyday life already teaches the first ~30 points training would): a character who trains
+    gets the level its XP gives; the floor matters only for those who do not. Generated NPCs and
+    canon fallbacks read it; canon sheets keep their listed values. Old saves keep their levels: the
+    old additive level's XP on the save's day joins the skill's XP (progression v7; v8 folds the
+    m9-floors lift).
   Every other skill: N = 0
 Training adds on top in XP terms (body and Willpower): level = floor(((K * N^1.75 + trained XP) / K)^(1/1.75)).
   Every hour of training counts, nothing steps, and levels stay derived. Physical stats then

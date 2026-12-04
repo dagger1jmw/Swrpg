@@ -17,7 +17,7 @@ import { RECORDING_REVIEW } from '../../data/combat.config';
 import { speedFor } from './training';
 import { formatDate, fromAbsSecond } from '../../engine/calendar';
 import { thresholdsCrossed, tierOf, xpForLevel } from '../../engine/curve';
-import { isFloorStat, liftOnCredit, skillLevel } from '../../engine/statFloor';
+import { isFloorStat, skillLevel } from '../../engine/statFloor';
 import { FORM_IDS, isSkillId } from '../../data/skills';
 import { DEV_REFUSAL, selectIsTestCharacter } from '../character/selectors';
 import { senseGain } from '../../engine/forceSense';
@@ -31,7 +31,7 @@ import { selectOpenThreads } from '../threads/selectors';
 import { EMPTY_TODAY, activeState, easeDays, emptyProgression, migrateProgressionV1, migrateProgressionV2, migrateProgressionV3, migrateProgressionV4, progressionSliceSchema, type ProgressionSlice, type StateOfMindRecord } from './progression';
 import { ageingStep } from '../../engine/ageing';
 import { convertAbilities, migrateProgressionV5, seedFamiliarity } from './techniqueMigration';
-import { migrateProgressionV6 } from './floorMigration';
+import { migrateProgressionV6, migrateProgressionV7 } from './floorMigration';
 import { ABILITY_MAP, ACTION_TECHNIQUE, APPLICATION_BY_ID, STEP_NAMES, TECHNIQUE_BY_ID, USE_PRACTICE_HOURS, techniqueOfSkill } from '../../data/forceTechniques';
 import { stepHours, stepOf } from '../../engine/forceTechniques';
 import { PRIME_H } from '../../data/ageing.config';
@@ -99,11 +99,9 @@ function creditXp(
     if (xp <= 0 || ability(id)) continue;
     const prev = skills[id] ?? { xp: 0, rust: 0, lastPracticedDay: null };
     const natural = selectNatural(s, id);
-    const before = skillLevel(id, prev.xp, prev.lift ?? 0, natural);
-    // The Intelligence and Charisma floors (D-712): XP credited under the floor counts from the floor up.
-    const lift = liftOnCredit(id, prev.xp, prev.lift ?? 0, natural);
-    const after = skillLevel(id, prev.xp + xp, lift, natural);
-    skills[id] = { ...prev, xp: prev.xp + xp, ...(lift > 0 ? { lift } : {}) };
+    const before = skillLevel(id, prev.xp, natural);
+    const after = skillLevel(id, prev.xp + xp, natural);
+    skills[id] = { ...prev, xp: prev.xp + xp };
     // Crossing 21 / 41 / 61 / 81 / 101 / 151: one non-blocking beat each (architecture §12).
     for (const t of thresholdsCrossed(before, after)) {
       const beat = { id: `beat:${seq}`, skillId: id, tier: t, day };
@@ -129,7 +127,7 @@ function creditXp(
 
 /** A skill's level from a skills map not yet in the state (the session's own XP counted). */
 function levelOf(s: GameState, skills: ProgressionSlice['skills'], id: string): number {
-  return skillLevel(id, skills[id]?.xp ?? 0, skills[id]?.lift ?? 0, selectNatural(s, id));
+  return skillLevel(id, skills[id]?.xp ?? 0, selectNatural(s, id));
 }
 
 const formGroup = (id: string): string | null => {
@@ -187,12 +185,12 @@ function addTechniqueHours(slice: ProgressionSlice, hours: Readonly<Record<strin
 
 export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
   id: 'progression',
-  version: 7,
-  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5, 7: migrateProgressionV6 },
+  version: 8,
+  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5, 7: migrateProgressionV6, 8: migrateProgressionV7 },
   // Starting XP given to a Force ability (older callers, test setups) converts to technique steps as an old save does (D-709).
   initialState: (ctx) => ({
     // Seeded familiarity (D-711): the ordinary applications of the known bases start past their first-use penalty.
-    ...seedFamiliarity(convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}, ctx.startingLift ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day), ctx.character as Parameters<typeof seedFamiliarity>[1], ctx.start.day),
+    ...seedFamiliarity(convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day), ctx.character as Parameters<typeof seedFamiliarity>[1], ctx.start.day),
     E: { ...(ctx.startingE ?? {}) },
     CI: { ...(ctx.startingCI ?? {}) },
     // A character created past Initiate holds the Padawan specialty transfer in its closed-form levels (D-460).
@@ -233,7 +231,7 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
           };
         }
         const natural = selectNatural(ctx.state, id);
-        // A floor stat (D-712) holds the level's whole XP with no lift: under the floor it reads the floor.
+        // A floor stat (D-712, D-713) holds the level's whole XP: under the floor it reads the floor.
         const xp = isFloorStat(id) ? xpForLevel(level) : Math.max(0, xpForLevel(level) - xpForLevel(natural));
         const prev = slice.skills[id];
         return {

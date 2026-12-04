@@ -185,8 +185,6 @@ export interface InitCtx {
   };
   /** Starting trained XP per skill from computed creation (character-creation §2). */
   startingXp?: Readonly<Record<string, number>>;
-  /** The Intelligence and Charisma floors' starting lift from computed creation (D-712). */
-  startingLift?: Readonly<Record<string, number>>;
   /** Starting applied experience and combat integration (character-creation §2; M5). */
   startingE?: Readonly<Record<string, { E: number; eSpar: number }>>;
   startingCI?: Readonly<Record<string, { CI: number; ciSpar: number }>>;

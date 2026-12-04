@@ -101,6 +101,16 @@ export const AVERAGE: LifeProfile = {
 };
 
 /**
+ * The push day the canon childhoods were calibrated on (m9-floors2 item 2, Jared, D-713): 5 h for a child, as before D-712. These
+ * profiles measure Obi-Wan's and Anakin's canon childhoods; D-712's extra push hour (6 h to 10) is for the player.
+ */
+export const CANON_CHILD_PUSH: readonly (readonly [number, number])[] = [
+  [10, 5],
+  [15, 7],
+  [20, 8],
+];
+
+/**
  * Obi-Wan: focused, no talent, push, 315 days, Padawan at 13, Knight at 25 (D-40). Focus: the Initiate
  * fill on Shii-Cho with Temple instructors at intense intensity; the Padawan plan keeps Shii-Cho as the
  * solo form; the Knight fill favors Soresu. Peacetime sparring keeps combat under 10%; the Clone Wars at
@@ -115,6 +125,7 @@ export const OBIWAN: LifeProfile = {
   knightAge: 25,
   daysPerYear: 315,
   effort: 'push',
+  pushBudget: CANON_CHILD_PUSH,
   mainForm: 'soresu',
   secondForm: 'ataru',
   // D-431: Shii-Cho 0.5 h (was 1 h) in the Padawan plan. The age-scaled solo hour (0.5 h at 13-17) stalled his second
@@ -180,6 +191,7 @@ export const ANAKIN: LifeProfile = {
   knightAge: 20,
   daysPerYear: 315,
   effort: 'push',
+  pushBudget: CANON_CHILD_PUSH,
   talents: { combat: 'prodigy', force: 'prodigy' },
   focusWeights: { djemSo: 0.7, ataru: 0.1, forceControl: 0.1, forceSense: 0.1 },
   mainForm: 'djemSo',

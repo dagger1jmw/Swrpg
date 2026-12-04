@@ -11,7 +11,7 @@
 import { windowSums } from '../../src/engine/paceStore';
 import { TEST_YEAR } from './dates';
 import { FORM_IDS, SKILLS } from '../../src/data/skills';
-import { LONG_BOUT, PACE_WINDOW_DAYS } from '../../src/data/progression.config';
+import { BUDGET, LONG_BOUT, PACE_WINDOW_DAYS } from '../../src/data/progression.config';
 import { fightExchanges, longBoutFactor } from '../../src/engine/combatXp';
 import { absDayFromDate, dateFromAbsDay, type CalendarDate } from '../../src/engine/calendar';
 import { homeSeatAt, orderHomelessAt } from '../../src/data/orderSeats';
@@ -79,6 +79,11 @@ export interface LifeProfile {
   knightAge: number;
   daysPerYear: number;
   effort: 'easy' | 'standard' | 'push';
+  /**
+   * The push budget this life runs on, when it is not the game's (m9-floors2 item 2, D-713): the canon childhoods (Obi-Wan, Anakin)
+   * were calibrated on the 5 h child's push day; D-712's extra push hour is the player's.
+   */
+  pushBudget?: readonly (readonly [number, number])[];
   talents?: Talents;
   /** The midi-chlorian count (D-704); absent = the Force tier's anchor (the calibration profiles keep their tiers). */
   forceCount?: number;
@@ -637,6 +642,18 @@ const SKILL_ID_BY_NAME = new Map(SKILLS.map((k) => [k.name, k.id]));
 let lifeDiscard: Record<string, number> = {};
 
 export function runLifetime(p: LifeProfile, years: number, opts: LifetimeOpts = {}): LifeResult {
+  if (!p.pushBudget) return runLife(p, years, opts);
+  // The profile's own push budget for this run only (D-713), restored after it.
+  const game = BUDGET.push;
+  BUDGET.push = p.pushBudget;
+  try {
+    return runLife(p, years, opts);
+  } finally {
+    BUDGET.push = game;
+  }
+}
+
+function runLife(p: LifeProfile, years: number, opts: LifetimeOpts): LifeResult {
   const statsBefore = { ...fightStats };
   const seenMissions = new Set<string>();
   lifeDiscard = {};

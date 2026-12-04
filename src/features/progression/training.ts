@@ -36,7 +36,7 @@ import { saberGateOpen } from '../../data/initiateCurriculum';
 import { selectSpillGate } from './spillGate';
 import { computeTrainingXp, type SessionSplit, type TrainingResult } from '../../engine/computeXp';
 import { levelExact, tierOf, xpForLevel } from '../../engine/curve';
-import { liftOnCredit, skillLevel, skillTotalXp } from '../../engine/statFloor';
+import { skillLevel, skillTotalXp } from '../../engine/statFloor';
 import { tirednessLabel } from '../../engine/fatigue';
 import { instructionFactor } from '../../engine/instruction';
 import { selectMasterTeacherHere } from '../duty/selectors';
@@ -74,7 +74,6 @@ import {
   selectNatural,
   selectTrainedPerformance,
   selectRust,
-  selectSkillLift,
   selectSkillXp,
   selectStateOfMind,
 } from './selectors';
@@ -234,11 +233,9 @@ function vaapadTeacherOf(s: GameState, teacherId: string | null): VaapadTeacher 
   return (selectNpcLevel(s, teacherId, 'vaapad') ?? 0) >= VAAPAD_MASTER_LEVEL ? { kind: 'master' } : null;
 }
 
-/** A skill's exact level once `add` trained XP is credited (the Intelligence and Charisma floors' lift included, D-712). */
+/** A skill's exact level once `add` XP is credited (a floor stat's floor a minimum only, D-713). */
 function levelAfterCredit(s: GameState, id: string, add: number): number {
-  const natural = selectNatural(s, id);
-  const xp = selectSkillXp(s, id);
-  return skillLevel(id, xp + add, add > 0 ? liftOnCredit(id, xp, selectSkillLift(s, id), natural) : selectSkillLift(s, id), natural);
+  return skillLevel(id, selectSkillXp(s, id) + add, selectNatural(s, id));
 }
 
 /** A skill's level with this session's fundamentals transfer, if any (D-173); `full`: with the whole running ramp (D-636). */
@@ -792,8 +789,7 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   for (const [id, v] of Object.entries(credited)) {
     if (v < 0.05) continue;
     const natural = selectNatural(s, id);
-    const lift = liftOnCredit(id, selectSkillXp(s, id), selectSkillLift(s, id), natural);
-    const total = skillTotalXp(id, selectSkillXp(s, id) + v, lift, natural);
+    const total = skillTotalXp(id, selectSkillXp(s, id) + v, natural);
     const level = Math.floor(levelAfterCredit(s, id, v) + 1e-9);
     totals[id] = { xp: Math.round(total * 10) / 10, level, nextXp: Math.round(xpForLevel(level + 1) * 10) / 10 };
   }

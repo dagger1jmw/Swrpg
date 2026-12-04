@@ -132,18 +132,20 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     name: 'Jedi Sentinel',
     path: 'jedi',
     main: '$mainForm',
-    weights: { $mainForm: 1.0, forceSense: 0.8, investigation: 0.8, stealth: 0.8, forceControl: 0.6, strength: 0.5, agility: 0.5, endurance: 0.5, willpower: 0.4 },
+    // Dealing with the galaxy (m9-floors2 item 5, Jared, 3 Dec 2026; D-713): a smaller share of social practice (charisma 0.25, invented).
+    weights: { $mainForm: 1.0, forceSense: 0.8, investigation: 0.8, stealth: 0.8, forceControl: 0.6, strength: 0.5, agility: 0.5, endurance: 0.5, willpower: 0.4, charisma: 0.25 },
     startAge: 4,
     startRange: JEDI_RANGE,
+    // D-713: re-measured on the day loop with the social practice share and scaled by the measured ratio (the D-495 method).
     paces: {
-      initiate: { endurance: 0.081, strength: 0.136, agility: 0.108, forceControl: 0.571, forceSense: 0.464, willpower: 0.764, meditation: 0.084, forceKnowledge: 0.397, investigation: 0.003, intelligence: 0.001, charisma: 0.0, stealth: 0.004 },
-      padawan: { endurance: 0.096, strength: 0.071, agility: 0.112, forceControl: 1.182, forceSense: 1.182, willpower: 1.577, meditation: 0.241, investigation: 0.093, intelligence: 0.022, charisma: 0.009, stealth: 0.067, melee: 0.052 },
-      knight: { endurance: 0.397, strength: 0.21, agility: 0.274, forceControl: 0.414, forceSense: 0.553, willpower: 0.926, meditation: 0.206, investigation: 0.337, intelligence: 0.08, charisma: 0.032, stealth: 0.225, forceKnowledge: 0.141 },
+      initiate: { endurance: 0.081, strength: 0.136, agility: 0.109, forceControl: 0.571, forceSense: 0.463, willpower: 0.764, meditation: 0.084, forceKnowledge: 0.398, investigation: 0.003, intelligence: 0.001, charisma: 0.0, stealth: 0.004 },
+      padawan: { endurance: 0.094, strength: 0.07, agility: 0.11, forceControl: 1.171, forceSense: 1.172, willpower: 1.581, meditation: 0.24, investigation: 0.087, intelligence: 0.026, charisma: 0.034, stealth: 0.064, melee: 0.052 },
+      knight: { endurance: 0.394, strength: 0.207, agility: 0.272, forceControl: 0.397, forceSense: 0.531, willpower: 0.84, meditation: 0.207, investigation: 0.321, intelligence: 0.096, charisma: 0.129, stealth: 0.217, forceKnowledge: 0.143 },
     },
     formPaces: {
       initiate: { fill: 0.001, order: 1.122 },
-      padawan: { fill: 0.085, master: 1.251, solo: 0.292 },
-      knight: { fill: 1.65 },
+      padawan: { fill: 0.081, master: 1.246, solo: 0.291 },
+      knight: { fill: 1.641 },
     },
   },
   {

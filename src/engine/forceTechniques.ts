@@ -150,7 +150,7 @@ export function applicationOpen(a: ApplicationDef, discipline: number, baseHours
  * Whether an application keeps its first-use penalty at creation until first used in play (Jared, 3 Dec 2026; D-711, D-712): any
  * application that is rare, taught-only or a tradition's (a lock, or marked 'rare') for everyone; a dark-side application, a dark-side
  * use on people included (Choke, Crush, Wound, Mind Probe, Force Fear: darkOnPerson; Force Kill, Heart Stun, Force Corrupt, Mind
- * Control: marked 'darkOnPerson'), only for a character with no dark side history (m9-floors item 6: a Sith starts familiar with them).
+ * Control, Consume Essence: marked 'darkOnPerson', D-713), only for a character with no dark side history (m9-floors item 6: a Sith starts familiar with them).
  */
 export function keepsFirstUse(a: ApplicationDef, darkHistory: boolean): boolean {
   if (a.lock || a.firstUseKept === 'rare') return true;
