@@ -63,10 +63,9 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
 - **No training of their own.** An application is open when its base is known and the base's discipline is at its threshold. Its level is the base's strength.
 - **First-use penalty:** -2 on its roll, fading smoothly to 0 over 5 uses.
 - **Seeded familiarity (D-711).** A character created with years of practice knows the ordinary applications of its known bases. At creation, every open application of a known base starts with its first-use penalty gone (its use count at 5). The same rule applies to the player, the sweep's scripted player and generated NPCs.
-  - **Exceptions keep the penalty until first used in play:**
-    - dark-side uses on people: Force Choke, Force Crush, Force Kill, Force Wound, Heart Stun, Force Corrupt, Mind Control, Consume Essence, and the other uses marked dark on a person (Mind Probe, Force Fear);
-    - any dark-side application, Lightning's variants included, for a character with no dark side history (until the alignment system exists, that means not on the Sith path);
-    - any rare, taught-only or tradition-locked application, plus Saber Barrier and Telekinetic Lightsaber Combat.
+  - **Exceptions keep the penalty until first used in play** (amended by D-712: a Sith starts familiar with the dark uses on people):
+    - for a character with no dark side history (until the alignment system exists, that means not on the Sith path): every dark-side application, Lightning's variants included, and the dark-side uses on people: Force Choke, Force Crush, Force Kill, Force Wound, Heart Stun, Force Corrupt, Mind Control, Mind Probe, Force Fear (Force Scream and Inflict Pain are dark-side applications). A Sith starts past the penalty on those its threshold opens;
+    - for everyone: any rare, taught-only or tradition-locked application, plus Saber Barrier, Telekinetic Lightsaber Combat and Consume Essence (the advanced Drain, treated as rare).
   - Lore check: Mace Windu never practised crush, so a Jedi takes the penalty on Force Crush the first time.
   - Old saves (v5) get the same seeding when converted.
 - **Force cost** by tier (10 / 15 / 25 / 40, catalog §3). Scale classes raise it when the M6 catalog integration wires costs.

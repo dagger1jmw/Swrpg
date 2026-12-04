@@ -28,6 +28,9 @@ building: D-128 (defaults), D-129 (AI suggestions), D-130 (timed day segments), 
   Age 12 and under:  3     4         5
   Age 13-17:         4     6         7
   Age 18+:           4     6         8
+  Amended by D-712 (Jared, m9-floors): push is 6 h to age 10 (about 5 h of lessons like a school
+  day, plus an hour of extracurriculars), rising to the 7 h at 15 and 8 h at 20 as before; easy and
+  standard unchanged. Anchors: push 10: 6 | 15: 7 | 20: 8.
   The budget is a maximum. The scheduler trims it to stay under the tiredness limit.
   Fixed commitments are never trimmed, even when they exceed the budget or the limit: the
   Padawan requirements (5 h) exceed the 4.8 h standard budget at age 12. With the natural

@@ -110,18 +110,21 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     name: 'Jedi Consular',
     path: 'jedi',
     main: 'forceKnowledge',
-    weights: { forceKnowledge: 1.0, meditation: 0.8, forceSense: 0.8, forceHealOthers: 0.8, $mainForm: 0.4, strength: 0.3, agility: 0.3, endurance: 0.3, willpower: 0.4 },
+    // Diplomacy (m9-floors item 5a, Jared, 3 Dec 2026; D-712): a share of social practice in the routine (charisma 0.5, invented).
+    weights: { forceKnowledge: 1.0, meditation: 0.8, forceSense: 0.8, forceHealOthers: 0.8, $mainForm: 0.4, strength: 0.3, agility: 0.3, endurance: 0.3, willpower: 0.4, charisma: 0.5 },
     startAge: 4,
     startRange: JEDI_RANGE,
+    // D-712: re-measured on the day loop with the social practice share and scaled by the measured ratio (the D-495 method); the
+    // Charisma and Intelligence rows as measured (npm run paces, before/after: reports/m9-floors.md).
     paces: {
-      initiate: { endurance: 0.078, strength: 0.132, agility: 0.104, forceControl: 0.57, forceSense: 0.47, willpower: 0.76, meditation: 0.09, forceKnowledge: 0.392 },
-      padawan: { endurance: 0.073, strength: 0.056, agility: 0.079, forceControl: 1.084, forceSense: 1.147, willpower: 1.456, meditation: 0.314, forceKnowledge: 0.12, melee: 0.052 },
-      knight: { endurance: 0.197, strength: 0.153, agility: 0.14, forceControl: 0.089, forceSense: 0.394, willpower: 0.894, meditation: 0.58, forceKnowledge: 1.916 },
+      initiate: { endurance: 0.078, strength: 0.131, agility: 0.103, forceControl: 0.57, forceSense: 0.47, willpower: 0.761, meditation: 0.09, forceKnowledge: 0.392, charisma: 0.001 },
+      padawan: { endurance: 0.069, strength: 0.054, agility: 0.077, forceControl: 1.081, forceSense: 1.135, willpower: 1.467, meditation: 0.306, forceKnowledge: 0.109, melee: 0.051, charisma: 0.051, intelligence: 0.01 },
+      knight: { endurance: 0.175, strength: 0.138, agility: 0.126, forceControl: 0.077, forceSense: 0.322, willpower: 0.963, meditation: 0.525, forceKnowledge: 1.902, charisma: 0.138, intelligence: 0.028 },
     },
     formPaces: {
-      initiate: { order: 1.11 },
-      padawan: { fill: 0.046, master: 1.246, solo: 0.285 },
-      knight: { fill: 0.16 },
+      initiate: { order: 1.109 },
+      padawan: { fill: 0.048, master: 1.235, solo: 0.284 },
+      knight: { fill: 0.144 },
     },
   },
   {

@@ -65,8 +65,11 @@ function runner(registry: Registry<GameState>, initial: GameState) {
     out.seconds += p.seconds;
     out.report.push(`mission: ${p.line}`);
   };
-  /** Hours pass on the mission: work by day, a night's sleep between (no free day on a mission, B11); a working day ends with practice. */
-  const pass = (hours: number, occupation: 'activity' | 'rest', why: string): void => {
+  /**
+   * Hours pass on the mission: work by day, a night's sleep between (no free day on a mission, B11); a working day ends with practice.
+   * `onDay`: run as each further working day begins (the days past the first, which the player does not play; D-712).
+   */
+  const pass = (hours: number, occupation: 'activity' | 'rest', why: string, onDay?: () => void): void => {
     let left = Math.max(0, hours);
     while (left > 0) {
       const chunk = Math.min(left, 16);
@@ -86,6 +89,7 @@ function runner(registry: Registry<GameState>, initial: GameState) {
         out.notices.push(...z.notices);
         out.seconds += z.secondsAdvanced;
         apply([{ type: 'sleepCompleted', hours: 8 }]);
+        if (occupation === 'activity') onDay?.();
       }
     }
   };
@@ -206,7 +210,10 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
   }
   // XP from the roll (m9-tune A4; before, only a Stealth roll taught anything): the skill it read learns from field use.
   apply(stageXp(run.out.state, approach as ApproachId, skill, card));
-  run.pass(hours, 'activity', `mission: ${stage.label}`);
+  // A social stage's days past the first (m9-floors item 5b, D-712): days of talk the player does not play, each a social line at the
+  // stage's stakes as live play gives, whoever does the talking (a Padawan in the party earns it too).
+  const social = socialStage(stage) ? (): void => void apply(socialDayXp(card)) : undefined;
+  run.pass(hours, 'activity', `mission: ${stage.label}`, social);
   run.out.report.push(`mission: ${stage.label}: ${a.label.toLowerCase()} rolled ${card.total.toFixed(1)} against DC ${card.dc.toFixed(1)} (${card.success ? 'success' : 'failure'}); ${hours} h`);
   run.practice();
   return run.out;
@@ -214,6 +221,12 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
 
 /** The approaches that are talk (m9-tune A4): a conversation with something at stake, so a social line (Charisma) as well. */
 const SOCIAL_APPROACHES: readonly ApproachId[] = ['persuade', 'influence', 'read'];
+
+/** A social stage (D-712): a check where talking your way through fits (negotiation, a diplomatic handover, questioning, a cover). */
+export const socialStage = (stage: { kind: string; approaches?: readonly string[] }): boolean => stage.kind === 'check' && (stage.approaches ?? []).includes('persuade');
+
+/** A day of a social stage the player does not play (D-712): a social line at the stage's stakes (the check's difficulty). */
+export const socialDayXp = (card: CheckCard): GameEvent[] => [{ type: 'playXpEarned', source: 'socialLine', stakes: DIFFICULTY_STAKES[card.difficulty] ?? 'notable', why: "a day of a mission's talks" }];
 
 /**
  * XP from a stage's roll (m9-tune A4): Stealth by its field-use rule, Charisma by the persuasion rule (the stage's rating as the

@@ -29,12 +29,14 @@ const app = (id: string) => APPLICATION_BY_ID.get(id)!;
 describe('1. seeded familiarity: the rule', () => {
   it('ordinary applications are seeded; dark uses on people, rare and taught-only uses keep the penalty', () => {
     for (const id of ['saberThrow', 'forceThrow', 'saberRecall', 'barrier', 'forceDisarm', 'crushObject', 'forceSight']) expect(keepsFirstUse(app(id), false), id).toBe(false);
-    // Mace never practised crush on a person: a Jedi takes the penalty the first time (and so does everyone, on people).
-    for (const id of ['forceChoke', 'forceCrush', 'forceKill', 'forceWound', 'heartStun', 'forceCorrupt', 'mindControl', 'consumeEssence']) {
+    // Mace never practised crush on a person: a Jedi takes the penalty the first time. A Sith starts familiar with the dark uses on
+    // people (m9-floors item 6, D-712; was kept for everyone under D-711).
+    for (const id of ['forceChoke', 'forceCrush', 'forceKill', 'forceWound', 'heartStun', 'forceCorrupt', 'mindControl', 'mindProbe', 'forceFear']) {
       expect(keepsFirstUse(app(id), false), id).toBe(true);
-      expect(keepsFirstUse(app(id), true), `${id}, dark side history`).toBe(true);
+      expect(keepsFirstUse(app(id), true), `${id}, dark side history`).toBe(false);
     }
-    for (const id of ['electricJudgment', 'saberBarrier', 'telekineticSaberCombat']) expect(keepsFirstUse(app(id), true), id).toBe(true);
+    // Rare, taught-only and tradition uses keep it for everyone (Consume Essence, the advanced Drain, is rare: not in the brief's list).
+    for (const id of ['electricJudgment', 'saberBarrier', 'telekineticSaberCombat', 'consumeEssence', 'vongsense']) expect(keepsFirstUse(app(id), true), id).toBe(true);
   });
   it('Lightning\'s variants are seeded only with dark side history', () => {
     for (const id of ['forceShock', 'chainLightning', 'lightningStream']) {
@@ -67,9 +69,12 @@ describe('1. seeded familiarity: creation, NPC generation and the sweep\'s playe
     const npc = computeCreation(creation(40, { npc: true } as Partial<CreationInput>));
     expect(npc.startingAppUses['saberThrow']).toBe(FIRST_USE.fadeUses);
     expect(npc.startingAppUses['forceChoke']).toBeUndefined();
-    const sith = computeCreation(creation(40, { path: 'sith', archetype: 'sithWarrior', rank: 'lord' }));
-    if ((sith.startingTechniques['lightning'] ?? 0) > 0) expect(sith.startingAppUses['forceShock']).toBe(FIRST_USE.fadeUses);
-    expect(sith.startingAppUses['forceChoke']).toBeUndefined();
+    // A Sith starts its training at 8 (with the Jedi's 4 the creation was refused, and these checks passed on an empty result).
+    const sith = computeCreation(creation(40, { path: 'sith', archetype: 'sithWarrior', rank: 'lord', trainingStartAge: 8 }));
+    expect(sith.ok, sith.errors.join('; ')).toBe(true);
+    expect(sith.startingAppUses['forceShock']).toBe(FIRST_USE.fadeUses);
+    // A Sith starts familiar with a choke (m9-floors item 6, D-712).
+    expect(sith.startingAppUses['forceChoke']).toBe(FIRST_USE.fadeUses);
   });
 });
 

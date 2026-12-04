@@ -35,7 +35,8 @@ import { fmtRampHours, rampPending, rampStep, transferXp, type FormRamp } from '
 import { saberGateOpen } from '../../data/initiateCurriculum';
 import { selectSpillGate } from './spillGate';
 import { computeTrainingXp, type SessionSplit, type TrainingResult } from '../../engine/computeXp';
-import { levelExact, tierOf, levelWithNatural, xpForLevel } from '../../engine/curve';
+import { levelExact, tierOf, xpForLevel } from '../../engine/curve';
+import { liftOnCredit, skillLevel, skillTotalXp } from '../../engine/statFloor';
 import { tirednessLabel } from '../../engine/fatigue';
 import { instructionFactor } from '../../engine/instruction';
 import { selectMasterTeacherHere } from '../duty/selectors';
@@ -73,6 +74,7 @@ import {
   selectNatural,
   selectTrainedPerformance,
   selectRust,
+  selectSkillLift,
   selectSkillXp,
   selectStateOfMind,
 } from './selectors';
@@ -230,6 +232,13 @@ function vaapadTeacherOf(s: GameState, teacherId: string | null): VaapadTeacher 
   if (canonId === 'lore:mace-windu') return { kind: 'windu', permission: true };
   if (canonId === 'lore:sora-bulq') return { kind: 'bulq' };
   return (selectNpcLevel(s, teacherId, 'vaapad') ?? 0) >= VAAPAD_MASTER_LEVEL ? { kind: 'master' } : null;
+}
+
+/** A skill's exact level once `add` trained XP is credited (the Intelligence and Charisma floors' lift included, D-712). */
+function levelAfterCredit(s: GameState, id: string, add: number): number {
+  const natural = selectNatural(s, id);
+  const xp = selectSkillXp(s, id);
+  return skillLevel(id, xp + add, add > 0 ? liftOnCredit(id, xp, selectSkillLift(s, id), natural) : selectSkillLift(s, id), natural);
 }
 
 /** A skill's level with this session's fundamentals transfer, if any (D-173); `full`: with the whole running ramp (D-636). */
@@ -776,14 +785,16 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   } else if (verdict.kind === 'open' && verdict.note) notes.push(verdict.note);
   const round = (rec: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, Math.round(v * 100) / 100]));
   const levels = Object.keys(prim).map((id) => {
-    const after = Math.floor(levelWithNatural(selectSkillXp(s, id) + (credited[id] ?? 0), selectNatural(s, id)) + 1e-9);
+    const after = Math.floor(levelAfterCredit(s, id, credited[id] ?? 0) + 1e-9);
     return { skillId: id, before: before[id]!, after, tier: tierOf(after) };
   });
   const totals: TrainingCard['totals'] = {};
   for (const [id, v] of Object.entries(credited)) {
     if (v < 0.05) continue;
-    const total = xpForLevel(selectNatural(s, id)) + selectSkillXp(s, id) + v;
-    const level = Math.floor(levelWithNatural(selectSkillXp(s, id) + v, selectNatural(s, id)) + 1e-9);
+    const natural = selectNatural(s, id);
+    const lift = liftOnCredit(id, selectSkillXp(s, id), selectSkillLift(s, id), natural);
+    const total = skillTotalXp(id, selectSkillXp(s, id) + v, lift, natural);
+    const level = Math.floor(levelAfterCredit(s, id, v) + 1e-9);
     totals[id] = { xp: Math.round(total * 10) / 10, level, nextXp: Math.round(xpForLevel(level + 1) * 10) / 10 };
   }
   const card: TrainingCard = {

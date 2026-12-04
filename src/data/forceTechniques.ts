@@ -107,10 +107,11 @@ export interface ApplicationDef {
   skill?: string;
   lock?: TechniqueLock;
   /**
-   * Keeps its first-use penalty at creation until first used in play (Jared, 3 Dec 2026; D-711): a dark-side use on people, or a
-   * rare use a character's years would not have exercised (engine keepsFirstUse).
+   * Keeps its first-use penalty at creation until first used in play (Jared, 3 Dec 2026; D-711; engine keepsFirstUse). 'rare': a use a
+   * character's years would not have exercised, kept for everyone. 'darkOnPerson': a dark-side use on people, kept unless the character
+   * has a dark side history (m9-floors item 6, D-712: a Sith starts familiar with it).
    */
-  firstUseKept?: boolean;
+  firstUseKept?: 'rare' | 'darkOnPerson';
 }
 
 const OPEN: TechniqueLock = { kind: 'none' };
@@ -199,8 +200,10 @@ export const SEPARATE_TECHNIQUES: readonly TechniqueDef[] = [
 
 const app = (id: string, name: string, b: string, threshold: number, tier: TechniqueTier, side: TechniqueSide = 'neutral', extra: Partial<ApplicationDef> = {}): ApplicationDef => ({ id, name, base: b, threshold, tier, side, ...extra });
 const DARK_ON_PERSON = { darkOnPerson: true } as const;
-/** D-711: kept until first used in play (a dark-side use on people, or a rare use). */
-const KEPT: Partial<ApplicationDef> = { firstUseKept: true };
+/** D-711: kept until first used in play: a rare use, for everyone. */
+const KEPT: Partial<ApplicationDef> = { firstUseKept: 'rare' };
+/** D-711, D-712: a dark-side use on people, kept until first used in play unless the character has a dark side history. */
+const KEPT_DARK: Partial<ApplicationDef> = { firstUseKept: 'darkOnPerson' };
 const TAUGHT: Partial<ApplicationDef> = { lock: { kind: 'taughtOnly' } };
 const tradApp = (t: string): Partial<ApplicationDef> => ({ lock: trad(t) });
 
@@ -245,12 +248,12 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('crushObject', 'Crush (object)', 'grip', 35, 'complex'),
   app('forceCrush', 'Force Crush', 'grip', 50, 'advanced', 'neutral', DARK_ON_PERSON),
   app('forceWound', 'Force Wound', 'grip', 45, 'complex', 'neutral', DARK_ON_PERSON),
-  app('forceKill', 'Force Kill', 'grip', 80, 'advanced', 'dark', KEPT),
+  app('forceKill', 'Force Kill', 'grip', 80, 'advanced', 'dark', KEPT_DARK),
   app('forceStun', 'Force Stun', 'grip', 30, 'moderate'),
   app('forceSlow', 'Force Slow', 'grip', 25, 'basic', 'dark'),
   app('forceStasis', 'Force Stasis', 'grip', 55, 'complex'),
   app('stasisField', 'Stasis Field', 'grip', 80, 'advanced'),
-  app('heartStun', 'Heart Stun', 'grip', 75, 'advanced', 'dark', KEPT),
+  app('heartStun', 'Heart Stun', 'grip', 75, 'advanced', 'dark', KEPT_DARK),
   app('crushOpposition', 'Crush Opposition', 'grip', 80, 'advanced', 'dark'),
   // ---- Speed and Jump
   app('forceSprint', 'Burst of Speed', 'speed', 15, 'moderate'),
@@ -329,7 +332,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('neuralStorm', 'Neural Storm', 'projectiveTelepathy', 60, 'complex', 'dark'),
   app('mindShard', 'Mind Shard', 'projectiveTelepathy', 50, 'complex'),
   app('memoryWalk', 'Memory Walk', 'projectiveTelepathy', 55, 'complex', 'dark'),
-  app('forceCorrupt', 'Force Corrupt', 'projectiveTelepathy', 75, 'advanced', 'dark', KEPT),
+  app('forceCorrupt', 'Force Corrupt', 'projectiveTelepathy', 75, 'advanced', 'dark', KEPT_DARK),
   app('wavesOfDarkness', 'Waves of Darkness', 'projectiveTelepathy', 60, 'complex', 'dark'),
   app('corruption', 'Corruption', 'projectiveTelepathy', 55, 'complex', 'dark'),
   app('inspire', 'Inspire', 'projectiveTelepathy', 45, 'complex', 'light'),
@@ -348,7 +351,7 @@ export const APPLICATIONS: readonly ApplicationDef[] = [
   app('mindTwist', 'Mind Twist', 'mindTrick', 60, 'advanced', 'dark'),
   app('forceHorror', 'Force Horror', 'mindTrick', 65, 'advanced', 'dark'),
   app('forceInsanity', 'Force Insanity', 'mindTrick', 75, 'advanced', 'dark'),
-  app('mindControl', 'Mind Control', 'mindTrick', 70, 'advanced', 'dark', KEPT),
+  app('mindControl', 'Mind Control', 'mindTrick', 70, 'advanced', 'dark', KEPT_DARK),
   app('beastControl', 'Beast Control', 'mindTrick', 30, 'moderate'),
   app('suttaChwituskak', 'Sutta Chwituskak', 'mindTrick', 75, 'advanced', 'dark'),
   app('forceImmersion', 'Force Immersion', 'mindTrick', 70, 'advanced', 'light', tradApp('Fallanassi')),

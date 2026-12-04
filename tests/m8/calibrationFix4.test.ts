@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { archetypeDef } from '../../src/data/archetypes';
 import { CANON_BY_ID, CANON_NPCS } from '../../src/data/canonNpcs';
 import { forceSpeedFromPower, namedForceBody, withForceSpeed } from '../../src/data/canon/sheetScale';
-import { NPC_TRAINING_HOURS, NPC_WILLPOWER_PACE } from '../../src/data/npcHours';
+import { NPC_TRAINING_HOURS } from '../../src/data/npcHours';
 import { FORM_IDS } from '../../src/data/skills';
 import { SPECIES_BY_ID, speciesAgeFromHuman } from '../../src/data/species';
 import { absDayFromDate } from '../../src/engine/calendar';
@@ -92,7 +92,7 @@ describe('NPC training hours', () => {
     expect(until.integral('technique', 55, 60)).toBe(0);
   });
 
-  it("an Inquisitor without a sheet: the line sits 5 below to 3 above the sheets a single pace can reach (D-500)", () => {
+  it("an Inquisitor without a sheet: the line sits 5 below to 4 above the sheets a single pace can reach (D-500; +4 since D-712)", () => {
     const over = (id: string): number => {
       const n = CANON_BY_ID.get(`lore:${id}`)!;
       const a = n.anchors.find((x) => x.complete)!;
@@ -100,16 +100,15 @@ describe('NPC training hours', () => {
     };
     for (const id of ['darth-acina', 'darth-vowrawn', 'ragate', 'darth-zash', 'darth-mekhis']) {
       expect(over(id), id).toBeGreaterThan(-5);
-      expect(over(id), id).toBeLessThan(3);
+      expect(over(id), id).toBeLessThan(4);
     }
     // Never far above: the rest (Baras, Kressh, Jadus, Nox) are exceptional for their age and stay under their sheets.
     for (const id of ['darth-baras', 'exal-kressh', 'darth-jadus', 'darth-nox']) expect(over(id), id).toBeLessThan(0);
     // The player's closed form is the path's measured pace; other paths' NPCs too.
     const xp = (archetype: 'sithInquisitor' | 'sithWarrior', npc: boolean, age = 30, rank = 'lord'): number => computeCreation({ name: 'x', birthDay: 0, startDay: age * 368, speciesId: 'human', path: 'sith', archetype, rank, trainingStartAge: 8, talents: {}, dominantHand: 'right', ...(npc ? { npc: true } : {}) } as Parameters<typeof computeCreation>[0]).startingXp['willpower']!;
-    // Before the Lord's years the NPC line is the measured pace x1.4 exactly; from them the NPC keeps the Knight pace it was
-    // calibrated on (D-710: the loop's rose once the Inquisitor drills Lightning), so the player's closed form gains on it there.
-    expect(xp('sithInquisitor', true, 20, 'apprentice') / xp('sithInquisitor', false, 20, 'apprentice')).toBeCloseTo(NPC_WILLPOWER_PACE['sithInquisitor']!, 2);
-    expect(xp('sithInquisitor', true) / xp('sithInquisitor', false)).toBeLessThan(NPC_WILLPOWER_PACE['sithInquisitor']!);
+    // The NPC line is the measured day-loop pace, as the player's closed form (m9-floors item 7, D-712: no x1.4, no held Knight pace).
+    expect(xp('sithInquisitor', true, 20, 'apprentice')).toBeCloseTo(xp('sithInquisitor', false, 20, 'apprentice'), 4);
+    expect(xp('sithInquisitor', true)).toBeCloseTo(xp('sithInquisitor', false), 4);
     expect(xp('sithWarrior', true)).toBeCloseTo(xp('sithWarrior', false), 4);
   });
 
@@ -117,7 +116,9 @@ describe('NPC training hours', () => {
     const at = (id: string, bby: number): number => canonFigureLevelsAt(CANON_BY_ID.get(`lore:${id}`)!, bby, absDayFromDate({ year: -bby, month: 1, day: 1 }))['willpower']!;
     expect(at('kao-cen-darach', 3691)).toBeCloseTo(86, 1);
     expect(at('darnala', 3665)).toBeCloseTo(86, 1);
-    expect(at('ragate', 3663)).toBeCloseTo(76.09, 1);
+    // The line under an Inquisitor's sheet is on the measured pace since D-712 (it was held at 0.648): Ragate's line reaches her 3,643
+    // sheet's 82 by 3,663 (76.09 before).
+    expect(at('ragate', 3663)).toBeCloseTo(82, 1);
   });
 
   it('a sheeted figure of the old is at its own Willpower in the game', () => {

@@ -9,6 +9,11 @@ import { FORM_IDS } from '../../data/skills';
 export const skillStateSchema = z.object({
   /** Trained XP (effective practice hours); the natural baseline is added by selectors. */
   xp: z.number().min(0),
+  /**
+   * Intelligence and Charisma (D-712, engine/statFloor.ts): the XP the natural floor has lifted the skill by, raised whenever XP is
+   * credited under the floor so it counts from the floor up. Absent = 0.
+   */
+  lift: z.number().min(0).optional(),
   rust: z.number().min(0).max(0.2),
   lastPracticedDay: z.number().int().nullable(),
 });
@@ -132,9 +137,11 @@ export type ProgressionSlice = z.infer<typeof progressionSliceSchema>;
 
 export const EMPTY_TODAY: DayTrainingState = { hoursByActivity: {}, postWindow: 0, lastPhysicalHeavy: false, meditationHours: 0, trainingHours: 0 };
 
-export function emptyProgression(day: number, startingXp: Readonly<Record<string, number>> = {}, startingTechniques: Readonly<Record<string, number>> = {}): ProgressionSlice {
+export function emptyProgression(day: number, startingXp: Readonly<Record<string, number>> = {}, startingTechniques: Readonly<Record<string, number>> = {}, startingLift: Readonly<Record<string, number>> = {}): ProgressionSlice {
   const skills: Record<string, SkillState> = {};
   for (const [id, xp] of Object.entries(startingXp)) if (xp > 0) skills[id] = { xp, rust: 0, lastPracticedDay: day };
+  // The floor stats' lift from the years lived (D-712): kept only where the character has trained XP to stand on it.
+  for (const [id, lift] of Object.entries(startingLift)) if (lift > 0 && skills[id]) skills[id] = { ...skills[id], lift };
   return {
     skills,
     stateOfMind: { kind: 'neutral', intensity: 1, sinceDay: day, untilDay: null },

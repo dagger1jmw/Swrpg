@@ -104,9 +104,9 @@ describe('learning by dueling a stronger opponent', () => {
 });
 
 describe('natural Intelligence and Charisma', () => {
-  it('a small baseline by age, as Willpower has', () => {
-    expect(naturalLevel('intelligence', 'human', 30)).toBe(NATURAL_INTELLIGENCE.find(([a]) => a === 30)![1]);
-    expect(naturalLevel('charisma', 'human', 60)).toBe(NATURAL_CHARISMA.find(([a]) => a === 60)![1]);
+  it('a floor by age, flat from adulthood (D-712; was a small additive baseline, D-427)', () => {
+    expect(naturalLevel('intelligence', 'human', 18)).toBe(NATURAL_INTELLIGENCE.find(([a]) => a === 18)![1]);
+    expect(naturalLevel('charisma', 'human', 60)).toBe(NATURAL_CHARISMA[NATURAL_CHARISMA.length - 1]![1]);
     expect(naturalLevel('tactics', 'human', 30)).toBe(0);
   });
 });

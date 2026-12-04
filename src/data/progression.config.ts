@@ -240,8 +240,10 @@ export const BUDGET: Record<'easy' | 'standard' | 'push', readonly (readonly [nu
     [15, 6],
     [20, 6],
   ],
+  // m9-floors item 1 (Jared, 3 Dec 2026; D-712): the child's push day 5 -> 6 h to 10 (about 5 h of lessons like a school day, plus
+  // an hour of extracurriculars), rising to the 7 h at 15 as before. Easy and standard unchanged.
   push: [
-    [10, 5],
+    [10, 6],
     [15, 7],
     [20, 8],
   ],
@@ -493,22 +495,23 @@ export const STRONGER_DUEL = { minGap: 10, share: 0.25, acceleratedMult: 2 } as 
  * student's drill XP in the drilled form, at most `maxPerHour` XP a session hour, counted as teaching. Invented.
  */
 export const INSTRUCTOR_SHARE = { share: 0.1, maxPerHour: 0.25 } as const;
-/** Natural Intelligence and Charisma by Human-equivalent age (D-427: schooling and life; invented), like Willpower's. */
+/**
+ * The Intelligence and Charisma floors by training age (m9-floors items 2-4, Jared, 3 Dec 2026; D-712; replaces D-427's small
+ * additive natural levels): ordinary schooling and life give about 30 at adulthood (the species' training age 18, D-474), with no
+ * passive gain above it. A floor, not added XP (engine/statFloor.ts): a character above it keeps its level, and XP earned below it
+ * counts from the floor up. Invented, to tune: 0 at 3, 15 at 10, 25 at 15, 30 at adulthood.
+ */
 export const NATURAL_INTELLIGENCE: readonly (readonly [number, number])[] = [
-  [4, 4],
-  [10, 8],
-  [16, 12],
-  [20, 14],
-  [30, 16],
-  [60, 18],
+  [3, 0],
+  [10, 15],
+  [15, 25],
+  [18, 30],
 ];
 export const NATURAL_CHARISMA: readonly (readonly [number, number])[] = [
-  [4, 3],
-  [10, 6],
-  [16, 9],
-  [20, 11],
-  [30, 13],
-  [60, 15],
+  [3, 0],
+  [10, 15],
+  [15, 25],
+  [18, 30],
 ];
 /**
  * Long lives in the NPC closed form (Jared, D-429): the Human-equivalent age counts at most a full life (100: the

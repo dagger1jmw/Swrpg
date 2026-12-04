@@ -60,16 +60,16 @@ describe('A4: an Initiate always has free hours', () => {
     const day = (priorities: { skillId: string; weight: number }[] | null) => planDay(s, { ...routine('push'), priorities }, {}).items.filter((x) => x.kind === 'train');
     const saber = (items: ReturnType<typeof day>) => items.filter((x) => x.fixed && x.skillId === 'shiiCho').reduce((a, x) => a + x.hours, 0);
     const drills = (items: ReturnType<typeof day>, skill: string) => items.filter((x) => x.fill && x.skillId === skill).reduce((a, x) => a + x.hours, 0);
-    // Age 7, push (budget 5): the row is 3 h with a 1 h saber class; the cut hour goes back to the class.
+    // Age 7, push (budget 6 since D-712; was 5): the row is 3 h with a 1 h saber class; the cut hour goes back to the class.
     expect(saber(day(null))).toBe(2);
     const only = day([{ skillId: 'shiiCho', weight: 3 }]);
     expect(saber(only)).toBe(2);
     expect(drills(only, 'shiiCho')).toBe(1);
-    // Mixed: the class keeps the row's 1 h; both free hours are the player's, Shii-Cho's share as drills.
+    // Mixed: the class keeps the row's 1 h; the three free hours are the player's (two before D-712), Shii-Cho's share as drills.
     const mixed = day([{ skillId: 'shiiCho', weight: 1 }, { skillId: 'telekinesis', weight: 1 }]);
     expect(saber(mixed)).toBe(1);
-    expect(drills(mixed, 'shiiCho')).toBe(1);
-    expect(drills(mixed, 'telekinesis')).toBe(1);
+    expect(drills(mixed, 'shiiCho')).toBe(1.5);
+    expect(drills(mixed, 'telekinesis')).toBe(1.5);
   });
   it('the preview states the split and names priorities under 1 h a week', async () => {
     const s = (await jared('a4')).state;

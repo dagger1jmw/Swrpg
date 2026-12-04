@@ -1,5 +1,6 @@
 // Non-Force skills (M8 checklist items 10 and 12; docs-v2/spec/skills-m8.md section 11): Gunnery and Repair, XP from play,
 // the new activities, melee styles and Teräs Käsi, training programmes, the archetypes and the rank ladders.
+import { isFloorStat } from '../../src/engine/statFloor';
 import { describe, expect, it } from 'vitest';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../src/data/activities';
 import { ARCHETYPE_BY_ID, PATH_ARCHETYPES } from '../../src/data/archetypes';
@@ -57,9 +58,9 @@ function fresh(o: { year?: number; archetype?: string; path?: string; species?: 
   } as never);
   return { ...s, economy: { ...s.economy, wallet: { republic: 100_000, imperial: 0, hutt: 0 } } };
 }
-/** The character at an exact level in a skill (trained XP above the natural baseline). */
+/** The character at an exact level in a skill (trained XP above the natural baseline; a floor stat's whole XP, D-712). */
 function withLevel(s: GameState, id: string, level: number): GameState {
-  const xp = Math.max(0, xpForLevel(level) - xpForLevel(selectNatural(s, id)));
+  const xp = isFloorStat(id) ? xpForLevel(level) : Math.max(0, xpForLevel(level) - xpForLevel(selectNatural(s, id)));
   return { ...s, progression: { ...s.progression, skills: { ...s.progression.skills, [id]: { xp, rust: 0, lastPracticedDay: s.clock.now.day } } } };
 }
 const engine = (s: GameState, events: object[]) => applyEvents(REGISTRY, s, events as GameEvent[], { source: 'engine' });

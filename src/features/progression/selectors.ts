@@ -2,7 +2,8 @@
 // stored (architecture §2 "Derived, never stored").
 import { styleNow } from '../../engine/martialStyles';
 import { SKILLS, SKILL_BY_ID, type PhysicalStat } from '../../data/skills';
-import { levelWithNatural, tierOf, xpForLevel } from '../../engine/curve';
+import { tierOf, xpForLevel } from '../../engine/curve';
+import { skillLevel, skillTotalXp } from '../../engine/statFloor';
 import { drillCeiling } from '../../engine/appliedExperience';
 import { capacities, type Capacities } from '../../engine/fatigue';
 import { lastingPenalty, type LastingInjury } from '../../engine/lasting';
@@ -20,6 +21,8 @@ import { ABILITY_MAP, APPLICATION_BY_ID, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQU
 import { abilityLevelFrom, applicationOpen, disciplineLevel, firstUsePenalty, stepOf, techniqueStrength, techniqueTermLabel, type StepState } from '../../engine/forceTechniques';
 
 export const selectSkillXp = (s: GameState, id: string): number => s.progression.skills[id]?.xp ?? 0;
+/** The XP the Intelligence or Charisma floor has lifted a skill by (D-712); 0 for every other skill. */
+export const selectSkillLift = (s: GameState, id: string): number => s.progression.skills[id]?.lift ?? 0;
 export const selectRust = (s: GameState, id: string): number => s.progression.skills[id]?.rust ?? 0;
 export const selectNatural = (s: GameState, id: string): number => naturalLevel(id, selectSpeciesId(s), selectExactAge(s));
 
@@ -29,7 +32,7 @@ export const selectNatural = (s: GameState, id: string): number => naturalLevel(
  */
 export function selectLevelExact(s: GameState, id: string): number {
   if (SKILL_BY_ID.get(id)?.kind === 'forceAbility') return selectAbilityLevel(s, id);
-  const level = levelWithNatural(selectSkillXp(s, id), selectNatural(s, id));
+  const level = skillLevel(id, selectSkillXp(s, id), selectSkillLift(s, id), selectNatural(s, id));
   // The Force stats never pass the count's ceiling (D-704); XP past it earns nothing.
   return isCeiledSkill(id) ? Math.min(level, selectForceCeiling(s)) : level;
 }
@@ -156,9 +159,10 @@ export function selectSkillViews(s: GameState): SkillView[] {
     const natural = selectNatural(s, sk.id);
     const basics = selectTempleBasics(s, sk.id);
     if (xp <= 0 && natural <= 0 && basics <= 0) continue;
-    const exact = levelWithNatural(xp, natural);
+    const lift = selectSkillLift(s, sk.id);
+    const exact = skillLevel(sk.id, xp, lift, natural);
     const level = Math.floor(exact + 1e-9);
-    const xpTotal = xpForLevel(natural) + xp;
+    const xpTotal = skillTotalXp(sk.id, xp, lift, natural);
     out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp, xpTotal, levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural, performance: selectPerformance(s, sk.id), rust: selectRust(s, sk.id), tier: tierOf(level), basics });
   }
   return out;

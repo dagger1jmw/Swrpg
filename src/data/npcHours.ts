@@ -32,17 +32,6 @@ export const LIFE_EXPERIENCE = {
  */
 export const NPC_WILLPOWER_STOP_AGE = 50;
 
-/**
- * An NPC's Willpower training pace against its path's measured one, for NPCs without a sheet (Jared, D-500; invented): the
- * sheeted Inquisitors are far above their generated line.
- */
-export const NPC_WILLPOWER_PACE: Readonly<Record<string, number>> = { sithInquisitor: 1.4 };
-/**
- * The Knight-phase Willpower pace the NPC lines above were calibrated on (D-499, D-500), where a re-measure has since moved the
- * archetype's own (m9-force-rework2, D-710: the Inquisitor's knight pace 0.648 -> 1.127 once it drills Lightning). Generated NPCs
- * keep the calibrated line, with or without a sheet, until Jared rules on the new one; the player's closed form reads the loop's.
- * Traced (m9-force-rework3, D-711): the rise is fatigue Willpower on the Inquisitor's other sessions once the Lightning drill's hours
- * stop being refused, not the drill's Willpower weight (0.5, in line with the other Force drills); D-500's x1.4 made up for the
- * line the refused drill held low. On the new pace no single multiplier keeps all five D-500 figures in the window.
- */
-export const NPC_WILLPOWER_KNIGHT_PACE: Readonly<Record<string, number>> = { sithInquisitor: 0.648 };
+// Generated Inquisitors' Willpower (m9-floors item 7, Jared, 3 Dec 2026; D-712): the measured day-loop pace (the Lightning drill runs,
+// and training tired builds Willpower as for everyone, D-710, D-711), with no NPC multiplier: D-500's x1.4 and the held Knight pace
+// 0.648 are gone, so generated NPCs train on the same pace as the day loop. D-500's window widened to +4.

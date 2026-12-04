@@ -25,6 +25,8 @@ form 86, Willpower 100 (were 94 and 109). The player's hours are unchanged.
 Amended by D-500 (Jared): the Willpower training of an NPC without a sheet stops once it has trained as many real years as
 a Human of its path has by 50 (a Jedi 46, a Sith 42, a soldier 33), whatever the species, on the falling day of D-497 until
 then. A Sith Inquisitor without a sheet trains Willpower at 1.4 times the path's measured pace (invented).
+Amended by D-712 (Jared, m9-floors): no NPC Willpower multiplier: generated Inquisitors (and the line under a sheet) train on the
+path's measured day-loop pace, as the player's closed form; D-500's window is 5 below to 4 above.
 Amended by D-499 (Jared; the stop is D-500's now): the Willpower training of an NPC without a sheet stops at Human-equivalent 50; an average
 Guardian Master has 90 from then on (was 100 at 72). The line under a canon sheet's Willpower is as before.
 Amended by D-498 (Jared): its natural Willpower grows on the same schedule past 50 (the natural curve is nearly flat by
