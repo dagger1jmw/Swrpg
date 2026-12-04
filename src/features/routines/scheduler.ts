@@ -564,6 +564,9 @@ export function dailyLifeBlocks(s: GameState, row: 'initiate' | 'padawan' | 'kni
     return { kind: 'train', activityId, skillId, hours, planned: hours, startSecond: 0, source: { kind: 'solo' }, intensity: act.defaultIntensity, fixed: true, locked: false, fill: false, life: true };
   };
   if (DAILY_LIFE.meditation.fromRows.includes(row)) out.push(block(DAILY_LIFE.meditation.activityId, DAILY_LIFE.meditation.hours));
+  // The Padawan's diplomacy (D-714): a Consular's or a Sentinel's negotiation practice, every training day of the Padawan years.
+  const diplomacy = DAILY_LIFE.diplomacy.hours[selectCharacter(s).archetype ?? ''] ?? 0;
+  if (diplomacy > 0 && DAILY_LIFE.diplomacy.rows.includes(row) && !accelerated) out.push(block(DAILY_LIFE.diplomacy.activityId, diplomacy));
   // The study days: the same weekdays every week (design default: 3 of 7).
   if (row === 'knight' && !accelerated && weekday(day) % 2 === 0 && weekday(day) <= 2 * DAILY_LIFE.knightStudy.daysPerWeek) out.push(block(DAILY_LIFE.knightStudy.activityId[path]!, DAILY_LIFE.knightStudy.hours));
   return out;

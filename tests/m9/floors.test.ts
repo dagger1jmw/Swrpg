@@ -1,9 +1,11 @@
 // m9-floors (Jared, 3 Dec 2026; D-712) and m9-floors2 (D-713): the push hour, the Intelligence and Charisma floors (a minimum only
 // since D-713), Charisma in skips, Sith familiarity with dark applications, and generated Inquisitors on the measured Willpower pace.
 import { describe, expect, it } from 'vitest';
-import { ARCHETYPE_BY_ID } from '../../src/data/archetypes';
+import { ARCHETYPE_BY_ID, CRIME_LORD_PACE } from '../../src/data/archetypes';
+import { CANON_BY_ID } from '../../src/data/canonNpcs';
+import { dailyLifeBlocks } from '../../src/features/routines/scheduler';
 import { FIRST_USE } from '../../src/data/forceTechniques';
-import { BUDGET, NATURAL_CHARISMA, NATURAL_INTELLIGENCE } from '../../src/data/progression.config';
+import { BUDGET, DAILY_LIFE, NATURAL_CHARISMA, NATURAL_INTELLIGENCE } from '../../src/data/progression.config';
 import { absDayFromDate } from '../../src/engine/calendar';
 import { levelExact, xpForLevel } from '../../src/engine/curve';
 import { interp } from '../../src/engine/interp';
@@ -13,7 +15,7 @@ import { computeCreation, type CreationInput } from '../../src/features/characte
 import { migrateProgressionV6, migrateProgressionV7 } from '../../src/features/progression/floorMigration';
 import { emptyProgression } from '../../src/features/progression/progression';
 import { selectLevelExact, selectSkillViews } from '../../src/features/progression/selectors';
-import { npcLevelsFor } from '../../src/features/npcs/selectors';
+import { canonFigureLevelsAt, npcLevelsFor } from '../../src/features/npcs/selectors';
 import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
@@ -123,8 +125,8 @@ describe('4. the floor is only a minimum (D-713)', () => {
 
 describe('5. Charisma in skips', () => {
   it('a. the Consular\'s routine has a share of social practice, the Sentinel\'s a smaller one (D-713), the Guardian\'s none', () => {
-    expect(ARCHETYPE_BY_ID.get('jediConsular')!.weights['charisma']).toBe(0.5);
-    expect(ARCHETYPE_BY_ID.get('jediSentinel')!.weights['charisma']).toBe(0.25);
+    expect(ARCHETYPE_BY_ID.get('jediConsular')!.weights['charisma']).toBe(1.0);
+    expect(ARCHETYPE_BY_ID.get('jediSentinel')!.weights['charisma']).toBe(0.5);
     expect(ARCHETYPE_BY_ID.get('jediGuardian')!.weights['charisma'] ?? 0).toBe(0);
     // The closed form carries it: a created Consular Knight has more trained Charisma than a Sentinel, a Guardian none.
     const knight = (archetype: string) => created(creation(50, { path: 'jedi', archetype, rank: 'master', trainingStartAge: 4 }));
@@ -153,6 +155,32 @@ describe('5. Charisma in skips', () => {
     const days = step.applied.filter((a) => a.event.type === 'playXpEarned' && (a.event as { why?: string }).why === "a day of a mission's talks");
     expect(days.length).toBeGreaterThanOrEqual(1);
     expect(days.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('m9-floors3 (D-714)', () => {
+  it("a Consular's and a Sentinel's Padawan days carry diplomacy (1.5 h, 0.75 h); a Guardian's none, and nobody else's rows", () => {
+    expect(DAILY_LIFE.diplomacy.hours).toEqual({ jediConsular: 1.5, jediSentinel: 0.75 });
+    const pad = (archetype: string, rank = 'padawan') => {
+      const s = make(15);
+      const x = { ...s, character: { ...s.character, archetype } } as GameState;
+      return dailyLifeBlocks(x, rank as 'padawan', at(-3661), false).filter((b) => b.activityId === 'negotiation').reduce((a, b) => a + b.hours, 0);
+    };
+    expect(pad('jediConsular')).toBe(1.5);
+    expect(pad('jediSentinel')).toBe(0.75);
+    expect(pad('jediGuardian')).toBe(0);
+    expect(pad('jediConsular', 'knight')).toBe(0);
+  });
+  it('the generated lines: a Consular above the floor at 50, the politician still above the Consular; a Guardian on the floor', () => {
+    const lv = (id: string, age: number, rank: string) => npcLevelsFor({ archetype: id, path: ARCHETYPE_BY_ID.get(id)!.path, talents: {}, startAge: ARCHETYPE_BY_ID.get(id)!.startAge, warYears: 0, rank, seed: `t:${id}`, minionGrade: 1 } as never, 'human', age, at(-3661))['charisma']!;
+    expect(lv('jediConsular', 50, 'master')).toBeGreaterThan(32);
+    expect(lv('politician', 50, 'career')).toBeGreaterThan(lv('jediConsular', 50, 'master'));
+    expect(lv('jediGuardian', 50, 'master')).toBeCloseTo(30, 6);
+  });
+  it("the crime lords' Intelligence pace 1.2 puts Tassaa Bareesh back in the window with a margin (about 63+)", () => {
+    expect(CRIME_LORD_PACE.intelligence).toBe(1.2);
+    const l = canonFigureLevelsAt(CANON_BY_ID.get('lore:tassaa-bareesh')!, 3661, at(-3661));
+    expect(l['intelligence']!).toBeGreaterThanOrEqual(63);
   });
 });
 

@@ -15,8 +15,11 @@
 export type CharacterPath = 'jedi' | 'sith' | 'outsider' | 'career';
 export type Phase = 'initiate' | 'padawan' | 'knight';
 
-/** The crime lord's career paces (D-509; invented, set against Tassaa Bareesh and Suudaa Nemro). */
-export const CRIME_LORD_PACE = { charisma: 1.1, intelligence: 1.0, profession: 0.9, tactics: 0.7 } as const;
+/**
+ * The crime lord's career paces (D-509; invented, set against Tassaa Bareesh and Suudaa Nemro). Intelligence 1.0 -> 1.2 (m9-floors3,
+ * D-714: Hutt crime lords are cunning schemers; it replaces the natural XP the line lost when the floor became a minimum, D-713).
+ */
+export const CRIME_LORD_PACE = { charisma: 1.1, intelligence: 1.2, profession: 0.9, tactics: 0.7 } as const;
 /** The sniper's career paces (D-511; invented, set against Vrath Xizor): the soldier's day with drill and staff hours moved to marksmanship and fieldcraft. */
 export const SNIPER_PACE = { blaster: 2.2, stealth: 0.45 } as const;
 
@@ -110,21 +113,21 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     name: 'Jedi Consular',
     path: 'jedi',
     main: 'forceKnowledge',
-    // Diplomacy (m9-floors item 5a, Jared, 3 Dec 2026; D-712): a share of social practice in the routine (charisma 0.5, invented).
-    weights: { forceKnowledge: 1.0, meditation: 0.8, forceSense: 0.8, forceHealOthers: 0.8, $mainForm: 0.4, strength: 0.3, agility: 0.3, endurance: 0.3, willpower: 0.4, charisma: 0.5 },
+    // Diplomacy (m9-floors item 5a, D-712; m9-floors3, D-714): a share of social practice in the routine (charisma 0.5 -> 1.0, invented).
+    weights: { forceKnowledge: 1.0, meditation: 0.8, forceSense: 0.8, forceHealOthers: 0.8, $mainForm: 0.4, strength: 0.3, agility: 0.3, endurance: 0.3, willpower: 0.4, charisma: 1.0 },
     startAge: 4,
     startRange: JEDI_RANGE,
-    // D-712: re-measured on the day loop with the social practice share and scaled by the measured ratio (the D-495 method); the
-    // Charisma and Intelligence rows as measured (npm run paces, before/after: reports/m9-floors.md).
+    // D-714: re-measured on the day loop with the Padawan diplomacy block and the Charisma share, scaled by the measured ratio (D-495
+    // method; reports/m9-floors3.md).
     paces: {
-      initiate: { endurance: 0.078, strength: 0.131, agility: 0.103, forceControl: 0.57, forceSense: 0.47, willpower: 0.761, meditation: 0.09, forceKnowledge: 0.392, charisma: 0.001 },
-      padawan: { endurance: 0.069, strength: 0.054, agility: 0.077, forceControl: 1.081, forceSense: 1.135, willpower: 1.467, meditation: 0.306, forceKnowledge: 0.109, melee: 0.051, charisma: 0.051, intelligence: 0.01 },
-      knight: { endurance: 0.175, strength: 0.138, agility: 0.126, forceControl: 0.077, forceSense: 0.322, willpower: 0.963, meditation: 0.525, forceKnowledge: 1.902, charisma: 0.138, intelligence: 0.028 },
+      initiate: { endurance: 0.078, strength: 0.132, agility: 0.104, forceControl: 0.57, forceSense: 0.47, willpower: 0.76, meditation: 0.089, forceKnowledge: 0.391, charisma: 0.004, intelligence: 0.001 },
+      padawan: { endurance: 0.065, strength: 0.05, agility: 0.074, forceControl: 1.073, forceSense: 1.119, willpower: 2.264, meditation: 0.298, forceKnowledge: 0.086, melee: 0.051, charisma: 0.486, intelligence: 0.149 },
+      knight: { endurance: 0.157, strength: 0.122, agility: 0.116, forceControl: 0.07, forceSense: 0.303, willpower: 1.049, meditation: 0.49, forceKnowledge: 1.833, charisma: 0.281, intelligence: 0.056 },
     },
     formPaces: {
-      initiate: { order: 1.109 },
-      padawan: { fill: 0.048, master: 1.235, solo: 0.284 },
-      knight: { fill: 0.144 },
+      initiate: { order: 1.112 },
+      padawan: { fill: 0.045, master: 1.228, solo: 0.276 },
+      knight: { fill: 0.131 },
     },
   },
   {
@@ -132,20 +135,21 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     name: 'Jedi Sentinel',
     path: 'jedi',
     main: '$mainForm',
-    // Dealing with the galaxy (m9-floors2 item 5, Jared, 3 Dec 2026; D-713): a smaller share of social practice (charisma 0.25, invented).
-    weights: { $mainForm: 1.0, forceSense: 0.8, investigation: 0.8, stealth: 0.8, forceControl: 0.6, strength: 0.5, agility: 0.5, endurance: 0.5, willpower: 0.4, charisma: 0.25 },
+    // Dealing with the galaxy (m9-floors2 item 5, D-713; m9-floors3, D-714): a smaller share of social practice (charisma 0.25 -> 0.5, invented).
+    weights: { $mainForm: 1.0, forceSense: 0.8, investigation: 0.8, stealth: 0.8, forceControl: 0.6, strength: 0.5, agility: 0.5, endurance: 0.5, willpower: 0.4, charisma: 0.5 },
     startAge: 4,
     startRange: JEDI_RANGE,
-    // D-713: re-measured on the day loop with the social practice share and scaled by the measured ratio (the D-495 method).
+    // D-714: re-measured on the day loop with the Padawan diplomacy block and the Charisma share, scaled by the measured ratio (D-495
+    // method; reports/m9-floors3.md).
     paces: {
-      initiate: { endurance: 0.081, strength: 0.136, agility: 0.109, forceControl: 0.571, forceSense: 0.463, willpower: 0.764, meditation: 0.084, forceKnowledge: 0.398, investigation: 0.003, intelligence: 0.001, charisma: 0.0, stealth: 0.004 },
-      padawan: { endurance: 0.094, strength: 0.07, agility: 0.11, forceControl: 1.171, forceSense: 1.172, willpower: 1.581, meditation: 0.24, investigation: 0.087, intelligence: 0.026, charisma: 0.034, stealth: 0.064, melee: 0.052 },
-      knight: { endurance: 0.394, strength: 0.207, agility: 0.272, forceControl: 0.397, forceSense: 0.531, willpower: 0.84, meditation: 0.207, investigation: 0.321, intelligence: 0.096, charisma: 0.129, stealth: 0.217, forceKnowledge: 0.143 },
+      initiate: { endurance: 0.081, strength: 0.136, agility: 0.108, forceControl: 0.571, forceSense: 0.463, willpower: 0.764, meditation: 0.084, forceKnowledge: 0.397, investigation: 0.003, intelligence: 0.001, charisma: 0.001, stealth: 0.004 },
+      padawan: { endurance: 0.093, strength: 0.068, agility: 0.107, forceControl: 1.168, forceSense: 1.177, willpower: 2.268, meditation: 0.241, investigation: 0.085, intelligence: 0.128, charisma: 0.358, stealth: 0.062, melee: 0.052 },
+      knight: { endurance: 0.383, strength: 0.2, agility: 0.263, forceControl: 0.383, forceSense: 0.513, willpower: 0.94, meditation: 0.199, investigation: 0.307, intelligence: 0.11, charisma: 0.217, stealth: 0.204, forceKnowledge: 0.141 },
     },
     formPaces: {
       initiate: { fill: 0.001, order: 1.122 },
-      padawan: { fill: 0.081, master: 1.246, solo: 0.291 },
-      knight: { fill: 1.641 },
+      padawan: { fill: 0.082, master: 1.244, solo: 0.288 },
+      knight: { fill: 1.652 },
     },
   },
   {

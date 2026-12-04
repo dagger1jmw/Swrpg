@@ -483,6 +483,12 @@ export const DAILY_LIFE = {
   // stays as is, so Padawans and Knights are centered every training day). K, the paces and Y_AVG were re-measured with it.
   meditation: { hours: 0.5, activityId: 'basicCentering', fromRows: ['padawan', 'knight'] as readonly string[] },
   knightStudy: { hours: 1, daysPerWeek: 3, activityId: { jedi: 'jediCode', sith: 'forceLore' } as Readonly<Record<string, string>> },
+  /**
+   * The Padawan's diplomacy (m9-floors3 item 2, Jared, 3 Dec 2026; D-714): a Consular's or a Sentinel's Padawan years carry negotiation
+   * and dealing with people on every training day (hours by archetype, invented). The targets asked (a Consular 45 at 30) would need about
+   * 4.8 h a day under the floor-as-minimum rule (D-713); Jared chose this moderate block and lower targets.
+   */
+  diplomacy: { activityId: 'negotiation', rows: ['padawan'] as readonly string[], hours: { jediConsular: 1.5, jediSentinel: 0.75 } as Readonly<Record<string, number>> },
 } as const;
 /**
  * Learning by dueling a stronger opponent (D-427): a serious or lethal fight against an opponent at least `minGap` levels
