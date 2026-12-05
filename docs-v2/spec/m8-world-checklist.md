@@ -102,3 +102,5 @@ Items arrive here when a decision hands them to M8. Each says where it came from
 - [ ] **17. Distances in fights (future work, not now; Jared, 28 Nov 2026; D-585).** *Backlog.*
 
   Fights have no distance or range: every engaged opponent is equally close. Future: fights track distance and range (closing, melee reach, firing range, cover lines), so "the nearest shooter" and range-based choices become possible (a redirect at the nearest, a blade that must close on a gunman first, range modifiers for blasters). Until then the redirect (D-583) and its Deflect back button (D-585) default to the target when it shoots, else the first engaged shooter.
+
+  - **A foe thrown over a drop (Jared, 5 Dec 2026; m9-distances3, D-723).** *Backlog, not built.* A heavy Push that throws a foe over a ledge's or a floating platform's edge with a drop beyond. For now it counts as an obstacle in the path (one severity more).

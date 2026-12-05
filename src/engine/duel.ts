@@ -226,6 +226,8 @@ export interface Fighter {
   flank?: boolean;
   /** Knocked down by an area application (D-721): loses its next attack (no strike, no numbers, no bolts) and does not move. */
   knockedDown?: boolean;
+  /** The minion group it came with (m9-distances3, D-723): a heavy Push's thrown foe bowls into its group-mates. Absent = no group. */
+  group?: string;
   /**
    * Behind the cover lying at this band of the fight's start (D-721): a shooter who began behind it, until it moves, is thrown, is closed
    * with (engaged) or the cover is broken. Absent = not in cover.

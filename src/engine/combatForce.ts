@@ -32,8 +32,8 @@ import { cannotDuel, currentTarget, damageFighter, inCover, leavesPlace, resolve
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
-import { AREA_SEVERITY_AT, BAND_TEXT, HEAVY_PUSH_IMPACT, PUSH_BANDS, type Band } from '../data/bands.config';
-import { areaFoes, bandIndex, forceBandMod, obstacleInPath, pushBands, stepBand } from './bands';
+import { AREA_SEVERITY_AT, BAND_TEXT, HEAVY_PUSH_BOWL, HEAVY_PUSH_IMPACT, PUSH_BANDS, type Band } from '../data/bands.config';
+import { areaFoes, bandIndex, bowledMates, forceBandMod, obstacleInPath, pushBands, stepBand } from './bands';
 import { auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
@@ -384,6 +384,8 @@ export interface ForceActionRecord {
   /** Saber throw (D-193): the strikes in the arc, and whether the saber was dropped. */
   saberHits?: SaberThrowHit[];
   saberDropped?: boolean;
+  /** A heavy Push's thrown foe bowled into its group-mates (D-723): each one's impact, or how it held (null damage). */
+  bowled?: { targetId: string; damage: ForceActionRecord['damage']; held: string | null }[];
   /** A mind trick took a minion out of the fight (it stands down). */
   stoodDown?: boolean;
   /** The target's Force barrier or bubble against it (D-716): its rolls and result. */
@@ -587,6 +589,8 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   // A strong Push's landing (D-722): knocked down, and the obstacle it struck, if any.
   let landedHard = false;
   let landedOn: TerrainTag | null = null;
+  // The group-mates it bowled into (D-723): each knocked down and harmed, or how it held.
+  const bowled: { id: string; damage: NonNullable<ForceActionRecord['damage']> | null; held: string | null }[] = [];
   let advantage = s.advantage;
   const dir = input.side === 'A' ? 1 : -1;
   const extraRecords: ExchangeRecord[] = [];
@@ -694,6 +698,35 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           damage = h.damage;
           updatedTarget = h.f.out ? h.f : { ...h.f, knockedDown: true };
           landedHard = true;
+          // It bowls into its group-mates in its path (m9-distances3, D-723): up to two knocked down, a light impact each; one that
+          // resists the Push (its barrier, its Force resistance against the Push's roll) stays up. A foe with no group bowls nobody.
+          for (const mate0 of bowledMates(target, fromBand, s.opponents, HEAVY_PUSH_BOWL.mates)) {
+            let mate = mate0;
+            let held: string | null = null;
+            if (threat && mate.defense && ctx.sparring === null && !ctx.forceNegated) {
+              const sh = shieldIncoming(mate, rng, { side: 'B', fighterId: mate.id, threat, power: ci.effectiveLevel, label: 'Push', surprised: false, precogFired: false, actingWithForce: false, exchange: s.exchange });
+              rng = sh.rng;
+              mate = sh.f;
+              if (sh.event) defenseEvents.push(sh.event);
+              if (sh.outcome === 'held') held = 'its barrier holds';
+            }
+            if (!held && (mate.forceResistance ?? 0) > 0 && contest.user) {
+              let resist: BasicRoll;
+              [resist, rng] = basicRoll(rng, mate.forceResistance!, mate.defense?.aura ? [{ source: 'Force resistance aura', value: auraBonus(true) }] : [], named('Force Control', mate.forceResistance!));
+              if (resist.total > contest.user.total) held = `resists (${rollLine(resist)})`;
+            }
+            let dmg: NonNullable<ForceActionRecord['damage']> | null = null;
+            if (!held) {
+              const b0 = hazardDamage('impact', HEAVY_PUSH_BOWL.severity);
+              const hb = harmByForce(mate, b0.D * (mate.speciesId ? traitHazardFactor(mate.speciesId, 'impact') : 1), b0.bypass, rng, day, abilityId);
+              rng = hb.rng;
+              mate = hb.f.out ? hb.f : { ...hb.f, knockedDown: true };
+              dmg = hb.damage;
+            }
+            bowled.push({ id: mate.id, damage: dmg, held });
+            const m = mate;
+            s = { ...s, opponents: s.opponents.map((o) => (o.id === m.id ? m : o)) };
+          }
         }
       }
     }
@@ -812,6 +845,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effUser,
     effTarget,
     ...(saberHits ? { saberHits } : {}),
+    ...(bowled.length ? { bowled: bowled.map((b) => ({ targetId: b.id, damage: b.damage, held: b.held })) } : {}),
     ...(input.objectTag ? { objectTag: input.objectTag } : {}),
     ...(input.appId ? { appId: input.appId } : {}),
     ...(input.kind === 'saberThrow' ? { saberDropped } : {}),
@@ -823,6 +857,9 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   const nameOf = (id: string): string => s.opponents.find((o) => o.id === id)?.name ?? id;
   const movedTo = updatedTarget.band !== undefined && target.band !== undefined && updatedTarget.band !== target.band && !updatedTarget.out ? `; ${target.name} is ${bandIndex(updatedTarget.band) > bandIndex(target.band) ? 'thrown back' : 'dragged in'} to ${updatedTarget.band === 'engaged' ? 'blade reach' : BAND_TEXT[updatedTarget.band]}` : '';
   const landLine = landedHard ? `; ${target.name} lands hard${landedOn ? ` against the ${landedOn.label}` : ''}, ${damage?.severity ? woundHitText(damage.severity, damage.part, damage.vitalityLost) : windedText(damage?.vitalityLost ?? 0)}${updatedTarget.out ? '' : ', knocked down (loses the next attack)'}` : '';
+  const bowlLine = bowled.length
+    ? `; ${target.name} bowls into ${bowled.map((b) => nameOf(b.id)).join(' and ')}: ${bowled.map((b) => `${nameOf(b.id)} ${b.held ?? `${b.damage?.severity ? woundHitText(b.damage.severity, b.damage.part, b.damage.vitalityLost) : windedText(b.damage?.vitalityLost ?? 0)}${s.opponents.find((o) => o.id === b.id)?.out ? '' : ', knocked down (loses the next attack)'}`}`).join('; ')}`
+    : '';
   const coverLine = coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
   const downLine = areaHits.some((h) => h.success) && area?.rule.effect === 'thrown' ? `; knocked down (they lose their next attack): ${areaHits.filter((h) => h.success).map((h) => nameOf(h.targetId)).join(', ')}` : '';
   const areaLine = areaHits.length ? `; ${APPLICATION_BY_ID.get(input.appId!)?.name ?? 'the area power'} reaches ${area!.foes.length} foes (Force cost x${areaMult.toFixed(1)}): ${areaHits.map((h) => `${nameOf(h.targetId)} ${h.success ? (h.damage ? (h.damage.severity ? woundHitText(h.damage.severity, h.damage.part, h.damage.vitalityLost) : windedText(h.damage.vitalityLost)) : 'hit') : `resists (${h.roll ? rollLine(h.roll) : h.outcome})`}`).join('; ')}` : '';
@@ -841,7 +878,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${landLine}${coverLine}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${landLine}${bowlLine}${coverLine}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),

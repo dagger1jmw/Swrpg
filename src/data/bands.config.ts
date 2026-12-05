@@ -104,3 +104,10 @@ export const PUSH_BANDS = { standard: 1, strong: 2 } as const;
  * (a wall, machinery, a ledge's edge: the tag's `obstacle`), one severity more, at most 3.
  */
 export const HEAVY_PUSH_IMPACT = { severity: 1, obstacleExtra: 1 } as const;
+
+/**
+ * A thrown foe bowls into its group-mates (m9-distances3, D-723; Jared): up to `mates` of its group in its path (the band it stood in or
+ * the next) are knocked down too, as a wave's knock-down, with an impact of `severity` (not the thrown foe's). One that resists the Push
+ * (Force resistance, a barrier) stays up.
+ */
+export const HEAVY_PUSH_BOWL = { mates: 2, severity: 1 } as const;

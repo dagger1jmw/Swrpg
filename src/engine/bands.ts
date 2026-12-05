@@ -22,6 +22,7 @@ export interface BandFighter {
   out: boolean;
   engagedElsewhere: boolean;
   minion: boolean;
+  group?: string;
 }
 
 export const bandIndex = (b: Band): number => BANDS.indexOf(b);
@@ -63,6 +64,18 @@ export function obstacleInPath(t: BandTerrain | undefined, from: Band, to: Band)
     if (hit) return hit;
   }
   return null;
+}
+/**
+ * The group-mates a thrown foe bowls into (m9-distances3, D-723): up to `max` of its group, still in the fight, standing in its path: the
+ * band it was thrown from or the next. Nearest the line of the throw first: the band it flies through, then beside where it stood (a
+ * reading; bands have no sideways place), each in the group's order. None for a foe with no group.
+ */
+export function bowledMates<F extends BandFighter>(thrown: F, from: Band, foes: readonly F[], max: number): F[] {
+  if (!thrown.group) return [];
+  const mates = foes.filter((o) => o.id !== thrown.id && o.group === thrown.group && !o.out && !o.engagedElsewhere);
+  const inPath = (b: Band): F[] => mates.filter((o) => bandOf(o) === b);
+  const next = stepBand(from, 1);
+  return [...(next !== from ? inPath(next) : []), ...inPath(from)].slice(0, max);
 }
 /** A slippery band's slip (the tag's hazard: the existing hazard rules), or null. */
 export const slipAt = (t: BandTerrain | undefined, b: Band): TerrainTag | null => tagsAt(t, b).find((x) => x.positionAttempt !== undefined && x.positionAttempt < 0 && x.hazard) ?? null;

@@ -100,7 +100,7 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     if (!selectNpc(s, id)!.gen) emit.push({ type: 'npcGenerated', npcRef: id });
   }
   const year = dateFromAbsDay(s.clock.now.day).year;
-  for (const g of spec.minionGroups) {
+  for (const [gi, g] of spec.minionGroups.entries()) {
     // Minion kinds are era-gated (D-213): a kind asked for outside its years becomes its era's kind.
     const era = minionKindForYear(MINION_KIND_IDS.includes(g.kind) ? g.kind : 'trooper', year);
     const kind = era.kind;
@@ -130,7 +130,7 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
       const f = buildMinionFighter(s, kind, grade, opponents.length, fightId, beskar, g.weapon ?? slug, number);
       // A minion strikes with its kind's archetype's intent (D-260); a group sent to take the player alive captures
       // when its loadout can subdue (D-262).
-      opponents.push({ ...f, intent: strikeIntentFor(MINION_KINDS.find((k) => k.id === kind)?.archetype ?? 'soldier', spec.stakes, g.wantAlive === true, f.subdue ?? null) });
+      opponents.push({ ...f, group: `g${gi}`, intent: strikeIntentFor(MINION_KINDS.find((k) => k.id === kind)?.archetype ?? 'soldier', spec.stakes, g.wantAlive === true, f.subdue ?? null) });
       meta[f.id] = { npcId: null, minionKind: kind, rank: null };
     }
   }
