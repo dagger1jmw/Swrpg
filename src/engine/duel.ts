@@ -49,7 +49,7 @@ import {
   type Stance,
 } from '../data/combat.config';
 import { FORM_MATCHUPS, FORM_STAMINA, type MatchupSituation } from '../data/formMatchups';
-import { LOCATION_WEIGHTS, MINION_FOLDS_WHEN_SPENT, NONSABER_MORTAL, PHYSICAL_COLLAPSE, SEVERING, SEVERITIES, SPENT_LEVEL_FACTOR, WEAPON_BASE, WOUND_FIGHTING, type ArmorKind, type BodyPart, type Severity, type WeaponKind } from '../data/health.config';
+import { FORCE_BASE_LOAD, LOCATION_WEIGHTS, MINION_FOLDS_WHEN_SPENT, NONSABER_MORTAL, PHYSICAL_COLLAPSE, SEVERING, SEVERITIES, SPENT_LEVEL_FACTOR, WEAPON_BASE, WOUND_FIGHTING, type ArmorKind, type BodyPart, type Severity, type WeaponKind } from '../data/health.config';
 import { traitHide } from '../data/speciesTraits';
 import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUG_SPREAD, SLUG_SPREAD_DEFENSE } from '../data/weapons';
 import { applyDamage, bypassFraction, damageOf, isSaber, rollLocation, severityOf, severs } from './damage';
@@ -66,10 +66,13 @@ import { effectiveSeverity, isDying, isIncapacitated, killsWhileDying, takesMini
 import type { ForceActionRecord } from './combatForce';
 import { barEnd, barWound, breakOff } from './powerBar';
 import { FORCE_USER_MIN_LEVEL, type BodySize, type ForceTrait } from '../data/forceResistance.config';
-import { rollBoutHazards, type TerrainHazard } from './terrainHazard';
+import { rollBoutHazards, slipCheck, type TerrainHazard } from './terrainHazard';
 import { growRead, readModifier, reads } from './reads';
 import { breachContest, shieldIncoming, sustainDefense, weaponPower, weaponThreat, type DefenseEvent, type FighterDefense } from './forceDefense';
 import { RAISED, type ShieldPower } from '../data/forceDefense.config';
+import { BAND_TEXT, type Band } from '../data/bands.config';
+import { TERRAIN_BY_ID } from '../data/terrain';
+import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesBand, type BandTerrain, type PlayerMove } from './bands';
 
 export type SideId = 'A' | 'B';
 
@@ -214,6 +217,20 @@ export interface Fighter {
   reads?: Readonly<Record<string, number>>;
   readFloor?: Readonly<Record<string, number>>;
   faced?: Readonly<Record<string, number>>;
+  /**
+   * The range band relative to the player (m9-distances, D-721; engine/bands.ts): opponents only. Absent = no band rules (fights saved
+   * before bands, and fighters built outside a fight): such a fighter reaches and is reached as before.
+   */
+  band?: Band;
+  /** On the player's flank or behind them (D-721): a raised barrier faces one way and does not stop its attacks; a cone misses it. */
+  flank?: boolean;
+  /** Knocked down by an area application (D-721): loses its next attack (no strike, no numbers, no bolts) and does not move. */
+  knockedDown?: boolean;
+  /**
+   * Behind the cover lying at this band of the fight's start (D-721): a shooter who began behind it, until it moves, is thrown, is closed
+   * with (engaged) or the cover is broken. Absent = not in cover.
+   */
+  coverBand?: Band;
 }
 
 export interface DuelContext {
@@ -234,6 +251,8 @@ export interface DuelContext {
   cover?: boolean;
   /** A Force-null bubble (ysalamiri, D-192): no Force action, precognition or insight works. */
   forceNegated?: boolean;
+  /** The fight's terrain tags placed in bands (m9-distances, D-721); absent = no bands (the old whole-place terrain, cover as above). */
+  bandTerrain?: BandTerrain | undefined;
 }
 
 export interface Hit {
@@ -299,6 +318,8 @@ export interface ExchangeRecord {
   defend?: DefendOutcome;
   /** Force barriers and bubbles this exchange (D-716): each reflex, readied or raised shield's rolls and result. */
   defense?: DefenseEvent[];
+  /** The foe's band this exchange (m9-distances, D-721): what the narrator's check reads (melee only engaged, a shot only in reach). */
+  band?: Band;
 }
 
 /**
@@ -343,6 +364,10 @@ export interface DuelState {
   rng: RngState;
   /** Taunts the player (side A) made in this duel (D-616: a Proud Initiate's humility record reads them). Absent: none. */
   tauntsA?: number;
+  /** Cover broken by a throw or a blast, by band (D-721). Absent: none. */
+  coverBroken?: Band[];
+  /** Exchanges spent picking a way through difficult ground, by mover ('pc' or an opponent's id) (D-721). Absent: none. */
+  moveProgress?: Record<string, number>;
 }
 
 const clampTrack = (v: number): number => Math.max(-ADVANTAGE_MAX, Math.min(ADVANTAGE_MAX, v));
@@ -492,14 +517,50 @@ export function allDownReason(s: DuelState, reason: 'incapacitated' | 'dying' | 
 export const engaged = (s: DuelState): Fighter[] => s.opponents.filter((o) => !o.out && !o.engagedElsewhere);
 /** The opponent sealed in the player's bubble trap (D-716), or null. */
 export const trappedId = (s: DuelState): string | null => (s.a.defense?.shield?.mode === 'trap' ? (s.a.defense.shield.targetId ?? null) : null);
-/** The target: the one chosen, else the first engaged; one sealed in a bubble trap only when nobody else is left (D-716). */
+/**
+ * The target: the one chosen, else the nearest engaged (by band, D-721; in list order at the same band); one sealed in a bubble trap
+ * only when nobody else is left (D-716).
+ */
 export const currentTarget = (s: DuelState): Fighter | null => {
   const t = s.opponents[s.target];
   const trapped = trappedId(s);
   if (t && !t.out && !t.engagedElsewhere && t.id !== trapped) return t;
   const all = engaged(s);
-  return all.find((o) => o.id !== trapped) ?? all[0] ?? null;
+  return nearest(all.filter((o) => o.id !== trapped)) ?? all[0] ?? null;
 };
+/** The nearest fighter by band (no band counts as engaged), the first in list order among equals. */
+const nearest = (fs: readonly Fighter[]): Fighter | null => fs.reduce<Fighter | null>((best, f) => (best === null || bandIndex(f.band ?? 'engaged') < bandIndex(best.band ?? 'engaged') ? f : best), null);
+
+/** The player's weapon reaches this opponent (D-721): its band within the weapon's reach; no band = as before (yes). */
+export const playerReaches = (a: Fighter, o: Fighter): boolean => o.band === undefined || reachesBand(a.weapon, o.band);
+/** This opponent can attack the player this exchange (D-721): not knocked down, and the player within its weapon's reach. */
+export const reachesPlayer = (o: Fighter): boolean => !o.knockedDown && (o.band === undefined || reachesBand(o.weapon, o.band));
+
+/**
+ * In cover against ranged fire, lightning and thrown objects (D-192, D-243, D-721). With bands: an opponent who shoots from a band with
+ * unbroken cover (not engaged: a fighter closed with a blade is moved round); the player when shooting with cover at hand (engaged or
+ * close). Without bands, the old rule: every shooter in a place with cover.
+ */
+export function inCover(f: Fighter, isPlayer: boolean, ctx: DuelContext, s: Pick<DuelState, 'coverBroken'>): boolean {
+  if (!isRanged(f)) return false;
+  if (!ctx.bandTerrain) return ctx.cover === true;
+  // The cover a fighter began behind (D-721: cover belongs to where the shooter stands, not to the player's moving frame).
+  return f.coverBand !== undefined && !(s.coverBroken ?? []).includes(f.coverBand) && (isPlayer || f.band !== 'engaged');
+}
+
+/**
+ * Where a shooter starts behind cover or on a height (D-721): cover at its band (the player's: at hand, engaged or close), and the height
+ * its band holds as its position. Melee fighters hold neither: they close.
+ */
+export function startCover<F extends Fighter>(f: F, isPlayer: boolean, terrain: BandTerrain | undefined): F {
+  if (!terrain || !isRanged(f)) return f;
+  const bands: Band[] = isPlayer ? ['engaged', 'close'] : f.band ? [f.band] : [];
+  const cover = bands.find((b) => coverAt(terrain, [], b));
+  const height = !isPlayer && f.band ? heightAt(terrain, f.band) : 0;
+  return { ...f, ...(cover ? { coverBand: cover } : {}), ...(height > f.position ? { position: height } : {}) };
+}
+/** A fighter who moves leaves its cover and its height (D-721). */
+export const leavesPlace = <F extends Fighter>(f: F): F => (f.coverBand === undefined && !f.position ? f : (({ coverBand: _c, ...rest }) => ({ ...rest, position: 0 as const }))(f) as F);
 
 export const isRanged = (f: Fighter): boolean => RANGED_WEAPONS.includes(f.weapon);
 export const hasSaber = (f: Fighter): boolean => f.weapon === 'lightsaber' || f.weapon === 'trainingSaber';
@@ -529,7 +590,7 @@ interface Mods {
  * "on the side's total" (matchups, position, footing, numbers) count on both attack and defense rolls; a disarmed
  * fighter's penalty is attack only.
  */
-function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: number, opponentsEngaged: number): Mods {
+function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: number, opponentsEngaged: number, bx: BandMods = NO_BANDS): Mods {
   const attack: Modifier[] = [];
   const defense: Modifier[] = [];
   const both: Modifier[] = [];
@@ -551,11 +612,23 @@ function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: numb
   const spread = SLUG_SPREAD[opp.weapon];
   if (spread && hasSaber(f)) defense.push({ source: spread, value: SLUG_SPREAD_DEFENSE });
   if (f.accuracy) attack.push({ source: 'accuracy', value: f.accuracy });
-  // Cover against ranged attacks (Jared, D-243; pass 3 balance row 4): a shooter in a place with cover (the cover terrain
-  // tag) defends at +COVER_DEFENSE against a ranged attack. A fighter closing with a blade is not in cover (D-192's rule).
-  if (ctx.cover && isRanged(f) && isRanged(opp)) defense.push({ source: 'cover', value: COVER_DEFENSE });
+  // The range band (D-721): a shooter's weapon at the band between the two ("medium range -2", "firing in melee -2").
+  if (bx.band && isRanged(f)) {
+    const t = bandTerm(f.weapon, bx.band);
+    if (t) attack.push(t);
+  }
+  // Cover against ranged attacks (Jared, D-243; pass 3 balance row 4): a shooter in cover defends at +COVER_DEFENSE against a ranged
+  // attack. A fighter closing with a blade is not in cover (D-192's rule). With bands, cover lies at a band (D-721).
+  if (bx.cover && isRanged(opp)) defense.push({ source: 'cover', value: COVER_DEFENSE });
   return { attack: [...attack, ...both], defense: [...defense, ...both] };
 }
+
+/** A side's band facts for one exchange (D-721): the band between the two (undefined = no bands) and whether the side is in cover. */
+interface BandMods {
+  band: Band | undefined;
+  cover: boolean;
+}
+const NO_BANDS: BandMods = { band: undefined, cover: false };
 
 /** A side's modifiers with its read added once, to attack and defense alike (one object, so a build-up counts it once). */
 function withRead(m: Mods, read: Modifier | null): Mods {
@@ -839,10 +912,11 @@ const qualityMin = (q: HitQuality): number => STRIKE_QUALITY.find(([, x]) => x =
  * single bolt (the exchange roll is the parry and the deflection). None in a spar (an exercise, no threat) or inside a Force-null
  * bubble.
  */
-function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; volley: number; exchange: number }): ReturnType<typeof shieldIncoming<Fighter>> | null {
+function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; volley: number; exchange: number; fromFlank?: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
   if (!def.defense || ctx.sparring !== null || ctx.forceNegated) return null;
   const threat = weaponThreat(atk.weapon);
-  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange });
+  // A barrier faces one way (D-721): an attack from the flank or behind passes it; a bubble covers all round.
+  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange, ...(x.fromFlank ? { fromFlank: true } : {}) });
 }
 
 /**
@@ -852,7 +926,8 @@ function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState
 export function volleyAtPlayer(s: DuelState, striker: Fighter): number {
   if (!isRanged(striker)) return 0;
   const trapped = trappedId(s);
-  return engaged(s).filter((o) => o.id !== trapped && isRanged(o)).length;
+  // Every shooter who can fire at the player counts, at any band (D-721): in its weapon's reach and not knocked down.
+  return engaged(s).filter((o) => o.id !== trapped && isRanged(o) && reachesPlayer(o)).length;
 }
 
 /**
@@ -955,6 +1030,8 @@ export interface ExchangeExtras {
    * whatever the track. Ignored on a surprise exchange and while the player uses the Force.
    */
   defend?: boolean;
+  /** The player's movement this exchange (m9-distances, D-721): advance, retreat or hold, by foot, Force Speed or Force Jump. Absent = auto. */
+  move?: PlayerMove;
 }
 
 export function resolveExchange(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
@@ -971,6 +1048,17 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     notes.push(...t.notes);
     if (t.onlyTrapped) return trappedExchange(s, notes, extras);
   }
+  // Movement (m9-distances, D-721): the player's move, then each opponent's; slips on slippery ground.
+  const chosenId = currentTarget(s)?.id ?? null;
+  const mv = movementPhase(s, ctx, day, extras);
+  s = mv.s;
+  notes.push(...mv.notes);
+  // The exchange is fought with a foe within reach either way: the target, else the nearest who can fight (a shooter in range while the
+  // player closes on a far target); with nobody in reach, a closing exchange with no rolls.
+  const foe = exchangeFoe(s, mv.freeStrikeBy);
+  if (!foe) return closingExchange(s, notes, extras);
+  const retargeted = foe.id !== currentTarget(s)?.id;
+  if (retargeted) s = { ...s, target: s.opponents.findIndex((o) => o.id === foe.id) };
   // Start of exchange: Force insight for either side.
   for (const side of ['A', 'B'] as const) {
     const f = side === 'A' ? s.a : currentTarget(s)!;
@@ -983,14 +1071,21 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const A = s.a;
   const B = currentTarget(s)!;
   const nEngaged = engaged(s).length;
+  // Reach (D-721): the player's weapon on this foe, and the foe's on the player (a free strike as the player backs out of blade reach).
+  const freeStrike = mv.freeStrikeBy === B.id;
+  const aCan = playerReaches(A, B);
+  const bCan = freeStrike || reachesPlayer(B);
   // Numbers (rolls §5 as amended by D-158): +1 per extra attacker engaged x its coordination, rounded down, max +3.
-  // A foe sealed in the bubble trap cannot reach the player (D-716).
-  const extra = engaged(s).filter((o) => o.id !== B.id && o.id !== trappedId(s)).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
+  // A foe sealed in the bubble trap cannot reach the player (D-716); nor one out of its weapon's reach or knocked down (D-721).
+  const extra = engaged(s).filter((o) => o.id !== B.id && o.id !== trappedId(s) && reachesPlayer(o)).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
   // A defender caught by surprise gets no numbers modifier for that strike (D-170): the others cannot cover them.
   const numbersOnA = s.surprise === 'A' ? 0 : Math.min(CIRCUMSTANCE.maxNumbers, Math.floor(extra + 1e-9));
   // Each side's read on the other's Form or style (m9-adaptation C): on its attack and defense alike.
-  const baseA = withRead(sideMods(A, B, ctx, 0, nEngaged), readModifier(A, B));
-  const baseB = withRead(sideMods(B, A, ctx, numbersOnA, 1), readModifier(B, A));
+  // The band between the two (D-721): the shooter's range term and cover (a height a foe began on is its position).
+  const bxA: BandMods = { band: B.band, cover: inCover(A, true, ctx, s) };
+  const bxB: BandMods = { band: B.band, cover: inCover(B, false, ctx, s) };
+  const baseA = withRead(sideMods(A, B, ctx, 0, nEngaged, bxA), readModifier(A, B));
+  const baseB = withRead(sideMods(B, A, ctx, numbersOnA, 1, bxB), readModifier(B, A));
   // The redirect action (m9-fix-deflect): the form's redirect modifier on top of its vs-blaster matchup.
   const redirecting = extras.redirect === true && extras.duringForce !== true && hasSaber(A) && !A.saberLost && BLASTER_WEAPONS.includes(B.weapon);
   const redirectMod = redirecting && A.form ? (REDIRECT.formMod[A.form] ?? 0) : 0;
@@ -1008,9 +1103,13 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const holdingShield = extras.duringForce !== true && !!A.defense?.shield;
   const defendOnly = extras.duringForce === true || holdingShield;
   // The defend action (m9-fix-parry): the exchange is the opponent's strike against the player's defence.
-  const defending = extras.defend === true && !surprise && !defendOnly && !redirecting;
+  const defending = extras.defend === true && !surprise && !defendOnly && !redirecting && bCan;
   let defendOutcome: DefendOutcome | undefined;
-  const striker: SideId | null = surprise ? s.surprise : defending || advBefore <= -STRIKE_AT ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT ? 'A' : extras.forceStrike && !redirecting ? 'A' : null;
+  // A side strikes only within its weapon's reach (D-721); a redirect sends bolts back at any band.
+  const striker: SideId | null = surprise
+    ? s.surprise === 'A' ? (aCan ? 'A' : null) : bCan ? 'B' : null
+    : freeStrike ? 'B' : (defending || advBefore <= -STRIKE_AT) && bCan ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT && (aCan || redirecting) ? 'A' : extras.forceStrike && !redirecting && aCan ? 'A' : null;
+  if (freeStrike) notes.push(`${B.name} strikes as ${A.name} backs out of blade reach (a free strike)`);
   const redirectStrike = redirecting && striker === 'A';
   let redirectOutcome: RedirectOutcome | undefined;
   // A bolt sent back into the shooter, with the shooter's own weapon (rolls §4); a stun bolt stuns its shooter (D-262).
@@ -1083,7 +1182,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     }
     // Cut-down (D-158): against a minion, a build-up margin of 6+ is already a hit, unless the minion wears
     // saber-resistant armor. Minion groups are mass, not duelists.
-    if (!defendOnly && !redirecting && B.minion && !B.saberResistant && band(margin) >= CUT_DOWN_MARGIN) {
+    if (!defendOnly && !redirecting && aCan && B.minion && !B.saberResistant && band(margin) >= CUT_DOWN_MARGIN) {
       const q = qualityOf(band(margin)) ?? 'graze';
       const d = damageFighter(B, q, band(margin), A.weapon, ctx, rng, day, B.wounds.length + 1, ctx.sparring === 'trainingSaber' || A.weapon === 'trainingSaber');
       rng = d.rng;
@@ -1139,7 +1238,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         notes.push(precogCardNote(defF.name, pc.avoided));
       }
       // A Force barrier or bubble (D-716): raised, readied, or the reflex; never in a spar, nor inside a Force-null bubble.
-      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true, volley: striker === 'B' ? volleyAtPlayer(s, atkF) : isRanged(atkF) ? 1 : 0, exchange: s.exchange });
+      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true, volley: striker === 'B' ? volleyAtPlayer(s, atkF) : isRanged(atkF) ? 1 : 0, exchange: s.exchange, fromFlank: striker === 'B' && atkF.flank === true });
       if (sh) {
         rng = sh.rng;
         defF = sh.f;
@@ -1205,7 +1304,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     }
     // The defend action (m9-fix-parry): a blow parried by the strike band of the player's own margin is a riposte, landing by
     // the strike quality bands (against a blaster shooter, the bolt sent back); the opponent may still avoid it by precognition.
-    if (defending && !hit && !maneuver && -band(margin) >= (B.minion ? DEFEND.riposteMinionMargin : DEFEND.riposteMargin)) {
+    if (defending && !hit && !maneuver && (aCan || (BLASTER_WEAPONS.includes(B.weapon) && hasSaber(A) && !A.saberLost)) && -band(margin) >= (B.minion ? DEFEND.riposteMinionMargin : DEFEND.riposteMargin)) {
       const pm = -band(margin);
       const quality = qualityOf(pm) ?? 'graze';
       const pc = precog(bOut, false, rng, { force: !(ctx.forceNegated || A.forceTraits?.includes('forceInvisible')), meleeAttack: !isRanged(A) });
@@ -1281,7 +1380,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       notes.push(defendNote(defendOutcome, A.name, B.name));
     }
     if (maneuver?.kind === 'position') {
-      if (striker === 'A') aOut = { ...aOut, position: Math.max(aOut.position, MANEUVER_EFFECT.positionBonus) as 0 | 1 | 2 };
+      // Positions belong to a band (D-721): with heights or doorways in the place, the player takes one only within reach (engaged or
+      // close); a place with none keeps the old footing advantage.
+      const far = striker === 'A' && ctx.bandTerrain && !positionAt(ctx.bandTerrain, 'engaged') && !positionAt(ctx.bandTerrain, 'close') && Object.values(ctx.bandTerrain).some((ids) => (ids ?? []).some((id) => TERRAIN_BY_ID.get(id)?.position));
+      if (far) notes.push(`${A.name} finds no position within reach to take: the heights here are farther off`);
+      else if (striker === 'A') aOut = { ...aOut, position: Math.max(aOut.position, MANEUVER_EFFECT.positionBonus) as 0 | 1 | 2 };
       else bOut = { ...bOut, position: Math.max(bOut.position, MANEUVER_EFFECT.positionBonus) as 0 | 1 | 2 };
     }
     if (maneuver?.kind === 'disarm') {
@@ -1438,6 +1541,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     if (bNow && reads(A, B)) next = withSide({ ...next, a: growRead(next.a, B) }, 'B', growRead(bNow, A));
   }
   if (next.opponents.some((o) => o.id === B.id && o.aboveBar && o.out && o.yielded === 'withdrew') && !notes.some((n) => n.includes('withdraws:'))) notes.push(`${B.name} breaks off and gets away: the player cannot beat them, out of the fight`);
+  // Out of reach (D-721): a side presses forward but cannot strike from there; the track holds it at the strike until it reaches.
+  if (!aCan && !redirecting) advAfter = Math.min(advAfter, STRIKE_AT);
+  if (!bCan) advAfter = Math.max(advAfter, -STRIKE_AT);
+  // A knock-down lasts one exchange: the foe has lost its attack (D-721).
+  next = clearKnockdowns(next);
   const rec: ExchangeRecord = {
     n: s.exchange + 1,
     kind: striker === null ? 'buildUp' : 'strike',
@@ -1465,6 +1573,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
     ...(defendOutcome ? { defend: defendOutcome } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
+    ...(B.band ? { band: B.band } : {}),
   };
   return barEnd({
     ...next,
@@ -1475,8 +1584,112 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     spentNow,
     end,
     log: [...s.log, rec],
-    target: Math.max(0, next.opponents.findIndex((o) => o.id === (currentTarget(next)?.id ?? ''))),
+    target: retargeted && chosenId && next.opponents.some((o) => o.id === chosenId && !o.out && !o.engagedElsewhere) ? next.opponents.findIndex((o) => o.id === chosenId) : Math.max(0, next.opponents.findIndex((o) => o.id === (currentTarget(next)?.id ?? ''))),
   });
+}
+
+/** Knock-downs end with the exchange they cost (D-721). */
+function clearKnockdowns(s: DuelState): DuelState {
+  if (!s.opponents.some((o) => o.knockedDown)) return s;
+  return { ...s, opponents: s.opponents.map((o) => (o.knockedDown ? (({ knockedDown: _k, ...rest }) => rest)(o) : o)) };
+}
+
+/** The foe this exchange is fought with (D-721): the target when either can reach the other, else the nearest who can; null = nobody. */
+function exchangeFoe(s: DuelState, freeStrikeBy: string | null): Fighter | null {
+  if (freeStrikeBy) return s.opponents.find((o) => o.id === freeStrikeBy) ?? currentTarget(s);
+  const t = currentTarget(s);
+  if (!t) return null;
+  if (playerReaches(s.a, t) || reachesPlayer(t)) return t;
+  const trapped = trappedId(s);
+  return nearest(engaged(s).filter((o) => o.id !== trapped && (reachesPlayer(o) || playerReaches(s.a, o))));
+}
+
+/** A band's terrain that slows the step, by name ("debris"), for the note. */
+const difficultName = (ctx: DuelContext): string => {
+  const ids = new Set(Object.values(ctx.bandTerrain ?? {}).flatMap((x) => x ?? []));
+  return [...ids].map((id) => TERRAIN_BY_ID.get(id)).filter((t) => t?.difficult).map((t) => t!.label)[0] ?? 'rough ground';
+};
+
+/**
+ * The movement phase (m9-distances, D-721; engine/bands.ts moveBands): the player's move (auto, or the action's), then each opponent's.
+ * A fight with no bands moves nobody. Force Speed and Jump cost their base load; a Jump onto a height within its reach takes the position;
+ * a step across slippery ground rolls the tag's hazard (the existing hazard rules).
+ */
+function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras): { s: DuelState; notes: string[]; freeStrikeBy: string | null } {
+  if (!s.opponents.some((o) => o.band !== undefined)) return { s, notes: [], freeStrikeBy: null };
+  // While using the Force or holding a raised shield the player stands still.
+  const move: PlayerMove = extras.duringForce === true || s.a.defense?.shield ? { kind: 'hold' } : (extras.move ?? { kind: 'auto' });
+  const t = currentTarget(s);
+  const r = moveBands(s.a, s.opponents, t?.id ?? null, move, ctx.bandTerrain, s.moveProgress ?? {});
+  const notes: string[] = [];
+  // A foe that moved itself leaves its cover and height; the player moving leaves the player's.
+  const selfMoved = new Set(r.steps.filter((x) => !x.picking && x.id !== 'pc').map((x) => x.id));
+  let opponents = s.opponents.map((o) => (o.band !== undefined && r.bands[o.id] !== o.band ? { ...(selfMoved.has(o.id) ? leavesPlace(o) : o), band: r.bands[o.id]! } : o));
+  let a = r.playerMoved ? leavesPlace(s.a) : s.a;
+  let rng = s.rng;
+  const via = move.via === 'speed' ? ' with Force Speed' : move.via === 'jump' ? ' with a Force leap' : '';
+  for (const st of r.steps) {
+    const who = st.id === 'pc' ? a.name : (opponents.find((o) => o.id === st.id)?.name ?? st.id);
+    if (st.picking) notes.push(`${who} picks a way through the ${difficultName(ctx)} (difficult ground: a band takes two exchanges)`);
+    else if (st.id === 'pc') {
+      const tNow = t ? opponents.find((o) => o.id === t.id) : undefined;
+      notes.push(move.kind === 'retreat' ? `${a.name} falls back${via}: every foe a band farther` : `${a.name} closes on ${tNow?.name ?? 'the foe'}${via}: now ${tNow?.band === 'engaged' ? 'engaged (blade reach)' : `at ${BAND_TEXT[tNow?.band ?? 'engaged']}`}`);
+    } else notes.push(`${who} closes to ${st.to === 'engaged' ? 'blade reach' : BAND_TEXT[st.to]}`);
+    if (st.slip?.hazard) {
+      const mover = st.id === 'pc' ? a : opponents.find((o) => o.id === st.id);
+      if (!mover || mover.out) continue;
+      const x = slipCheck(mover, st.slip, rng, day);
+      rng = x.rng;
+      if (x.note) notes.push(x.note);
+      if (st.id === 'pc') a = x.f;
+      else opponents = opponents.map((o) => (o.id === st.id ? x.f : o));
+    }
+  }
+  if (move.via === 'speed' || move.via === 'jump') {
+    let paid = r.playerMoved;
+    if (move.onto && move.via === 'jump') {
+      const pos = Math.max(heightAt(ctx.bandTerrain, 'engaged'), heightAt(ctx.bandTerrain, 'close'), heightAt(ctx.bandTerrain, 'short'), heightAt(ctx.bandTerrain, 'medium')) as 0 | 1 | 2;
+      if (pos > 0) {
+        a = { ...a, position: Math.max(a.position, pos) as 0 | 1 | 2 };
+        notes.push(`${a.name} leaps onto the height: ${pos === 2 ? 'decisive position' : 'position'}`);
+        paid = true;
+      } else notes.push(`${a.name} finds no height within a leap`);
+    }
+    if (paid) a = { ...a, meters: { ...a.meters, f: addFixedLoad(a.meters.f, FORCE_BASE_LOAD[move.via === 'speed' ? 'forceSpeed' : 'forceJump'] ?? 0.1) } };
+  }
+  return { s: { ...s, a, opponents, rng, moveProgress: r.progress }, notes, freeStrikeBy: r.freeStrikeBy };
+}
+
+/**
+ * An exchange with nobody in reach either way (D-721): the fighters close or hold, nobody rolls, time runs. The track holds.
+ */
+function closingExchange(s: DuelState, notes: string[], extras: ExchangeExtras): DuelState {
+  const B = currentTarget(s)!;
+  const [secs, rng] = nextInt(s.rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
+  const u = sustainDefense(s.a);
+  const a = { ...u.f, meters: { ...u.f.meters, p: u.f.meters.p + EXERTION_PER_EXCHANGE * 0.5 } };
+  const rec: ExchangeRecord = {
+    n: s.exchange + 1,
+    kind: 'buildUp',
+    targetId: B.id,
+    rollA: null,
+    rollB: null,
+    margin: 0,
+    advBefore: s.advantage,
+    advAfter: s.advantage,
+    striker: null,
+    hit: null,
+    maneuver: null,
+    effA: fighterEffectiveLevel(s.a),
+    effB: fighterEffectiveLevel(B),
+    seconds: extras.duringForce === true ? 0 : secs,
+    notes: [...notes, `no blow or shot can land: ${B.name} is at ${BAND_TEXT[B.band ?? 'engaged']}, out of reach either way`, ...u.notes],
+    surprise: false,
+    ...(extras.duringForce === true ? { duringForce: true } : {}),
+    ...(extras.step !== undefined ? { step: extras.step } : {}),
+    ...(B.band ? { band: B.band } : {}),
+  };
+  return settleEnd(clearKnockdowns({ ...s, a, rng, exchange: s.exchange + 1, seconds: s.seconds + rec.seconds, surprise: null, spentNow: null, log: [...s.log, rec] }));
 }
 
 /** The build-up margin of a mid win (the +2 band): a redirect short of the strike band gains ground from here. */

@@ -8,7 +8,10 @@ import { SEQUENCE_ADAPTATION, SEQUENCE_CAP, SEQUENCE_CHAIN } from '../data/seque
 import type { BodyPart, ForceEffort } from '../data/health.config';
 import { TERRAIN_BY_ID, type ObjectSize } from '../data/terrain';
 import { canThrowSaber, FORCE_ACTION_ABILITY, forceReason, resolveForceAction, type ForceActionKind, type ForceActionRecord } from './combatForce';
-import { beatAfter, defendNote, exchangeOutcomeText, hasSaber, hitText, partText, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
+import { beatAfter, currentTarget, defendNote, engaged, exchangeOutcomeText, hasSaber, hitText, partText, reachesPlayer, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
+import { AREA_SHAPE, BAND_TEXT, type Band } from '../data/bands.config';
+import { areaFoes, bandIndex, forceReachWhy } from './bands';
+import { APPLICATION_BY_ID } from '../data/forceTechniques';
 import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUGTHROWERS } from '../data/weapons';
 import type { BeatReason } from '../data/combat.config';
 import type { Modifier } from './rolls';
@@ -225,11 +228,14 @@ export function runSequence(
         if (step.objectTag !== undefined && nothingElse && st.objects[step.objectTag] === undefined && TERRAIN_BY_ID.get(step.objectTag)?.objects) {
           st = { ...st, objects: { ...st.objects, [step.objectTag]: 1 } };
         }
-        // The object named, or any other throwable the fight still has (D-199): "a rock" in a forest of fallen timber throws timber.
-        const named = step.objectTag !== undefined && (st.objects[step.objectTag] ?? 0) > 0 ? step.objectTag : undefined;
-        const tag = named ?? Object.keys(st.objects).find((k) => (st.objects[k] ?? 0) > 0);
+        // The object named, or any other throwable the fight still has (D-199): "a rock" in a forest of fallen timber throws timber. A Force
+        // throw takes from close or short (D-721): objects lying farther off are out of reach.
+        const near = (k: string): boolean => objectWithinReach(ctx, k);
+        const named = step.objectTag !== undefined && (st.objects[step.objectTag] ?? 0) > 0 && near(step.objectTag) ? step.objectTag : undefined;
+        const tag = named ?? Object.keys(st.objects).find((k) => (st.objects[k] ?? 0) > 0 && near(k));
         if (!tag || (st.objects[tag] ?? 0) <= 0) {
-          results.push({ index: i, step, success: false, status: 'dropped', note: 'nothing left to throw here' });
+          const far = Object.keys(st.objects).some((k) => (st.objects[k] ?? 0) > 0 && !near(k));
+          results.push({ index: i, step, success: false, status: 'dropped', note: far ? 'nothing to throw within reach: a Force throw takes from close or short, and what is left lies farther off' : 'nothing left to throw here' });
           continue;
         }
         size = objectSizes[tag] ?? TERRAIN_BY_ID.get(tag)?.objects?.size;
@@ -411,6 +417,17 @@ function cannotAttempt(step: SequenceStep, duel: DuelState, force: ForceProfile)
     if (why) return why;
     if (step.action === 'trap' && duel.a.defense?.shield) return 'already holding a shield: drop it first';
   }
+  // Out of reach by band (D-721): dropped with the reason, no roll and no load. An area application needs a foe in its area.
+  const near = currentTarget(duel);
+  if (near?.band !== undefined && !['recall', 'barrier', 'bubble', 'ready'].includes(step.action)) {
+    const label = step.appId ? (APPLICATION_BY_ID.get(step.appId)?.name ?? step.appId) : stepLabel(step);
+    if (step.appId && AREA_SHAPE[step.appId]) {
+      if (!areaFoes(step.appId, near, engaged(duel)).length) return `out of reach: no foe within ${label}'s area (${AREA_SHAPE[step.appId]!.bands.map((b) => BAND_TEXT[b]).join(', ')}${AREA_SHAPE[step.appId]!.shape === 'cone' ? ', in front' : ''})`;
+    } else {
+      const why = forceReachWhy(step.action, step.appId, near, label);
+      if (why) return why;
+    }
+  }
   // A mind trick on a mind it cannot touch costs nothing (D-194).
   const t = duel.opponents[duel.target];
   if (step.action === 'mindTrick' && t) {
@@ -422,8 +439,16 @@ function cannotAttempt(step: SequenceStep, duel: DuelState, force: ForceProfile)
   return null;
 }
 
-/** A blaster shooter facing the player (engaged, not out): a redirect's possible target. */
-const isFacingShooter = (o: DuelState['opponents'][number]): boolean => !o.out && !o.engagedElsewhere && BLASTER_WEAPONS.includes(o.weapon);
+/** A blaster shooter firing at the player (engaged, not out; within its weapon's reach and not knocked down, D-721): a redirect's target. */
+const isFacingShooter = (o: DuelState['opponents'][number]): boolean => !o.out && !o.engagedElsewhere && BLASTER_WEAPONS.includes(o.weapon) && reachesPlayer(o);
+
+/** A Force throw takes from close or short (D-721): a tag placed there, or one the bands never placed (the place's own furniture). */
+export function objectWithinReach(ctx: DuelContext, tag: string): boolean {
+  const t = ctx.bandTerrain;
+  if (!t) return true;
+  const placed = (Object.entries(t) as [Band, readonly string[] | undefined][]).filter(([, ids]) => (ids ?? []).includes(tag)).map(([b]) => b);
+  return !placed.length || placed.some((b) => bandIndex(b) <= bandIndex('short'));
+}
 
 /**
  * Whether a redirect can be tried, and at whom (m9-fix-deflect, D-583; the duel panel's Deflect back button, D-585). One
@@ -439,7 +464,8 @@ export interface RedirectOptions {
 
 export function redirectOptions(duel: DuelState): RedirectOptions {
   const t = duel.opponents[duel.target];
-  const facing = duel.opponents.filter(isFacingShooter);
+  // The nearest shooter first (D-721), the target first when it shoots.
+  const facing = [...duel.opponents.filter(isFacingShooter)].sort((x, y) => bandIndex(x.band ?? 'engaged') - bandIndex(y.band ?? 'engaged'));
   const ordered = t && isFacingShooter(t) ? [t, ...facing.filter((o) => o.id !== t.id)] : facing;
   const shooters = ordered.map((o) => ({ id: o.id, name: o.name }));
   const relevant = duel.opponents.some((o) => !o.out && RANGED_WEAPONS.includes(o.weapon));

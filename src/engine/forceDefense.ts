@@ -221,13 +221,15 @@ export interface IncomingAttack {
   volley?: number;
   /** The exchange number, for the one-reflex-an-exchange limit (D-717); absent = no limit (a story hazard). */
   exchange?: number;
+  /** From the holder's flank or behind (m9-distances, D-721): a barrier faces one way and does not stop it; a bubble does. */
+  fromFlank?: boolean;
 }
 
 export type ShieldOutcome = 'none' | 'held' | 'tornThrough' | 'tooSlow';
 
 /** Which power the reflex reaches for: the barrier where it stops the threat (an easier reaction), else the bubble. */
-export function reflexPower(d: FighterDefense, threat: ThreatKind): ShieldPower | null {
-  if (stops('barrier', threat) && hasReflex('barrier', d.barrier)) return 'barrier';
+export function reflexPower(d: FighterDefense, threat: ThreatKind, fromFlank = false): ShieldPower | null {
+  if (!fromFlank && stops('barrier', threat) && hasReflex('barrier', d.barrier)) return 'barrier';
   if (stops('bubble', threat) && hasReflex('bubble', d.bubble)) return 'bubble';
   return null;
 }
@@ -243,16 +245,17 @@ export function shieldIncoming<F extends ShieldHolder>(f: F, rng: RngState, x: I
   const d = f.defense;
   if (!d) return { f, rng, outcome: 'none', event: null };
   const sh = d.shield;
-  if (sh && sh.mode === 'self' && stops(sh.power, x.threat) && sh.left > 0) {
+  const faces = (p: ShieldPower): boolean => !(x.fromFlank && p === 'barrier');
+  if (sh && sh.mode === 'self' && stops(sh.power, x.threat) && sh.left > 0 && faces(sh.power)) {
     const left = sh.left - threatWeight(x.threat, x.weapon);
     const collapsed = left <= 1e-9;
     const e: DefenseEvent = { side: x.side, fighterId: x.fighterId, power: sh.power, mode: 'raised', threat: x.threat, up: true, held: true, reaction: null, dc: null, shieldRoll: null, attackRoll: null, load: 0, ...(collapsed ? { collapsed } : {}), line: '' };
     e.line = defenseLine(f.name, e);
     return { f: { ...f, defense: { ...d, shield: collapsed ? null : { ...sh, left } } }, rng, outcome: 'held', event: e };
   }
-  const readied = d.readied && (d.readied.trigger === 'any' || d.readied.trigger === x.threat) && stops(d.readied.power, x.threat) ? d.readied : null;
+  const readied = d.readied && (d.readied.trigger === 'any' || d.readied.trigger === x.threat) && stops(d.readied.power, x.threat) && faces(d.readied.power) ? d.readied : null;
   const reflexBarred = x.actingWithForce || d.reflexOff || !reflexTriggers(x.threat, x.volley ?? 1, x.weapon) || (x.exchange !== undefined && d.reflexAt === x.exchange);
-  const power: ShieldPower | null = readied ? readied.power : reflexBarred ? null : reflexPower(d, x.threat);
+  const power: ShieldPower | null = readied ? readied.power : reflexBarred ? null : reflexPower(d, x.threat, x.fromFlank === true);
   if (!power) return { f, rng, outcome: 'none', event: null };
   const strength = power === 'barrier' ? d.barrier : d.bubble;
   if (!readied && !forceWithin(f.meters.f, f.caps.f, 1.0)) return { f, rng, outcome: 'none', event: null };

@@ -108,3 +108,86 @@ Equal crews (50), no fighters, 400 battles each: won / lost, rounds.
 - **Mon Calamari at long range** stay as they are: an Imperial Star Destroyer is the heavier ship one-on-one.
 - **Battle meditation in a fleet:** on the side's Tactics roll by the meditator's Meditation level, on the ground's scale (+1 at 40, +2 at 80, +3 at 120; invented). Killing or breaking the meditator: every crew checks (d20 + crew level / 10 against 18; invented): failed by less than 4, shaken (its guns x0.6 for two rounds), by more, the ship breaks off. Crews of 50 break off about 40% of the time, a little over the ground's 45% of line units (`loseFleetMeditator`).
 - **Hangars on record:** the Venator's and the Thranta's are in SW_Starships_Classes.md.
+
+## 9. Range bands in personal fights (m9-distances, D-721; Jared, 5 Dec 2026)
+
+Personal fights (the duel engine, rolls.md) gain distances. Data: src/data/bands.config.ts, terrain.ts (`difficult`, `bands`). Rules: src/engine/bands.ts, duel.ts (movement and reach in the exchange), combatForce.ts (Force reach, Push and Pull, area shapes). Tests: tests/m9/distances.test.ts. Every number is invented unless marked.
+
+### Bands
+- **Five bands, relative to the player only** (no NPC-to-NPC map): engaged (blade reach), close (a few steps), short (across a room, ~10-20 m), medium (across a hangar, ~20-50 m), long (beyond).
+- Each opponent sits in one band. A squad holds a band together and splits when its melee members advance.
+- A fighter with no band (fights saved before bands; fighters built outside a fight) plays exactly as before: it reaches and is reached, with no range term.
+
+### Starting bands
+- A duel starts at close; a squad at short; an ambush sprung on the player at close.
+- The narrator's `ranges` words on combatStarted override: "troopers at short in cover; the Sith close; one behind you". A foe "behind you" or "on the flank" is a flanker.
+
+### Movement
+Each exchange begins with a movement phase: the player's move, then each opponent's.
+
+- **One band an exchange.** Melee foes close one band; shooters hold, closing only when out of their weapon's reach. A knocked-down foe does not move.
+- **The player's auto-move.** With nobody engaged and the target out of the weapon's reach, the player closes one band on the target (a shooter only when out of range).
+- **Advancing** brings the target's group nearer. Into blade reach comes only the target; the rest of the group stop at close.
+- **Retreating** moves every foe a band farther. Leaving blade reach gives the engaged melee foe a free strike: the exchange is its strike, and it does not also follow that exchange.
+- **Force Speed and Force Jump** cover two bands, at their base Force load. Jump clears difficult ground, and "onto" a height within its reach (engaged to medium) takes that height's position.
+- **Difficult ground** (debris, ice, rubble, fallen timber, uneven ground): a band step takes two exchanges.
+- **Slippery ground:** a step across it rolls the tag's own hazard chance (the existing hazard rules).
+- **Push, Pull and Repulse:**
+  - A Push throws its target a band away; a strong Push (heavy or all-out effort) two.
+  - A Pull drags its target a band nearer. It rolls Telekinesis, with the Push's opening, and a barrier stops it as it stops a Push.
+  - Repulse knocks every foe it beats back a band.
+  - Any of these moves the foe out of its cover and off its height.
+
+### Reach
+**Weapons** (modifier by band; "-" = out of reach):
+
+| | Engaged | Close | Short | Medium | Long |
+|---|---|---|---|---|---|
+| Lightsaber, melee, unarmed | 0 | - | - | - | - |
+| Pistol (blaster or slug), scatter gun | -2 | 0 | 0 | -2 | - |
+| Rifle (blaster or slug), heavy blaster | -2 | 0 | 0 | 0 | -2 |
+
+- The -2 at engaged is a shooter firing in melee. The roll names the term ("medium range -2", "firing in melee -2").
+- **Within reach.** The exchange is fought with the target when either side reaches the other; else with the nearest foe who can fight; with nobody in reach, a closing exchange with no rolls.
+- **Striking.** A side strikes only within its weapon's reach. A blade that cannot reach presses forward but the track holds at the strike until it does. A redirect sends bolts back at any band, at the nearest shooter who can fire.
+- **Numbers.** An extra attacker counts only when it can attack the player this exchange (in its weapon's reach, not knocked down).
+- **The volley** (D-717's 4+ bolts) counts every shooter who can fire at the player, at any band.
+- **Deflection** takes no range penalty.
+
+**The Force** (modifier by band):
+
+| | Engaged | Close | Short | Medium | Long |
+|---|---|---|---|---|---|
+| Push, Pull, grip (Crush, Wound), a Force throw, a barrier on a foe | 0 | 0 | 0 | -2 | - |
+| Choke, lightning, mind tricks, the bubble trap | 0 | 0 | 0 | - | - |
+| Saber throw (its arc takes only foes in reach) | 0 | 0 | 0 | -2 | - |
+
+- Out of reach the step is dropped with its reason ("out of reach: Trooper is at medium range; Force choke reaches close and short range"): no roll, no load.
+
+**Area applications:**
+- **A cone** (Force Wave, Shockwave, Blast, Wind, Bellow, Scream): every foe at engaged and close in front. A flanker is missed.
+- **All round** (Repulse, Burst): every foe at engaged and close.
+- **Force Destruction** reaches short, in front.
+- **Chain Lightning** strikes its target (to short) and jumps to every foe within a band of one already struck.
+- An area aims at the nearest foe in its area when the target is outside it.
+
+**Shields:** a raised or readied barrier faces one way, and a flanker's attack passes it; a bubble covers all round. The reflex reaches for the bubble against a flanker.
+
+### Area applications knock a group down (ruling on m9-playtest8b)
+- **Knock-down:** each foe a wave beats is knocked down as well as taking the impact. It loses its next attack (no strike, no numbers, no bolts, no move) for one exchange. When the target itself held, the knocked-down foes give the Push's opening once.
+- **The impact's severity** grows with the user's strength (the base technique's level): 2 from 50, 3 from 80, with the application's own as the floor.
+- **Cost:** the load x (1 + 0.15 per foe in the area past the first, to 6 foes). It was 0.3.
+
+### Terrain in bands
+- **Placement.** Each fight's terrain tags are placed in bands from the narrator's words, else by the tag's default: crates close; cover close and at short; machinery close and short; furniture engaged to short; high ground and ledges at medium; floating platforms short and medium; everything else across every band.
+- **Cover** belongs to the shooter who starts behind it (the player's: cover at hand, engaged or close). It gives its +2 against ranged fire and blocks lightning and thrown objects (D-192) until the shooter is engaged (moved round), moves, is thrown, or the cover is broken. A Force throw stopped by it, or a Push landing on the foe behind it, smashes it.
+- **Positions** belong to a band.
+  - A shooter that starts on a height holds its position.
+  - The player's take-position maneuver finds one only within reach (engaged or close) when the place has positions farther off. A place with none keeps the old footing advantage.
+- **Throwables:** a Force throw takes objects lying at close or short (a place's own furniture, never placed, is at hand).
+
+### Display and narration
+- **The Tactics card** shows each foe's band and cover ("2 Line troopers at short range, in cover; Darth Vexis at close"), the player's cover and the terrain by band. A Move row offers Close in, Back off, Force Speed in and Leap to the height.
+- **Typed words** move too: "fall back", "with Force speed", "leap onto the catwalk". An advance with a blow named stays a strike, and the strike closes the distance itself.
+- **The narrator's block** gives the distances, the terrain by band and the rule: blades only engaged, no shot beyond a weapon's reach.
+- **The check** (`rangeWrong`) flags melee contact told with a foe never engaged in the passage, and a shot told from out of reach.

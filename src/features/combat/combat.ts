@@ -21,6 +21,8 @@ export const pendingFightSchema = z.object({
   sparringMode: z.enum(SPARRING_MODES).nullable().default(null),
   /** Opponents who want the player alive (D-260): they subdue when their loadout can (D-262). Absent on older saves. */
   wantAlive: z.array(z.string()).default([]),
+  /** The narrator's setup in words (m9-distances, D-721): who stands where and where the terrain lies ("troopers at short in cover"). */
+  ranges: z.string().max(200).nullable().optional(),
 });
 export type PendingFight = z.infer<typeof pendingFightSchema>;
 
@@ -55,6 +57,8 @@ export const activeFightSchema = z.object({
     /** Cover for ranged fighters and a Force-null bubble (D-192). Kept in the schema (D-216): a reload stripped them. */
     cover: z.boolean().default(false),
     forceNegated: z.boolean().default(false),
+    /** The terrain tags placed in bands (m9-distances, D-721). Kept in the schema (D-216). Absent on older saves: no bands. */
+    bandTerrain: z.record(z.string(), z.array(z.string())).optional(),
   }),
   duel: z.any(),
   /** Sequence state: pattern uses and the remaining throwable objects (D-146). */

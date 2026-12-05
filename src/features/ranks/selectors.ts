@@ -6,7 +6,7 @@ import { archetypeDef } from '../../data/archetypes';
 import { TALENT_ROLL_ORDERS } from '../../data/npcGen.config';
 import { factionAtWar, sithSideAt } from '../../data/wars';
 import { KNIGHT_TRIALS, RANK_BY_ID, ranksForPath } from '../../data/rankMinimums';
-import { COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, TRIALS, type TrialId } from '../../data/ranks.config';
+import { ASSUMED_STANDING, COUNCIL_SEAT, MASTER_APPROVAL, SELECTION, TAKE_PADAWAN_AGE, TRIALS, type TrialId } from '../../data/ranks.config';
 import { DAYS_PER_YEAR } from '../../engine/calendar';
 import { FORM_IDS, SKILL_BY_ID, TALENT_DOMAINS } from '../../data/skills';
 import { ageFromTraining, speciesDef, trainingAge } from '../../data/species';
@@ -96,7 +96,7 @@ const popKey = (seed: string, age: number, size: number, rank: string, today: nu
  * against Guardians, whose forms are higher): a Knight or Master among their own archetype; everyone else among Guardians as before
  * (an Initiate's selection and a Padawan's record are tuned on that population).
  */
-const populationArchetype = (s: GameState, rank: string): string => (s.character.path === 'jedi' && (rank === 'knight' || rank === 'master') && s.character.archetype.startsWith('jedi') ? s.character.archetype : 'jediGuardian');
+const populationArchetype = (s: GameState, rank: string): string => (s.character.path === 'jedi' && (rank === 'padawan' || rank === 'knight' || rank === 'master') && s.character.archetype.startsWith('jedi') ? s.character.archetype : 'jediGuardian');
 
 /** The same population with each member's form and Force parts (m9-padawan-tune D-609: strength by a master's field level). */
 export function initiatePopulationDetail(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0, archetype = 'jediGuardian'): PopulationMember[] {
@@ -166,7 +166,15 @@ export function selectStanding(s: GameState, size?: number): number {
   const quiz = s.character.path === 'jedi' ? selectFormativeStanding(s, 'order') * QUIZ_ORDER_STANDING : 0;
   // And what missions earned (m9-missions B9: up with success, down with failure; clamped in the duty record).
   const missions = s.duty?.record?.standing ?? 0;
-  return Math.max(0, standing({ percentile: selectSkillPercentile(s, size), deeds: selectDeedCount(s), relationships: selectSeniorRelationships(s) }) - (s.ranks.reputationPenalty ?? 0) + quiz + missions);
+  // And the life before play a created Knight or Master brings (D-721).
+  return Math.max(0, standing({ percentile: selectSkillPercentile(s, size), deeds: selectDeedCount(s), relationships: selectSeniorRelationships(s) }) - (s.ranks.reputationPenalty ?? 0) + quiz + missions + (s.ranks.priorStanding ?? 0));
+}
+
+/** The standing a Jedi created at this rank starts at (D-721), or null when none is assumed (other ranks and paths). */
+export function assumedStandingFor(path: string, rank: string, archetype: string): number | null {
+  if (path !== 'jedi') return null;
+  const a = ASSUMED_STANDING[rank];
+  return a ? (a.byArchetype?.[archetype] ?? a.base) : null;
 }
 
 export { covertDiscoveryChance } from './rules';

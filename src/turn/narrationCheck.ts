@@ -11,12 +11,15 @@
 // weapon nobody carries, and a fighter who stands on a leg that is gone or uses an arm that is gone.
 import { NARRATION_FALLBACK } from '../data/combat.config';
 import { partText } from '../engine/duel';
+import { reachesBand } from '../engine/bands';
+import { BAND_TEXT, type Band } from '../data/bands.config';
+import type { WeaponKind } from '../data/health.config';
 import { combatFacts, playerShotNotReached, type CombatFacts, type HitFact } from './combatFacts';
 import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled' | 'rangeWrong';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -451,6 +454,55 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
     if (where && !where.test(lower)) out.push({ kind: 'woundOmitted', text: `#${h.n} HIT ${h.targetName} (${h.part.replace(/([A-Z])/g, ' $1').toLowerCase()}, ${h.severed ? 'severed' : `${h.severity} wound`}): the narration left this wound out; narrate it where and as severe as listed`, sentence: '' });
   }
   out.push(...intentIssues(narrative, c, facts));
+  out.push(...rangeIssues(narrative, c));
+  return out;
+}
+
+/** Blade or body contact (m9-distances, D-721): only with a foe engaged. */
+const MELEE_CONTACT = /\b(?:slash\w*|hack\w*|cleav\w*|carv\w*|stab\w*|impal\w*|lock\w* blades|blades? (?:lock|clash|meet|met|cross)\w*|kick\w*|punch\w*|grappl\w*|headbutt\w*|tackl\w*|elbow\w* (?:him|her|it|them)|(?:saber|blade|lightsaber) (?:bites|sears|slices|cuts) (?:into|through))\b/i;
+/** Words that make a clause something other than contact: closing in, a shot or bolt, the Force, a throw. */
+const NOT_CONTACT = /\b(?:toward|towards|closing|close the|closes|charg\w*|rush\w*|advanc\w*|leap\w*|across|bolts?|shots?|blasts?|blaster|fires?|fired|the force|push\w*|throw\w*|hurl\w*|deflect\w*)\b/i;
+/** A shot fired. */
+const FIRES = /\b(?:fires?|fired|firing|shoots?|shot at|opens? fire|loos\w+ (?:a )?(?:bolt|shot|volley))\b/i;
+
+/**
+ * Range bands in prose (m9-distances, D-721; brief F): melee contact narrated with a foe who was never engaged in this passage, and a shot
+ * narrated from a foe (or by the player) whose weapon never reached in it. Only for foes with a band; conservative like the other rules.
+ */
+export function rangeIssues(narrative: string, c: CombatDraft): NarrationIssue[] {
+  const out: NarrationIssue[] = [];
+  const pc = c.fighters[0];
+  const foes = c.fighters.filter((f) => f.id !== 'pc' && f.band !== undefined);
+  if (!pc || !foes.length) return out;
+  const bandsOf = (id: string): Band[] => [...new Set([c.fighters.find((f) => f.id === id)?.band as Band, ...c.narrate.filter((r) => r.targetId === id && r.band).map((r) => r.band!)])].filter(Boolean);
+  const nameRe = (f: (typeof foes)[number]): RegExp => {
+    const first = f.name.split(/\s+/)[0]!;
+    const alts = [f.name, ...(!f.minion && first.length >= 4 ? [first] : [])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp(`\\b(?:${alts.join('|')})\\b`, 'i');
+  };
+  for (const s of sentencesOf(narrative)) {
+    for (const cl of clausesOf(s)) {
+      if (NEGATED.test(cl) || ATTEMPT_WORDS.test(cl)) continue;
+      for (const f of foes) {
+        const m = nameRe(f).exec(cl);
+        if (!m) continue;
+        const seen = bandsOf(f.id);
+        if (MELEE_CONTACT.test(cl) && !NOT_CONTACT.test(cl) && !seen.includes('engaged')) {
+          out.push({ kind: 'rangeWrong', text: `${f.name} was never in blade reach in this passage (at ${BAND_TEXT[(f.band as Band) ?? 'close']}): no blade, blow or grapple touches them; tell the distance being closed, a shot or the Force instead`, sentence: s });
+          break;
+        }
+        const fire = FIRES.exec(cl);
+        if (!fire) continue;
+        // The foe fires when its name comes before the verb; else the player fires at it.
+        const shooter: { name: string; weapon: string } = m.index < fire.index ? { name: f.name, weapon: f.weapon } : { name: pc.name, weapon: pc.weapon };
+        const ranged = !['unarmed', 'melee', 'lightsaber', 'trainingSaber'].includes(shooter.weapon);
+        if (ranged && !seen.some((b) => reachesBand(shooter.weapon as WeaponKind, b))) {
+          out.push({ kind: 'rangeWrong', text: `${shooter.name}'s ${shooter.weapon.replace(/([A-Z])/g, ' $1').toLowerCase()} cannot reach ${shooter.name === f.name ? pc.name : f.name} at ${BAND_TEXT[(f.band as Band) ?? 'long']} in this passage: no shot is fired across that distance`, sentence: s });
+          break;
+        }
+      }
+    }
+  }
   return out;
 }
 

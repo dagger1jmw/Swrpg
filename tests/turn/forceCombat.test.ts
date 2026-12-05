@@ -36,10 +36,11 @@ function setup(steps: FixtureStep[]) {
 
 /** The dev Knight at 50 (D-178) in a forest fight with 6 B1s that has already begun. */
 async function knightVsB1(deps: TurnDeps, seed: string): Promise<Session> {
-  // B1 droids exist only in their era (D-213): the Clone Wars.
+  // B1 droids exist only in their era (D-213): the Clone Wars. In blade reach from the start (m9-distances, D-721: a squad starts at
+  // short by default, where the strike step could not land).
   const input = testStartInput({ name: 'Test knight', rank: 'knight', age: 50, startDate: CLONE_WARS_DATE, startSecond: DEFAULT_START_SECOND });
   const c = await createCampaign(REGISTRY, createMemoryStorage(), input, { campaignId: `c-${seed}`, branchId: 'b' }, seed);
-  const pending = applyEvents(REGISTRY, c.state, [{ type: 'combatStarted', opponentRefs: [], minionGroups: [{ kind: 'battleDroid', count: 6 }], stakes: 'lethal', terrainTags: ['fallenTimber'] }], { source: 'ai' }).state;
+  const pending = applyEvents(REGISTRY, c.state, [{ type: 'combatStarted', opponentRefs: [], minionGroups: [{ kind: 'battleDroid', count: 6 }], stakes: 'lethal', terrainTags: ['fallenTimber'], ranges: 'the battle droids engaged, in blade reach' }], { source: 'ai' }).state;
   const s: Session = { state: pending, history: [], campaign: c.campaign };
   return (await playTurn(deps, s, beat('narrate'))).session;
 }

@@ -23,7 +23,9 @@ import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../.
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
 import { FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
-import { cannotDuel, cannotStandText, disengageContest, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
+import { beatAfter, cannotDuel, cannotStandText, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
+import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
+import { MOVE_KINDS, MOVE_VIA, type MoveKind, type MoveVia } from '../../data/bands.config';
 import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
 import { nextFloat, nextInt, type RngState } from '../../engine/rng';
@@ -168,7 +170,14 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   // Lore ruling 3 (25 Nov 2026): against a Master-level foe a plan that holds lets the character win.
   const winning = surprise !== 'B' && spec.stakes !== 'spar' ? spec.opponentRefs.filter((id) => selectPlanWins(s, id)) : [];
   for (const id of winning) notes.push(`the plan against ${selectNpc(s, id)!.name} holds: prepared, the character can win`);
-  const fightOpps = winning.length ? sparOpps.map((o) => (winning.includes(o.id) ? { ...o, aboveBar: false } : o)) : sparOpps;
+  const fightOpps0 = winning.length ? sparOpps.map((o) => (winning.includes(o.id) ? { ...o, aboveBar: false } : o)) : sparOpps;
+  // Range bands (m9-distances, D-721): the narrator's setup words place who stands where; else a duel at close, a squad at short, an
+  // ambush by the narrator's setup. Every opponent starts in a band (a spar too: partners face each other a few steps apart).
+  const setup = setupBands(spec.ranges ?? null, fightOpps0.map((o) => ({ id: o.id, name: o.name, kind: meta[o.id]?.minionKind ?? null })));
+  const bandTerrain = placeTerrain(spec.terrainTags, spec.ranges ?? null);
+  // Shooters that start behind cover or on a height hold them (D-721); the player has cover at hand when it lies engaged or close.
+  const fightOpps = fightOpps0.map((o) => startCover({ ...o, band: startingBand(o, { surprise, ...(setup.bands[o.id] ? { placed: setup.bands[o.id] } : {}) }), ...(setup.flank.has(o.id) ? { flank: true } : {}) }, false, bandTerrain));
+  player = startCover(player, true, bandTerrain);
   // Throwable objects: a seeded supply per terrain tag (D-146).
   const objects: Record<string, number> = {};
   const objectSizes: Record<string, ObjectSize> = {};
@@ -208,7 +217,7 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     stakes: spec.stakes,
     sparring,
     terrainTags: spec.terrainTags,
-    ctx: { ...ctx, situations: [...ctx.situations], hazards: ctx.hazards ?? [], positionAttempt: ctx.positionAttempt ?? 0, hazardEvery: ctx.hazardEvery ?? null, cover: ctx.cover ?? false, forceNegated: ctx.forceNegated ?? false },
+    ctx: { ...ctx, situations: [...ctx.situations], hazards: ctx.hazards ?? [], positionAttempt: ctx.positionAttempt ?? 0, hazardEvery: ctx.hazardEvery ?? null, cover: ctx.cover ?? false, forceNegated: ctx.forceNegated ?? false, bandTerrain },
     duel,
     patternUses: {},
     objects,
@@ -603,6 +612,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         wantAliveRefs: z.array(z.string()).max(6).optional(),
         // A battle between ships, in plain words (m8-ship-battles, D-517): one field, so the response schema stays under its cap.
         ships: z.string().max(200).optional(),
+        // Who stands where, in plain words (m9-distances, D-721): one field, read by the code.
+        ranges: z.string().max(200).optional(),
       }),
       sources: ['ai', 'engine'],
       narrative: (s) => s.combat.active === null && s.combat.pending === null,
@@ -655,6 +666,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           engagedElsewhere: (e['engagedElsewhereRefs'] as string[] | undefined) ?? [],
           sparringMode: decided.stakes === 'spar' && e['stakes'] === 'spar' ? ((e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null) : null,
           wantAlive: ((e['wantAliveRefs'] as string[] | undefined) ?? []).filter((r) => opponentRefs.includes(r)),
+          ...(typeof e['ranges'] === 'string' && e['ranges'].trim() ? { ranges: e['ranges'].trim().slice(0, 200) } : {}),
         });
         return { slice: { ...slice, pending }, notes: [...notes, 'fight deferred to the next turn (D-29)'], ...(unread.length ? { emit: unread } : {}) };
       },
@@ -867,7 +879,12 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         // posture / clarify: natural combat words read from the player's text, or a question back when none (D-179).
         // A stance is a setting, not an action (D-182): stanceSet, outside the turn.
         // acceptTruce: the player accepts the narrator's truce offer (D-181). target: a setting now (targetSet, D-182).
-        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession']),
+        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move']),
+        /** move (m9-distances, D-721): close one band on the target, back off one from everyone, or hold; by foot, Force Speed or Force Jump. */
+        move: z.enum(MOVE_KINDS).optional(),
+        via: z.enum(MOVE_VIA).optional(),
+        /** move: a Force Jump onto a height (a catwalk, a ledge) within its reach. */
+        onto: z.boolean().optional(),
         /** posture: a take-position attempt (D-179). */
         position: z.boolean().optional(),
         /** posture: defend wording ("parry", "stand my ground"): the defend action (m9-fix-parry). */
@@ -1031,6 +1048,21 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           const seqNotes = [...incomplete, ...r.lines];
           const nextActive = { ...active, patternUses: r.state.patternUses, objects: r.state.objects };
           const settled = settle({ ...slice, active: nextActive }, s, nextActive, before, r.state.duel, ...beatFor(duel, r.state.duel, 'sequence', r.lines), seqNotes);
+          return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
+        } else if (action === 'move') {
+          // Moving between bands (m9-distances, D-721): one exchange with the player's move; Force Speed and Jump need the ability.
+          let via = (e['via'] as MoveVia | undefined) ?? 'run';
+          const ability = via === 'speed' ? 'forceSpeed' : via === 'jump' ? 'forceJump' : null;
+          if (ability && selectLevelExact(s, ability) < 1) {
+            notes.push(`${UNKNOWN_PREFIX}${ability === 'forceSpeed' ? 'Force Speed' : 'Force Jump'}: moving on foot`);
+            via = 'run';
+          }
+          const kind = (e['move'] as MoveKind | undefined) ?? 'advance';
+          duel = resolveExchange(duel, ctxD, day, { move: { kind, via, ...(e['onto'] === true && via === 'jump' ? { onto: true } : {}) } });
+          const last = duel.log[duel.log.length - 1];
+          if (last) notes.push(...last.notes);
+          active = { ...active, patternUses: usePattern(active.patternUses, `move:${kind}`) };
+          const settled = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
           return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
         } else if (action === 'fightOn') mode = 'fightOn';
         else if (action === 'resolve') mode = 'toEnd';

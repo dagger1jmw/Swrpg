@@ -195,3 +195,18 @@ export const SPEECH_LINE = 'Words alone do not stop a fight. To end it: Disengag
 
 /** Words that mean "go on as before" (Continue; in a sparring session, play the bout out). */
 export const CONTINUE_WORDS: readonly string[] = ['continue', 'keep fighting', 'fight on', 'keep going', 'carry on', 'go on'];
+
+/**
+ * Moving between range bands in the player's words (m9-distances, D-721): closing on the target, backing off, Force Speed, a Force leap and
+ * a leap onto a height. Whole words and phrases, lower case.
+ */
+export const MOVE_WORDS = {
+  advance: ['close in', 'close the distance', 'close on', 'closing in', 'charge', 'charges', 'rush', 'rush in', 'advance', 'advances', 'move in', 'step in', 'get in close', 'press forward', 'close the gap'],
+  retreat: ['fall back', 'falls back', 'back off', 'back away', 'backs away', 'retreat', 'retreats', 'step back', 'steps back', 'get some distance', 'open the distance', 'pull back', 'withdraw a few', 'put distance', 'leap back', 'leaps back', 'jump back', 'jumps back', 'spring back', 'springs back', 'flip back', 'flips back'],
+  /** A leap that dodges in place is no move. */
+  inPlace: ['aside', 'out of the way', 'over the strike', 'over the blade', 'over the sweep', 'dodge', 'dodges'],
+  speed: ['force speed', 'with speed', 'in a blur', 'blur of speed', 'force-enhanced speed', 'force dash'],
+  jump: ['leap', 'leaps', 'leaping', 'jump', 'jumps', 'jumping', 'vault', 'vaults', 'spring onto', 'force jump', 'force leap'],
+  onto: ['onto', 'up to the', 'up onto', 'on top of'],
+} as const;
+

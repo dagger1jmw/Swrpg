@@ -3,6 +3,7 @@
 // each with a size class (Force load and hazard damage) and a per-fight supply seeded from the tag.
 import type { HazardType } from './health.config';
 import type { MatchupSituation } from './formMatchups';
+import type { Band } from './bands.config';
 
 export const OBJECT_SIZES = ['small', 'medium', 'large'] as const;
 export type ObjectSize = (typeof OBJECT_SIZES)[number];
@@ -35,6 +36,13 @@ export interface TerrainTag {
   cover?: boolean;
   /** A Force-null bubble (ysalamiri, D-192): no Force use works. */
   forceNegation?: boolean;
+  /** Difficult ground (m9-distances, D-721): a band step into or out of it takes two exchanges' movement (debris, ice, rubble). */
+  difficult?: boolean;
+  /**
+   * Where the tag lies when the narrator does not place it (m9-distances, D-721; invented): crates close, cover close and at short, a height
+   * at medium, debris and rough ground across every band. Absent = every band (the whole place).
+   */
+  bands?: readonly Band[];
 }
 
 export const TERRAIN_TAGS: readonly TerrainTag[] = [
@@ -42,23 +50,23 @@ export const TERRAIN_TAGS: readonly TerrainTag[] = [
   { id: 'flatFloor', label: 'flat floor', hazard: { chance: 0.005, severity: 1, type: 'fall', note: 'turns an ankle, pulls a muscle or takes a bruise', minorOnly: true } },
   { id: 'confined', label: 'confined space', situation: 'confined' },
   { id: 'open', label: 'open ground', situation: 'openTerrain' },
-  { id: 'unevenGround', label: 'uneven ground', footing: -1, hazard: { chance: 0.03, severity: 1, type: 'fall' } },
-  { id: 'slippery', label: 'slippery surface', footing: -1, hazard: { chance: 0.05, severity: 1, type: 'fall' }, positionAttempt: -1 },
-  { id: 'ledge', label: 'ledges and drops', position: 2, hazard: { chance: 0.04, severity: 2, type: 'fall' } },
-  { id: 'floatingPlatforms', label: 'floating platforms', footing: -1, position: 2, hazard: { chance: 0.06, severity: 3, type: 'fall' } },
-  { id: 'highGround', label: 'high ground', position: 2 },
-  { id: 'cover', label: 'cover', position: 1, cover: true },
+  { id: 'unevenGround', label: 'uneven ground', footing: -1, hazard: { chance: 0.03, severity: 1, type: 'fall' }, difficult: true },
+  { id: 'slippery', label: 'slippery surface', footing: -1, hazard: { chance: 0.05, severity: 1, type: 'fall' }, positionAttempt: -1, difficult: true },
+  { id: 'ledge', label: 'ledges and drops', position: 2, hazard: { chance: 0.04, severity: 2, type: 'fall' }, bands: ['medium'] },
+  { id: 'floatingPlatforms', label: 'floating platforms', footing: -1, position: 2, hazard: { chance: 0.06, severity: 3, type: 'fall' }, bands: ['short', 'medium'] },
+  { id: 'highGround', label: 'high ground', position: 2, bands: ['medium'] },
+  { id: 'cover', label: 'cover', position: 1, cover: true, bands: ['close', 'short'] },
   { id: 'zeroGravity', label: 'zero gravity', situation: 'zeroGravity', footing: -1 },
-  { id: 'looseRock', label: 'loose rock', objects: { size: 'small', supply: [3, 6] }, hazard: { chance: 0.02, severity: 1, type: 'fall' } },
-  { id: 'debris', label: 'debris', objects: { size: 'medium', supply: [2, 4] } },
+  { id: 'looseRock', label: 'loose rock', objects: { size: 'small', supply: [3, 6] }, hazard: { chance: 0.02, severity: 1, type: 'fall' }, difficult: true },
+  { id: 'debris', label: 'debris', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
   /** Forests, jungles, swamps (Jared, D-180 follow-up): logs and heavy branches to throw; supply like debris. */
   /** Ice fields, glaciers, Ilum's caves, Hoth (Jared, D-184): chunks of ice to throw. */
-  { id: 'iceChunks', label: 'chunks of ice', objects: { size: 'medium', supply: [2, 5] } },
-  { id: 'fallenTimber', label: 'fallen branches and logs', objects: { size: 'medium', supply: [2, 4] } },
-  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true },
-  { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] } },
+  { id: 'iceChunks', label: 'chunks of ice', objects: { size: 'medium', supply: [2, 5] }, difficult: true },
+  { id: 'fallenTimber', label: 'fallen branches and logs', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
+  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true, bands: ['close'] },
+  { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] }, bands: ['close', 'short'] },
   /** Furniture and fittings in a building, a room, a station or a ship (m9-playtest8 item 3, D-719): chairs, benches, tables. Invented. */
-  { id: 'furniture', label: 'furniture and fittings', objects: { size: 'medium', supply: [2, 4] } },
+  { id: 'furniture', label: 'furniture and fittings', objects: { size: 'medium', supply: [2, 4] }, bands: ['engaged', 'close', 'short'] },
   /** Ysalamiri in the area (D-192; Characters_14, Thrawn): a bubble where the Force cannot be used. */
   { id: 'ysalamiri', label: 'ysalamiri (a Force-null bubble)', forceNegation: true },
   { id: 'fire', label: 'fire', hazard: { chance: 0.03, severity: 2, type: 'fire' } },

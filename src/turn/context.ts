@@ -594,6 +594,9 @@ export function describeCombat(c: CombatDraft): string[] {
   const facts = combatFacts(c);
   const lines = [`COMBAT ${c.fightId}${c.started ? ' (the fight begins now)' : ''}: the outcome list. Narrate these exchanges in order, nothing more and nothing different.`];
   lines.push(`Weapons (the only ones in this fight): ${c.fighters.map((f) => `${f.name}: ${f.weaponName ? `an ${f.weaponName}, ` : ''}${weaponText(f.weapon)}${f.bladeColor ? `, ${f.bladeColor} blade` : ''}${f.form ? ` (${SKILL_BY_ID.get(f.form)?.name ?? f.form})` : ''}`).join('; ')}.`);
+  // Range bands (m9-distances, D-721): who stands where, and the terrain by band. Melee only engaged; a shot only within reach.
+  if (c.bands) lines.push(`Distances from ${c.fighters[0]?.name ?? 'the player character'} (engaged = blade reach; close = a few steps; short = across a room, 10-20 m; medium = across a hangar, 20-50 m; long = beyond): ${c.bands}. Blades, blows and grapples only with a foe engaged; a foe farther off is reached by moving, a shot or the Force. Nobody fires beyond their weapon's reach.`);
+  if (c.terrainBands) lines.push(`Terrain by band: ${c.terrainBands}.`);
   // Armor as the engine has it (D-216; pass 2 gave an unarmored Jedi "your armor"): nobody wears what is not listed.
   if (c.fighters.some((f) => f.armor !== undefined)) lines.push(`Armor (the only armor in this fight): ${c.fighters.map((f) => `${f.name}: ${!f.armor || f.armor === 'none' ? 'none' : `${f.armorName ? `${f.armorName}, ` : ''}${f.armor}${f.saberResistant ? ' (saber-resistant: a lightsaber does not cut through it easily)' : ''}`}`).join('; ')}.`);
   // Strike intent (D-260): what each opponent is trying to do; the hits in the list already follow it.

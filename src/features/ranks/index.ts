@@ -31,6 +31,7 @@ import { selectCharacter } from '../character/selectors';
 import type { SpeciesId } from '../../data/entities.config';
 import { covertEscalation, initiateFirstTest, NO_RECORD, paceMilestonesDue, retakeWaitDays, rollTrial, selectionChance, trialRollLine, trialsHeldUntil } from './rules';
 import {
+  assumedStandingFor,
   selectAheadYears,
   selectBypassUnmet,
   selectCouncilSeatUnmet,
@@ -44,6 +45,9 @@ import {
   selectStanding,
   selectTrialBlock,
 } from './selectors';
+
+/** The seed of the population a created Knight's or Master's prior standing is measured against (D-721): one for every campaign. */
+const PRIOR_SEED = 'assumed-standing';
 
 /** The warning before the Council of Reassignment comes this many years before its age (A9, D-599; invented). */
 const CORPS_WARNING_YEARS = 1;
@@ -95,6 +99,24 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
      * requirement (selectPromotionCheck) and applies it when met; otherwise the proposal is rejected and logged with the
      * unmet requirements (test 7).
      */
+    /**
+     * Engine, at creation (m9-distances H, D-721): a Jedi created as a Knight or Master brings the standing of a life before play. The gap
+     * between the rank's assumed standing and the formula's value now is kept as prior standing, so the start reads the assumed value.
+     */
+    priorStandingSet: {
+      schema: z.object({ type: z.literal('priorStandingSet') }),
+      sources: ['engine'],
+      handle: (slice, _e, ctx) => {
+        const s = ctx.state;
+        const target = assumedStandingFor(s.character.path, slice.rank, s.character.archetype);
+        if (target === null || slice.since !== null) return { reject: 'only a Jedi created as a Knight or Master brings assumed standing' };
+        // Against one shared seeded population (PRIOR_SEED), cached across campaigns: a campaign's own costs about a third of a second to
+        // build, and the prior is an assumed value; the start reads the rank's value within the two samples' difference (under a point).
+        const formula = selectStanding({ ...s, meta: { ...s.meta, campaignId: PRIOR_SEED }, ranks: { ...slice, priorStanding: 0 } });
+        const prior = Math.max(0, target - formula);
+        return { slice: { ...slice, priorStanding: prior }, notes: [`assumed standing from the life before play: ${target} (formula ${formula.toFixed(1)}, prior ${prior.toFixed(1)})`] };
+      },
+    },
     promotionProposed: {
       schema: z.object({ type: z.literal('promotionProposed'), rank: z.enum(RANK_IDS), reason: z.string().max(200).optional() }),
       sources: ['ai', 'player'],

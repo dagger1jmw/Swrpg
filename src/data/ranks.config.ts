@@ -124,6 +124,16 @@ export const SERVICE_CORPS = ['agricultural', 'medical', 'educational', 'explora
 
 /** Standing S, 0-100 (ranks.md §1): 50% skill percentile, 30% deeds, 20% relationships with Knights and Masters. */
 export const STANDING_WEIGHTS = { percentile: 0.5, deeds: 0.3, relationships: 0.2 } as const;
+/**
+ * A created Knight's or Master's assumed standing (m9-distances H, Jared's ruling on m9-playtest8b; D-721; invented): the life before play
+ * brings deeds and relationships the formula cannot see, so a Jedi created at the rank starts at a typical value for it, not the bare
+ * formula's (5 for the test Knight). By rank, with an archetype's own value where it differs (none yet). The gap at creation is kept as
+ * the prior standing, so everything earned in play adds to it.
+ */
+export const ASSUMED_STANDING: Readonly<Record<string, { base: number; byArchetype?: Readonly<Record<string, number>> }>> = {
+  knight: { base: 30 },
+  master: { base: 50 },
+};
 /** Each engine-set deed flag is worth this much of the deeds score, to 100 at DEEDS_PAST.from deeds (design default, D-424). */
 export const DEED_POINTS = 20;
 /**

@@ -28,10 +28,12 @@ import { applyDamage, damageOf, hazardDamage, rollLocation, severityOf } from '.
 import { applyForceLoad, forceLoadPerUse, rollCollapse } from './forceMeter';
 import { basicRoll, dcForRating, rollLine, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
-import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, isRanged, settleEnd, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
+import { cannotDuel, currentTarget, damageFighter, inCover, leavesPlace, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, settleEnd, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
+import { AREA_SEVERITY_AT, BAND_TEXT, type Band } from '../data/bands.config';
+import { areaFoes, bandIndex, forceBandMod, pushBands, stepBand } from './bands';
 import { auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
@@ -65,8 +67,8 @@ export function combatIntegration(level: number, ci: number, niman = false): Com
  * The combat Force actions. The shields (D-716; engine/forceDefense.ts): raise a barrier or a protection bubble around oneself,
  * hold a foe back with a barrier, seal a foe in a bubble (the trap), or ready a reaction (a standing order).
  */
-export type ForceActionKind = 'push' | 'choke' | 'lightning' | 'throw' | 'mindTrick' | 'saberThrow' | 'recall' | 'barrier' | 'bubble' | 'holdBack' | 'trap' | 'ready';
-export const FORCE_ACTION_KINDS: readonly ForceActionKind[] = ['push', 'choke', 'lightning', 'throw', 'mindTrick', 'saberThrow', 'recall', 'barrier', 'bubble', 'holdBack', 'trap', 'ready'];
+export type ForceActionKind = 'push' | 'pull' | 'choke' | 'lightning' | 'throw' | 'mindTrick' | 'saberThrow' | 'recall' | 'barrier' | 'bubble' | 'holdBack' | 'trap' | 'ready';
+export const FORCE_ACTION_KINDS: readonly ForceActionKind[] = ['push', 'pull', 'choke', 'lightning', 'throw', 'mindTrick', 'saberThrow', 'recall', 'barrier', 'bubble', 'holdBack', 'trap', 'ready'];
 /** The shield actions (D-716). */
 export const SHIELD_ACTIONS: readonly ForceActionKind[] = ['barrier', 'bubble', 'holdBack', 'trap', 'ready'];
 export const isShieldAction = (k: ForceActionKind): boolean => SHIELD_ACTIONS.includes(k);
@@ -74,9 +76,9 @@ export const isShieldAction = (k: ForceActionKind): boolean => SHIELD_ACTIONS.in
  * The skill each combat Force action rolls (the saber throw and the recall are telekinesis applications, D-193; the shields are Push
  * applications whose skill is Force Barrier, D-716).
  */
-export const FORCE_ACTION_ABILITY: Record<ForceActionKind, string> = { push: 'forcePush', choke: 'forceChoke', lightning: 'forceLightning', throw: 'telekinesis', mindTrick: 'mindTrick', saberThrow: 'telekinesis', recall: 'telekinesis', barrier: 'forceBarrier', bubble: 'forceBarrier', holdBack: 'forceBarrier', trap: 'forceBarrier', ready: 'forceBarrier' };
+export const FORCE_ACTION_ABILITY: Record<ForceActionKind, string> = { push: 'forcePush', pull: 'telekinesis', choke: 'forceChoke', lightning: 'forceLightning', throw: 'telekinesis', mindTrick: 'mindTrick', saberThrow: 'telekinesis', recall: 'telekinesis', barrier: 'forceBarrier', bubble: 'forceBarrier', holdBack: 'forceBarrier', trap: 'forceBarrier', ready: 'forceBarrier' };
 /** The resolution group of each combat Force action (D-192). The shields resolve in their own branch (D-716). */
-export const FORCE_ACTION_GROUP: Record<ForceActionKind, ForceGroup> = { push: 'avoidable', choke: 'grip', lightning: 'avoidable', throw: 'avoidable', mindTrick: 'mind', saberThrow: 'avoidable', recall: 'object', barrier: 'unopposed', bubble: 'unopposed', holdBack: 'unopposed', trap: 'unopposed', ready: 'unopposed' };
+export const FORCE_ACTION_GROUP: Record<ForceActionKind, ForceGroup> = { push: 'avoidable', pull: 'avoidable', choke: 'grip', lightning: 'avoidable', throw: 'avoidable', mindTrick: 'mind', saberThrow: 'avoidable', recall: 'object', barrier: 'unopposed', bubble: 'unopposed', holdBack: 'unopposed', trap: 'unopposed', ready: 'unopposed' };
 /** The shield power each shield action uses. */
 const SHIELD_OF: Partial<Record<ForceActionKind, ShieldPower>> = { barrier: 'barrier', bubble: 'bubble', holdBack: 'barrier', trap: 'bubble' };
 /** The load of raising each shield (its first round; health §2's scale, a Push 0.15; invented). */
@@ -85,9 +87,10 @@ const SHIELD_RAISE_LOAD: Partial<Record<ForceActionKind, number>> = { barrier: 0
 // ---------------------------------------------------------------- the contest (D-192)
 
 /** Why a Force use failed, as the engine decided it (the narrator explains failures only with these; D-192). */
-export type ForceOutcome = 'success' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut';
+export type ForceOutcome = 'success' | 'outOfRange' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut';
 export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   success: 'succeeds',
+  outOfRange: 'fails: out of reach (the target is too far away for it)',
   skillTooLow: 'fails: the roll fell short of the difficulty (the skill was not enough this time)',
   natural1: 'fails: a natural 1 (a slip of focus)',
   dodged: 'fails: the target saw it coming and dodged',
@@ -223,7 +226,7 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   // Avoidable: cover blocks lightning and thrown objects; a saber catches lightning; a Force user counters; else a dodge.
   if (t.inCover && (i.kind === 'lightning' || i.kind === 'throw')) return done('cover', null, null);
   // A Force attack meets the target's barrier first (D-717); resistance and the rest apply to whatever gets through.
-  if (i.barrier && (i.kind === 'push' || i.kind === 'lightning')) {
+  if (i.barrier && (i.kind === 'push' || i.kind === 'pull' || i.kind === 'lightning')) {
     let o: ShieldOutcome;
     [o, rng] = i.barrier(rng);
     if (o === 'held') return done('shielded', null, null);
@@ -251,7 +254,7 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
     return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
   }
   if (!t.canReact) return done('success', null, null);
-  [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense], named('Agility', t.agility));
+  [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' || i.kind === 'pull' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense], named('Agility', t.agility));
   return done(user.total >= resist.total ? 'success' : 'dodged', resist, 'dodge');
 }
 
@@ -287,7 +290,8 @@ export function forceTargetOf(f: Fighter, s: DuelState, ctx: DuelContext, attack
     forceResistance: f.forceResistance ?? 0,
     traits: f.forceTraits ?? [],
     bodySize: f.bodySize ?? 'humanoid',
-    inCover: ctx.cover === true && isRanged(f),
+    // Cover by band (D-721): an opponent shooting from a band with unbroken cover; the player with cover at hand.
+    inCover: inCover(f, f.id === s.a.id, ctx, s),
     canReact: s.surprise !== attacker && !f.out,
     saberLevel: hasSaber(f) ? fighterEffectiveLevel(f) : 0,
     ...(hasSaber(f) ? { saberTerms: fighterLevelTerms(f) } : {}),
@@ -461,7 +465,7 @@ function shieldActionContest(rng: RngState, input: ForceActionInput, user: Fight
  * The threat a Force attack is to a shield (D-716 as amended by D-717): Push and lightning. A thrown object or a thrown saber is
  * met by a catch, a cut or a dodge instead.
  */
-const FORCE_THREAT: Partial<Record<ForceActionKind, ThreatKind>> = { push: 'push', lightning: 'lightning' };
+const FORCE_THREAT: Partial<Record<ForceActionKind, ThreatKind>> = { push: 'push', pull: 'push', lightning: 'lightning' };
 
 /** What a fighter can answer a single thrown object with (D-717): a Force catch, a lightsaber cut or parry, or a dodge. */
 export function thrownDefenderOf(f: Fighter, ctx: DuelContext): ThrownDefender {
@@ -508,7 +512,16 @@ export function resolveForceAction(s0: DuelState, input: ForceActionInput, day: 
 function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ctx: DuelContext): { state: DuelState; record: ForceActionRecord } {
   let s = s0;
   const user = input.side === 'A' ? s.a : currentTarget(s)!;
-  const target = input.side === 'A' ? currentTarget(s)! : s.a;
+  const target0 = input.side === 'A' ? currentTarget(s)! : s.a;
+  // An area application (ruling 7b; shapes and reach by band, D-721): the foes in its cone, all round, or along its chain.
+  const areaRule = input.side === 'A' && input.appId ? AREA_APPLICATIONS[input.appId] : undefined;
+  const areaList = areaRule && !ctx.forceNegated ? areaFoes(input.appId!, target0, engaged(s)) : [];
+  // It aims at the foes it reaches: the target when in the area, else the nearest in it.
+  const target = areaList.length && !areaList.some((f) => f.id === target0.id) ? areaList[0]! : target0;
+  if (target.id !== target0.id) s = { ...s, target: s.opponents.findIndex((o) => o.id === target.id) };
+  // Reach by band (D-721): out of reach the action fails before any roll or load; at medium a Push, a grip or a throw takes -2.
+  const reachMod = input.side === 'A' && target.band !== undefined && !SELF_ACTIONS.has(input.kind) ? forceBandMod(input.kind, input.appId, target.band) : 0;
+  const outOfReach = reachMod === null;
   const niman = user.form === 'niman';
   const ci = combatIntegration(input.level, input.ci, niman);
   const abilityId = FORCE_ACTION_ABILITY[input.kind];
@@ -516,19 +529,17 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   const shieldKind = isShieldAction(input.kind);
   const baseLoad =
     shieldKind ? (SHIELD_RAISE_LOAD[input.kind] ?? 0.2) : input.kind === 'throw' && input.objectSize ? OBJECT_SIZE_RULES[input.objectSize].forceLoad : input.kind === 'saberThrow' ? SABER_THROW.baseLoad : input.kind === 'recall' ? SABER_THROW.recallLoad : input.kind === 'mindTrick' ? MIND_TRICK_COMBAT.baseLoad : (FORCE_BASE_LOAD[abilityId] ?? 0.2);
-  // An area application against more than one engaged foe (ruling 7b): it reaches them all, and its cost grows with them.
-  const areaRule = input.side === 'A' && input.appId ? AREA_APPLICATIONS[input.appId] : undefined;
-  const areaFoes = areaRule && !ctx.forceNegated ? engaged(s) : [];
-  const area = areaRule && areaFoes.length > 1 ? { rule: areaRule, foes: areaFoes } : null;
+  // Against more than one foe in its area it reaches them all, and its cost grows with them.
+  const area = areaRule && areaList.length > 1 && !outOfReach ? { rule: areaRule, foes: areaList } : null;
   const areaMult = area ? 1 + AREA_COST.perFoe * (Math.min(AREA_COST.maxFoes, area.foes.length) - 1) : 1;
-  // No Force flows inside a Force-null bubble: no load, no roll (D-192).
-  const load = ctx.forceNegated ? 0 : forceLoadPerUse(baseLoad, input.effort, input.level, ci.strainMult) * areaMult;
+  // No Force flows inside a Force-null bubble: no load, no roll (D-192); none out of reach either (D-721).
+  const load = ctx.forceNegated || outOfReach ? 0 : forceLoadPerUse(baseLoad, input.effort, input.level, ci.strainMult) * areaMult;
   const fl = applyForceLoad({ p: user.meters.p, m: user.meters.m ?? 0, f: user.meters.f }, user.caps.f, load, input.angerChanneling ?? false);
   const [collapse, rngAfterCollapse] = rollCollapse(s.rng, fl.overLimit);
   let rng = rngAfterCollapse;
   const [mf, r1] = nextFloat(rng);
   rng = r1;
-  const misfire = !ctx.forceNegated && mf < ci.misfire;
+  const misfire = !ctx.forceNegated && !outOfReach && mf < ci.misfire;
   const isRecall = input.kind === 'recall';
   const tgt = isRecall ? null : forceTargetOf(target, s, ctx, input.side);
   let contest: ForceContestResult = { user: null, resist: null, resistKind: null, dc: null, margin: 0, success: false, outcome: 'skillTooLow' };
@@ -548,7 +559,8 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
           return [sh.outcome, sh.rng];
         }
       : undefined;
-  if (!misfire && !collapse && shieldKind) [contest, rng] = shieldActionContest(rng, input, user, target, ctx);
+  if (outOfReach) contest = { ...contest, outcome: 'outOfRange' };
+  else if (!misfire && !collapse && shieldKind) [contest, rng] = shieldActionContest(rng, input, user, target, ctx);
   else if (!misfire && !collapse) {
     // The saber throw's first roll is control: difficulty only (its strikes are rolled per target below).
     const asObject = input.kind === 'saberThrow' || isRecall;
@@ -558,7 +570,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       level: ci.effectiveLevel,
       // The skill and the combat-integration cut, named (m9-adaptation A1).
       levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
-      modifiers: [...(input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : []), ...(input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : [])],
+      modifiers: [...(input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : []), ...(input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : []), ...(reachMod ? [{ source: BAND_TEXT[target.band!], value: reachMod }] : [])],
       target: asObject ? null : tgt,
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
       negated: ctx.forceNegated === true,
@@ -594,7 +606,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       saberDropped = true;
     } else if (success) {
       // The arc (D-193): up to maxTargets engaged minions, the current target first; a duelist alone gets one strike.
-      const opps = input.side === 'A' ? engaged(s) : [s.a];
+      const opps = input.side === 'A' ? engaged(s).filter((o) => o.band === undefined || forceBandMod('saberThrow', undefined, o.band) !== null) : [s.a];
       const minionArc = target.minion ? [target, ...opps.filter((o) => o.id !== target.id && o.minion)].slice(0, SABER_THROW.maxTargets) : [target];
       saberHits = [];
       const formLevel = fighterEffectiveLevel(user);
@@ -659,11 +671,16 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     }
     if (saberDropped) updatedUser = dropSaber(updatedUser);
   } else if (success) {
-    if (input.kind === 'push' || input.kind === 'choke') {
+    if (input.kind === 'push' || input.kind === 'choke' || input.kind === 'pull') {
       const from = advantage;
       advantage = Math.max(-5, Math.min(5, advantage + dir * CIRCUMSTANCE.openingAdvantage));
       // A first use jumps toward the strike, at most FIRST_USE_MAX_GAIN steps in one move (D-220).
       if (input.firstUse) advantage = dir > 0 ? Math.max(advantage, Math.min(STRIKE_AT, from + FIRST_USE_MAX_GAIN)) : Math.min(advantage, Math.max(-STRIKE_AT, from - FIRST_USE_MAX_GAIN));
+      // A Push throws the target a band away, a strong one two; a Pull drags it nearer (D-721). An area wave knocks down instead.
+      if (input.side === 'A' && input.kind !== 'choke' && !area && updatedTarget.band !== undefined) {
+        const by = pushBands(input.effort);
+        updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(updatedTarget.band, input.kind === 'push' ? by : -by) };
+      }
     }
     else if (input.kind === 'mindTrick') {
       if (target.minion && MIND_TRICK_COMBAT.minionOut) {
@@ -702,14 +719,16 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   if (area && !misfire && !collapse && contest.outcome !== 'negated') {
     const areaD = (victim: Fighter): { D: number; bypass: number } => {
       if (area.rule.effect === 'lightning') return { D: damageOf({ weapon: 'blasterPistol', quality: 'solid', armor: 'none', saberResistant: false, base: LIGHTNING_PER_OUTPUT * input.forceOutput * FORCE_EFFORT[input.effort] }), bypass: 0 };
-      const h = hazardDamage('impact', area.rule.severity);
+      const h = hazardDamage('impact', areaSeverity(area.rule.severity, input.level));
       return { D: h.D * (victim.speciesId ? traitHazardFactor(victim.speciesId, 'impact') : 1), bypass: h.bypass };
     };
+    // A wave knocks down each foe it beats (brief D, D-721): the foe loses its next attack; Repulse throws it back a band as well.
+    const knock = (f: Fighter): Fighter => (area.rule.effect !== 'thrown' || f.out ? f : input.appId === 'forceRepulse' && f.band !== undefined ? { ...leavesPlace(f), knockedDown: true, band: stepBand(f.band, 1) } : { ...f, knockedDown: true });
     if (success && area.rule.effect === 'thrown' && !updatedTarget.out) {
       const { D, bypass } = areaD(updatedTarget);
       const h = harmByForce(updatedTarget, D * tornShare, bypass, rng, day, abilityId);
       rng = h.rng;
-      updatedTarget = h.f;
+      updatedTarget = knock(h.f);
       areaHits.push({ targetId: target.id, roll: null, success: true, outcome: 'success', damage: h.damage });
     }
     for (const foe of area.foes) {
@@ -731,13 +750,19 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
         const { D, bypass } = areaD(cur);
         const h = harmByForce(cur, D, bypass, rng, day, abilityId);
         rng = h.rng;
-        after = h.f;
+        after = knock(h.f);
         dmg = h.damage;
       }
       areaHits.push({ targetId: cur.id, roll: c.resist, success: c.success, outcome: c.outcome, damage: dmg });
       s = { ...s, opponents: s.opponents.map((o) => (o.id === after.id ? after : o)) };
     }
+    // The foes it knocked down give the Push's opening (once), when the target itself held.
+    if (!success && area.rule.effect === 'thrown' && areaHits.some((h) => h.success)) advantage = Math.max(-5, Math.min(5, advantage + dir * CIRCUMSTANCE.openingAdvantage));
   }
+  // Cover broken by a throw or a blast (D-192 as amended by D-721): a throw stopped by the cover, or a Push landing on a foe behind it,
+  // smashes the cover at that band.
+  const coverHit = input.side === 'A' && ctx.bandTerrain && target.coverBand !== undefined && tgt?.inCover && (contest.outcome === 'cover' || (success && input.kind === 'push')) ? target.coverBand : null;
+  if (coverHit) s = { ...s, coverBroken: [...new Set([...(s.coverBroken ?? []), coverHit])] as Band[] };
   if (isDying(updatedTarget.wounds) || isIncapacitated(updatedTarget.wounds) || cannotDuel(updatedTarget)) updatedTarget = { ...updatedTarget, out: true };
   const [secs, r3] = nextInt(rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
   rng = r3;
@@ -781,6 +806,9 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   };
   const name = input.side === 'A' ? s0.a.name : user.name;
   const nameOf = (id: string): string => s.opponents.find((o) => o.id === id)?.name ?? id;
+  const movedTo = updatedTarget.band !== undefined && target.band !== undefined && updatedTarget.band !== target.band && !updatedTarget.out ? `; ${target.name} is ${bandIndex(updatedTarget.band) > bandIndex(target.band) ? 'thrown back' : 'dragged in'} to ${updatedTarget.band === 'engaged' ? 'blade reach' : BAND_TEXT[updatedTarget.band]}` : '';
+  const coverLine = coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
+  const downLine = areaHits.some((h) => h.success) && area?.rule.effect === 'thrown' ? `; knocked down (they lose their next attack): ${areaHits.filter((h) => h.success).map((h) => nameOf(h.targetId)).join(', ')}` : '';
   const areaLine = areaHits.length ? `; ${APPLICATION_BY_ID.get(input.appId!)?.name ?? 'the area power'} reaches ${area!.foes.length} foes (Force cost x${areaMult.toFixed(1)}): ${areaHits.map((h) => `${nameOf(h.targetId)} ${h.success ? (h.damage ? (h.damage.severity ? woundHitText(h.damage.severity, h.damage.part, h.damage.vitalityLost) : windedText(h.damage.vitalityLost)) : 'hit') : `resists (${h.roll ? rollLine(h.roll) : h.outcome})`}`).join('; ')}` : '';
   const rec: ExchangeRecord = {
     n: s.exchange + 1,
@@ -797,7 +825,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${coverLine}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
@@ -807,8 +835,17 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   return { state: s, record };
 }
 
+/** Actions on the user alone, with no target to reach (D-721). */
+const SELF_ACTIONS: ReadonlySet<ForceActionKind> = new Set(['recall', 'barrier', 'bubble', 'ready']);
+
+/** An area wave's impact severity by the user's strength (brief D, D-721): 2 from 50, 3 from 80; the application's own as the floor. */
+export function areaSeverity(own: 1 | 2 | 3, strength: number): 1 | 2 | 3 {
+  const byStrength = AREA_SEVERITY_AT.find(([at]) => strength >= at)?.[1] ?? 1;
+  return Math.max(own, byStrength) as 1 | 2 | 3;
+}
+
 /** The action's name on its line where it is not the ability skill's (D-193, D-716). */
-const ACTION_NAME: Partial<Record<ForceActionKind, string>> = { saberThrow: 'saber throw', recall: 'saber recall', barrier: 'Force barrier', bubble: 'protection bubble', holdBack: 'barrier on the foe', trap: 'bubble trap', ready: 'readied shield' };
+const ACTION_NAME: Partial<Record<ForceActionKind, string>> = { pull: 'Force pull', saberThrow: 'saber throw', recall: 'saber recall', barrier: 'Force barrier', bubble: 'protection bubble', holdBack: 'barrier on the foe', trap: 'bubble trap', ready: 'readied shield' };
 
 /** True when the fighter can make a saber throw (D-193): holding a saber, telekinesis and a form at the minimums. */
 export function canThrowSaber(f: Fighter, telekinesis: number): boolean {

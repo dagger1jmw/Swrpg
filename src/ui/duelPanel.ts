@@ -9,7 +9,8 @@ import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads'
 import { adaptationOf, patternText } from '../engine/sequence';
 import { READ } from '../data/adaptation.config';
 import { canThrowSaber, type ForceOutcome } from '../engine/combatForce';
-import { CARD_ONLY_NOTE, partText, windedText, woundHitText, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { CARD_ONLY_NOTE, inCover, partText, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { bandsLine, heightAt, terrainLine } from '../engine/bands';
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
 import { selectIsDying } from '../features/health/selectors';
 import { selectNpc } from '../features/npcs/selectors';
@@ -23,7 +24,7 @@ import { REFLEX, TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {
@@ -69,6 +70,21 @@ export const FATE_WORDS: Readonly<Record<string, string>> = { killingStrike: 'a 
 export function rollText(label: string, r: BasicRoll | null): string {
   if (!r) return `${label}: no roll`;
   return `${label}: ${rollLine(r, true)}`;
+}
+
+/**
+ * The Tactics card's distances (m9-distances, D-721; brief F): each foe's band and cover ("2 Line troopers at short range, in cover;
+ * Darth Vexis at close"), the player's own cover, and the terrain by band. Empty in a fight without bands.
+ */
+export function rangeLines(d: DuelState, ctx: DuelContext): string[] {
+  if (!d.opponents.some((o) => o.band !== undefined)) return [];
+  const out: string[] = [];
+  const foes = bandsLine(d.opponents, (o) => inCover(o, false, ctx, d));
+  if (foes) out.push(`Foes: ${foes}`);
+  if (inCover(d.a, true, ctx, d)) out.push('You: in cover');
+  const terrain = terrainLine(ctx.bandTerrain, d.coverBroken);
+  if (terrain) out.push(`Terrain: ${terrain}`);
+  return out;
 }
 
 /**
@@ -497,6 +513,16 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       engaged.length > 1
         ? el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Target' }), ...engaged.map((o) => toggle(o.name, o.id === current, p.busy, () => o.id !== current && p.setTarget(o.id)))])
         : null,
+      // Moving between bands (m9-distances, D-721): close one band on the target, back off one, by foot, Force Speed or a leap.
+      d.opponents.some((o) => o.band !== undefined)
+        ? el('div', { class: 'beat-row' }, [
+            el('span', { class: 'hint', text: 'Move' }),
+            act('Close in', { action: 'move', move: 'advance' }, 'small act', 'Close one band on the target (blade reach from close)'),
+            act('Back off', { action: 'move', move: 'retreat' }, 'small act', 'Back off one band from everyone; from blade reach a melee foe gets a free strike'),
+            selectLevelExact(s, 'forceSpeed') >= 1 ? act('Force Speed in', { action: 'move', move: 'advance', via: 'speed' }, 'small act', 'Close two bands with Force Speed (Force load)') : null,
+            selectLevelExact(s, 'forceJump') >= 1 && (['engaged', 'close', 'short', 'medium'] as const).some((b) => heightAt((active.ctx as DuelContext).bandTerrain, b) > 0) ? act('Leap to the height', { action: 'move', move: 'hold', via: 'jump', onto: true }, 'small act', 'A Force leap onto the height within reach (Force load)') : null,
+          ])
+        : null,
       el('div', { class: 'beat-row' }, [
         el('span', { class: 'hint', text: 'Tactic' }),
         act('Feint', { action: 'tactic', tactic: 'feint' }),
@@ -564,6 +590,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         facing ? vitalityRow(facing.name, facing.vitality, facing.maxVitality, status(facing), facing.out) : null,
       ]),
       trackBar(d.advantage, d.a.name, facing?.name ?? 'Opponent'),
+      // The Tactics card's distances (m9-distances, D-721): each foe's band and cover, and the terrain by band.
+      ...rangeLines(d, active.ctx as DuelContext).map((t) => el('div', { class: 'hint duel-range', text: t })),
       // The Tactics card (m9-adaptation E15): who is reading whom, and by how much.
       ...(() => {
         const lines = readLines(d, active.patternUses);

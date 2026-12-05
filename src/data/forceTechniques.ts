@@ -515,6 +515,7 @@ export function techniqueOfSkill(skill: string): string | null {
 /** The combat Force actions as applications or bases (combatForce FORCE_ACTION_KINDS): first-use penalties and thresholds read these. */
 export const ACTION_TECHNIQUE: Readonly<Record<string, AbilityMapping>> = {
   push: { kind: 'technique', id: 'push' },
+  pull: { kind: 'technique', id: 'pull' },
   choke: { kind: 'application', id: 'forceChoke' },
   lightning: { kind: 'technique', id: 'lightning' },
   throw: { kind: 'application', id: 'forceThrow' },
@@ -574,10 +575,10 @@ export const AREA_APPLICATIONS: Readonly<Record<string, { effect: 'thrown'; seve
   chainLightning: { effect: 'lightning' },
 };
 /**
- * An area application's Force cost (ruling 7b; invented, to tune): the action's load x (1 + perFoe x each engaged foe past the first),
- * counted to at most maxFoes. Six foes cost 2.5x a single-target use.
+ * An area application's Force cost (ruling 7b; invented, to tune): the action's load x (1 + perFoe x each foe in its area past the first),
+ * counted to at most maxFoes. 0.15 since m9-distances (brief D, D-721; was 0.3): six foes cost 1.75x a single-target use.
  */
-export const AREA_COST = { perFoe: 0.3, maxFoes: 6 } as const;
+export const AREA_COST = { perFoe: 0.15, maxFoes: 6 } as const;
 
 // ---------------------------------------------------------------- the curriculum (section E)
 

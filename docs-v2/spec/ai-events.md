@@ -72,7 +72,9 @@ Activities and training
   routineRequested { priorities[{ skillOrActivity, weight }], effort, spanHint }
 Combat (the AI sets up; the engine resolves)
   combatStarted { opponentRefs[], stakes: spar | skirmish | serious | lethal,
-                  terrainTags[], ambushClaim?: bool }   -> ambush becomes a perception contest
+                  terrainTags[], ambushClaim?: bool,
+                  ranges?: words }                     -> ambush becomes a perception contest; ranges places
+                                                     who stands where and the terrain by band (D-721)
   tacticDeclared { tactic, details }              -> becomes a contest (rolls spec sec 5)
   combatEnded { reason: interrupted, category, why } -> wounds end fights on their own; the AI may send only
                                                      interrupted, with a category (reinforcements,

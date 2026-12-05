@@ -11,6 +11,7 @@ import { nextFloat, type RngState } from './rng';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
 import { hazardShield } from './forceDefense';
+import type { TerrainTag } from '../data/terrain';
 
 /** The top of the minor band (W 1-9, health §5). */
 const MINOR_MAX_W = 9;
@@ -113,4 +114,16 @@ export function rollBoutHazards(d: DuelState, hazards: readonly TerrainHazard[],
   const x = hurtBy(fighters[pick.at]!, pick.h, rng, day);
   const next = fighters.map((f, i) => (i === pick.at ? x.f : f));
   return { duel: { ...d, a: next[0]!, opponents: next.slice(1), rng: x.rng }, notes: [x.note] };
+}
+
+/**
+ * A step across slippery ground (m9-distances, D-721): the tag's own hazard chance, once for the mover, by the existing hazard rules
+ * (a fall). The duel's RNG advances by one draw, and by the hurt's when it happens.
+ */
+export function slipCheck(f: Fighter, tag: TerrainTag, rng: RngState, day: number): { f: Fighter; rng: RngState; note: string | null } {
+  if (!tag.hazard || f.out || f.dead) return { f, rng, note: null };
+  const [u, r] = nextFloat(rng);
+  if (u >= tag.hazard.chance) return { f, rng: r, note: null };
+  const x = hurtBy(f, { ...tag.hazard, label: tag.label }, r, day);
+  return { f: x.f, rng: x.rng, note: `${x.note} (slipped while moving)` };
 }

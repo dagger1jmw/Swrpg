@@ -6,13 +6,14 @@ import type { WeaponKind } from '../data/health.config';
 import { isNarratedBeat, type BeatReason } from '../data/combat.config';
 import type { Intent } from '../ai/schemas/intent';
 import type { ForceActionKind } from '../engine/combatForce';
-import { isRanged, partText, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { inCover, isRanged, partText, type DuelContext, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { bandsLine, terrainLine } from '../engine/bands';
 import { isDying, isIncapacitated, statusLabel, type Wound } from '../engine/wounds';
 import { lastingState, type LastingInjury } from '../engine/lasting';
 import type { ActiveFight, FightSummary } from '../features/combat/selectors';
 import type { GameState } from '../state/gameState';
 import type { CombatActionInput } from './record';
-import { COMBAT_WORD_GROUPS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, OBJECT_WORDS, REDIRECT_WORDS, SPEECH_WORDS, STRIKE_WORDS } from '../data/combatWords';
+import { COMBAT_WORD_GROUPS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, MOVE_WORDS, OBJECT_WORDS, REDIRECT_WORDS, SPEECH_WORDS, STRIKE_WORDS } from '../data/combatWords';
 import { APPLICATION_BY_ID, COMBAT_APPLICATIONS } from '../data/forceTechniques';
 
 /**
@@ -30,6 +31,10 @@ export function combatWordsAction(text: string): Record<string, unknown> | null 
     const i = t.indexOf(` ${phrase} `);
     return i < 0 ? Infinity : i;
   };
+  // Moving between bands (m9-distances, D-721): backing off, Force Speed, a leap, or closing in with no blow named (a blow named is a strike
+  // step, and the strike closes the distance itself).
+  const move = moveFromWords(t);
+  if (move) return move;
   let stance: { value: string; at: number } | null = null;
   let takePosition = false;
   let defend = false;
@@ -51,6 +56,22 @@ export function combatWordsAction(text: string): Record<string, unknown> | null 
   const form = formIn(at);
   if (!matched && !form && !stance) return null;
   return { action: 'posture', ...(stance ? { stance: stance.value } : {}), ...(takePosition ? { position: true } : {}), ...(form ? { form } : {}) };
+}
+
+/** A move in the player's words (D-721), or null: retreat, Force Speed or Jump (onto a height), or an advance with no blow named. */
+export function moveFromWords(text: string): Record<string, unknown> | null {
+  const t = text.startsWith(' ') ? text : ` ${text.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ')} `;
+  const any = (ws: readonly string[]): boolean => ws.some((w) => t.includes(` ${w} `));
+  const retreat = any(MOVE_WORDS.retreat);
+  const speed = any(MOVE_WORDS.speed);
+  const jump = any(MOVE_WORDS.jump) && !any(MOVE_WORDS.inPlace);
+  const advance = any(MOVE_WORDS.advance);
+  if (!retreat && !speed && !jump && !advance) return null;
+  const via = speed ? 'speed' : jump ? 'jump' : 'run';
+  const blow = STRIKE_WORDS.some((w) => t.includes(` ${w} `));
+  if (!retreat && via === 'run' && blow) return null;
+  const onto = jump && any(MOVE_WORDS.onto);
+  return { action: 'move', move: retreat ? 'retreat' : onto && !advance ? 'hold' : 'advance', via, ...(onto ? { onto: true } : {}) };
 }
 
 /** Stances named outright (m9-fix-parry): the words, not the defend group, set the stance. */
@@ -372,6 +393,8 @@ export interface CombatFighterView {
   outsideForce?: boolean;
   /** What the body can no longer do (D-237): "cannot stand: severed left leg", "no right arm". Absent on older drafts. */
   lasting?: { cannotStand: boolean; missing: string[]; text: string[] };
+  /** The range band from the player (m9-distances, D-721); absent for the player and in fights without bands. */
+  band?: string;
 }
 
 export interface CombatDraft {
@@ -394,6 +417,10 @@ export interface CombatDraft {
   notes: string[];
   /** Both sides shoot from behind cover (D-243); absent when not. */
   cover?: boolean;
+  /** Who stands where (m9-distances, D-721): "2 Line troopers at short range, in cover; Darth Vexis at close". Absent without bands. */
+  bands?: string;
+  /** The terrain by band (D-721): "close: crates and containers; every band: debris". Absent without bands. */
+  terrainBands?: string;
 }
 
 const FORCE_KINDS: Readonly<Record<string, ForceActionKind>> = { forcePush: 'push', forceChoke: 'choke', forceLightning: 'lightning', telekinesis: 'throw', mindTrick: 'mindTrick', saberThrow: 'saberThrow', recall: 'recall' };
@@ -439,6 +466,7 @@ const view = (f: DuelState['a']): CombatFighterView => ({
   ...(f.armorName ? { armorName: f.armorName } : {}),
   ...(f.forceTraits?.includes('forceInvisible') ? { outsideForce: true } : {}),
   lasting: lastingState(f.wounds as Wound[], (f.lasting ?? []) as LastingInjury[]),
+  ...(f.band ? { band: f.band } : {}),
 });
 
 function noEffectLine(notes: readonly string[]): string {
@@ -498,5 +526,15 @@ export function combatDraft(before: GameState, after: GameState, started: boolea
     notes: [...notes],
     // Cover counts between shooters (D-243): said in the block when the player and an opponent both shoot.
     ...((active ?? prev)?.ctx.cover && isRanged(duel.a) && duel.opponents.some((o) => isRanged(o)) ? { cover: true } : {}),
+    // Range bands (D-721): who stands where and the terrain by band, for the block, the card and the check.
+    ...bandFacts(duel, (active ?? prev)?.ctx as DuelContext | undefined),
   };
+}
+
+/** The bands in words for the draft (D-721): absent in a fight without bands. */
+function bandFacts(duel: DuelState, ctx: DuelContext | undefined): { bands?: string; terrainBands?: string } {
+  if (!ctx || !duel.opponents.some((o) => o.band !== undefined)) return {};
+  const bands = bandsLine(duel.opponents, (o) => inCover(o, false, ctx, duel));
+  const terrainBands = terrainLine(ctx.bandTerrain, duel.coverBroken);
+  return { ...(bands ? { bands } : {}), ...(terrainBands ? { terrainBands } : {}) };
 }

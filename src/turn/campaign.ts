@@ -306,6 +306,11 @@ export async function createCampaign(
     if (r.rejected.length) throw new Error(`The master could not be set: ${r.rejected.map((x) => x.reason).join('; ')}`);
     state = r.state;
   }
+  // A Jedi created as a Knight or Master brings the standing of a life before play (m9-distances H, D-721).
+  if (cr?.path === 'jedi' && (cr.rank === 'knight' || cr.rank === 'master')) {
+    const r = applyEvents(registry, state, [{ type: 'priorStandingSet' }], { source: 'engine' });
+    if (!r.rejected.length) state = r.state;
+  }
   const premise = input.premise?.trim() ?? '';
   const scenario = input.test?.scenario?.trim() ?? '';
   const campaign: CampaignRecord = { campaignId: ids.campaignId, name: `${input.test ? '[TEST] ' : ''}${input.name.trim()}`, createdAt: wallIso, lastPlayedAt: wallIso, ...(premise ? { premise } : {}), ...(scenario ? { scenario } : {}) };
