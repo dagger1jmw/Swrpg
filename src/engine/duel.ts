@@ -161,6 +161,11 @@ export interface Fighter {
   defense?: FighterDefense;
   /** Traits for Force resolution (D-192): a droid, immune to mind abilities, invisible to the Force. */
   forceTraits?: readonly ForceTrait[];
+  /**
+   * Allies fighting beside this fighter (m9-playtest8 item 4, D-719): "+2 help from Master Quen Darrow" on its attack and defense rolls
+   * (the missions' ally rule, B7: +2 an ally, at most +4). Absent = none.
+   */
+  help?: Modifier;
   /** Build for telekinetic difficulty (D-192); absent = humanoid. */
   bodySize?: BodySize;
   /** The hand the weapon is held in (D-198); absent = right. */
@@ -540,6 +545,7 @@ function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: numb
   if (f.position) both.push({ source: f.position === 2 ? 'decisive position' : 'position', value: f.position === 2 ? CIRCUMSTANCE.decisivePosition : CIRCUMSTANCE.position });
   if (ctx.footing) both.push({ source: 'footing', value: ctx.footing });
   if (numbersBonus) both.push({ source: 'numbers', value: numbersBonus });
+  if (f.help && f.help.value) both.push(f.help);
   if (f.disarmedFor > 0) attack.push({ source: 'disarmed', value: MANEUVER_EFFECT.disarmedAttack });
   // Rapid slugthrower fire and scatter shot: more projectiles than a blade can meet (D-200).
   const spread = SLUG_SPREAD[opp.weapon];
@@ -1629,11 +1635,14 @@ export const partText = (part: string): string => PART_TEXT[part] ?? part;
  * A landed hit in plain words (D-197): what it did, with the location and the severity. Only real hits say "hits".
  * "hits X: moderate wound to the left arm", "hits X: the right leg is severed", "hits X: no wound (winded)".
  */
-export function hitText(hit: Pick<Hit, 'severity' | 'part' | 'severed' | 'stun'>, target: string): string {
-  if (hit.stun) return `${SUBDUE_TEXT[hit.stun].verb} ${target}: no wound (winded)`;
+export function hitText(hit: Pick<Hit, 'severity' | 'part' | 'severed' | 'stun'> & { vitalityLost?: number }, target: string): string {
+  if (hit.stun) return `${SUBDUE_TEXT[hit.stun].verb} ${target}: ${windedText(hit.vitalityLost)}`;
   if (hit.severed) return `hits ${target}: the ${partText(hit.part)} is severed`;
-  return hit.severity ? `hits ${target}: ${hit.severity} wound to the ${partText(hit.part)}` : `hits ${target}: no wound (winded)`;
+  return hit.severity ? `hits ${target}: ${hit.severity} wound to the ${partText(hit.part)}` : `hits ${target}: ${windedText(hit.vitalityLost)}`;
 }
+
+/** A hit that leaves no wound, with the Vitality it cost (m9-playtest8 item 5): "no wound (winded, -20 vitality)". */
+export const windedText = (vitalityLost?: number): string => (vitalityLost && vitalityLost >= 0.5 ? `no wound (winded, -${Math.round(vitalityLost)} vitality)` : 'no wound (winded)');
 
 /**
  * What one exchange record did for side A as a step outcome (D-197): a real hit, a maneuver, ground gained, or not.
@@ -1646,7 +1655,7 @@ export function exchangeOutcomeText(rec: ExchangeRecord, targetName: string, tar
   // A defend exchange (m9-fix-parry): the opponent's blow, landed or parried, and the ground.
   if (rec.defend) {
     if (rec.maneuver?.by === 'B') return { ok: false, text: `${targetName} lands a ${rec.maneuver.kind} maneuver` };
-    if (rec.hit && rec.hit.by === 'B' && !rec.hit.avoided) return { ok: false, text: `${targetName}'s blow lands: ${rec.hit.stun ? 'stunned, no wound' : rec.hit.severed ? `the ${partText(rec.hit.part)} is severed` : rec.hit.severity ? `${rec.hit.severity} wound to the ${partText(rec.hit.part)}` : 'no wound (winded)'}` };
+    if (rec.hit && rec.hit.by === 'B' && !rec.hit.avoided) return { ok: false, text: `${targetName}'s blow lands: ${rec.hit.stun ? 'stunned, no wound' : rec.hit.severed ? `the ${partText(rec.hit.part)} is severed` : rec.hit.severity ? `${rec.hit.severity} wound to the ${partText(rec.hit.part)}` : windedText(rec.hit.vitalityLost)}` };
     const ground = rec.advAfter > rec.advBefore ? 'gains ground' : rec.advAfter < rec.advBefore ? 'loses ground' : 'holds';
     return { ok: rec.advAfter >= rec.advBefore, text: `${rec.hit?.by === 'A' && rec.hit.avoided ? `the riposte is avoided by ${targetName}; ` : ''}no hit; ${ground}` };
   }

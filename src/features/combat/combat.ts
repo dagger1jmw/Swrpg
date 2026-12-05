@@ -88,6 +88,16 @@ export const activeFightSchema = z.object({
   betrayal: z.array(z.string()).optional(),
   escalatedFrom: z.string().optional(),
   /**
+   * The allies fighting beside the player (m9-playtest8 item 4, D-719): the master or a mission companion present when it began. Their help
+   * is a term on the player's rolls; they step in before the player is taken captive. Absent = none.
+   */
+  allies: z.array(z.string()).optional(),
+  /**
+   * A spar against an ally or the character's own master that the player's words would turn real (m9-playtest8 item 2): the code asks
+   * for confirmation in the choices first. Absent = none asked.
+   */
+  strikeConfirm: z.boolean().optional(),
+  /**
    * An Apprentice Tournament round played on the duel panel (m9-padawan-tune item 1, D-608): the round (0, 1: one-on-one; 2: the
    * free-for-all). Its end reports the round's numbers to the Padawan path. Absent = not a tournament round.
    */

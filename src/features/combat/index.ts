@@ -3,7 +3,7 @@
 // the engine's (src/engine/duel.ts, combatForce.ts, sequence.ts); the AI only proposes that a fight starts, how it
 // ends without wounds (fled, surrendered, interrupted, truce), and which opponents are fighting an ally.
 import { ACTION_TECHNIQUE, APPLICATION_BY_ID, TECHNIQUE_BY_ID } from '../../data/forceTechniques';
-import { techniqueTermLabel } from '../../engine/forceTechniques';
+import { firstUsePenalty, techniqueTermLabel } from '../../engine/forceTechniques';
 import { sparGroupLevel } from '../../engine/appliedExperience';
 import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
@@ -19,7 +19,7 @@ import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
 import { COMBAT_STAKES, type CombatOutcome, type CombatStakes } from '../../data/progression.config';
 import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.config';
 import { FORM_IDS } from '../../data/skills';
-import { TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../../data/terrain';
+import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../../data/terrain';
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
 import { FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
@@ -28,7 +28,7 @@ import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
 import { nextFloat, nextInt, type RngState } from '../../engine/rng';
 import { facedAgainst, seedReads } from '../../engine/reads';
-import { halvePatterns, runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
+import { halvePatterns, runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, usePattern, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
 import { isDying, isIncapacitated, type Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { ApplyCtx, FeatureModule, GameEvent } from '../../state/types';
@@ -36,7 +36,7 @@ import { selectPath } from '../character/selectors';
 import { selectNow } from '../clock/selectors';
 import { selectFatigue, selectMaxVitality } from '../health/selectors';
 import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
-import { selectAbilityTerm, selectApplicationOpen, selectCI, selectDisciplineLevel, selectFirstUsePenalty, selectLevelExact, selectPerformance, selectTechniqueHours, selectUsableLevel } from '../progression/selectors';
+import { selectAbilityTerm, selectApplicationOpen, selectApplicationWhyNot, selectCI, selectDisciplineLevel, selectLevelExact, selectPerformance, selectTechniqueHours, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
@@ -52,7 +52,8 @@ import { selectCanBeat, selectCanPlan, selectDuelistBar, selectDuelTier, selectF
 import { fateIsLive, selectActiveFight, selectCombat, selectPlanReady } from './selectors';
 import { decideStakes, instructorsStopFor, selectHostilityBacked } from './stakes';
 import { selectEnemyFaction, selectTraitorAgainstPlayer } from '../npcs/selectors';
-import { selectAtHome } from '../duty/selectors';
+import { selectAtHome, selectCompanionIds } from '../duty/selectors';
+import { STAGE_RULES } from '../../data/missions.config';
 import { STRIKE_FOR_REAL } from '../../data/allegiances';
 import { EXCHANGE_SECONDS } from '../../data/combat.config';
 
@@ -137,6 +138,14 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   const sparring = spec.stakes === 'spar' ? (asked === 'academy' && selectPath(s) !== 'sith' ? 'controlled' : (asked ?? sparringModeFor(s))) : null;
   const ctx = buildContext(s, spec.terrainTags, spec.stakes, sparring);
   let player = buildPlayerFighter(s, spec.stakes !== 'spar');
+  // The master or an ally present fights beside the player (m9-playtest8 item 4, D-719; the help term existed on mission rolls, B7): +2 an
+  // ally on the player's rolls, at most +4. Never in a spar (a lesson, one on one), never someone the player is fighting.
+  const allies = spec.stakes === 'spar' ? [] : selectCompanionIds(s).filter((id) => !spec.opponentRefs.includes(id) && selectNpc(s, id)?.status === 'active');
+  if (allies.length) {
+    const value = Math.min(STAGE_RULES.allyBonusMax, allies.length * STAGE_RULES.allyBonus);
+    player = { ...player, help: { source: `help from ${allies.map((id) => selectNpc(s, id)!.name).join(' and ')}`, value } };
+    notes.push(`${allies.map((id) => selectNpc(s, id)!.name).join(' and ')} fight${allies.length === 1 ? 's' : ''} beside the player: +${value} help on the player's rolls`);
+  }
   // The reflex toggle carries across fights (D-716).
   if (s.combat.reflexOff && player.defense) player = { ...player, defense: { ...player.defense, reflexOff: true } };
   if (sparring === 'trainingSaber' && (player.weapon === 'lightsaber' || player.weapon === 'trainingSaber')) player = { ...player, weapon: 'trainingSaber' };
@@ -170,6 +179,13 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     [n, rng] = nextInt(rng, tag.objects.supply[0], tag.objects.supply[1]);
     objects[t] = n;
     objectSizes[t] = tag.objects.size;
+  }
+  // None from the terrain: the place's own (m9-playtest8 item 3, D-719), from the fight's own seed so the campaign's dice do not move.
+  const placeTag = Object.keys(objects).length ? null : placeObjectsTag(s);
+  const placeDef = placeTag ? TERRAIN_BY_ID.get(placeTag) : undefined;
+  if (placeTag && placeDef?.objects) {
+    objects[placeTag] = nextInt(seedRng(`objects:${s.meta.campaignId}:${fightId}:${s.clock.now.day}`), placeDef.objects.supply[0], placeDef.objects.supply[1])[0];
+    objectSizes[placeTag] = placeDef.objects.size;
   }
   // Lasting familiarity (m9-adaptation D11): each side's read on the other's Forms already seen starts from the record.
   const today = selectNow(s).day;
@@ -207,9 +223,16 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     session: spec.stakes === 'spar' ? newSession() : null,
     truceOffer: null,
     ...(planned.length ? { planned } : {}),
+    ...(allies.length ? { allies } : {}),
   };
   notes.push(`fight ${fightId}: ${spec.stakes}${sparring ? ` (${sparring})` : ''} against ${opponents.map((o) => o.name).join(', ') || 'nobody'}`);
   return { active, rng: duel.rng, notes, emit: [...emit, { type: 'pacingSet', level: 'moment' }] };
+}
+
+/** The throwables tag of the place the fight is in (PLACE_OBJECTS): the nearest place up the chain whose kind has one. */
+function placeObjectsTag(s: GameState): string | null {
+  for (const l of selectLocationChain(s, s.locations.currentId)) if (PLACE_OBJECTS[l.kind]) return PLACE_OBJECTS[l.kind]!;
+  return null;
 }
 
 /** The events that carry a segment's damage back to health (player) and npcs (named opponents). */
@@ -264,7 +287,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   const exchanges = fightExchanges(duel.log, { skillAt: (i) => active.exchangeSkills[i] ?? duel.a.skillId, boutLengths: active.session?.bouts.map((x) => x.exchanges) ?? [], willpower: duel.a.willpower });
   // A reflex or readied barrier or bubble is a Force use too (D-716 A5): practice of Push, and its application's use count.
   const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier' })));
-  const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind })), ...reflexUses];
+  const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind, ...(r.force!.appId ? { appId: r.force!.appId } : {}) })), ...reflexUses];
   // A spar with several partners counts as one at the strongest's level + 10 per extra (D-163); otherwise the largest gap.
   // An opponent who fought an ally the whole time (D-212) is not the player's: no gap, no heroic act, no fate.
   const faced = duel.opponents.filter((o) => !(o.engagedElsewhere && !o.out));
@@ -272,6 +295,12 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   // The strongest opponent's form (D-427: learning by dueling a stronger opponent).
   const strongest = [...faced].sort((x, y) => y.level - x.level)[0];
   const opponentForm = strongest && FORM_IDS.includes(strongest.skillId) ? strongest.skillId : null;
+  // A dark deed (m9-playtest8 item 15, D-719): the fight's first dark-side use of the Force on a person (not a droid), one a fight.
+  const dark = duel.log.find((r) => r.kind === 'force' && r.force?.side === 'A' && r.force.user !== null && darkUseOnPerson(r.force.kind, r.force.appId) && !duel.opponents.find((o) => o.id === r.targetId)?.forceTraits?.includes('droid'));
+  if (dark) {
+    const app = appOfAction(dark.force!.kind, dark.force!.appId);
+    emit.push({ type: 'darkDeedRecorded', what: app ? (APPLICATION_BY_ID.get(app)?.name ?? app) : (TECHNIQUE_BY_ID.get(dark.force!.kind)?.name ?? dark.force!.kind), victim: duel.opponents.find((o) => o.id === dark.targetId)?.name ?? 'a person' });
+  }
   if (exchanges.length || forceUses.length) emit.push({ type: 'fightResolved', stakes: active.stakes, outcome, exchanges, forceUses, opponentGap, ...(opponentForm ? { opponentForm } : {}), ...(reason === 'surrendered' ? { surrendered: true } : {}), ...(active.field ? { field: true } : {}) });
   // m8-skills (D-513): strikes earned by reaching +3 on the advantage track teach a little Tactics; a style fought with grows;
   // a serious or lethal fight won is a deed on a service record.
@@ -342,6 +371,13 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
         playerFate = 'left';
         notes.push('no captivity in the home base: the opponent leaves the player where they fell');
       }
+    }
+    // The master or an ally fighting beside the player steps in before a capture (m9-playtest8 item 4: a Sith took the Padawan with the
+    // master standing there).
+    const standing = (active.allies ?? []).filter((id) => selectNpc(s, id)?.status === 'active');
+    if (playerFate === 'captured' && standing.length) {
+      playerFate = 'left';
+      notes.push(`${standing.map((id) => selectNpc(s, id)!.name).join(' and ')} step${standing.length === 1 ? 's' : ''} in before the player can be taken: no capture`);
     }
     // Captors want a prisoner alive (Jared, D-225): a dying captive is stabilized, unless the captor captures to execute.
     const stabilized = playerFate === 'captured' && isDying(duel.a.wounds as Wound[]) && !captor.capturesToExecute;
@@ -525,6 +561,8 @@ const stepSchema = z.object({
   aim: z.enum(BODY_PARTS).optional(),
   power: z.enum(['barrier', 'bubble']).optional(),
   trigger: z.enum([...THREATS, 'any']).optional(),
+  /** A named application (m9-playtest8 item 3): "Force Wave" on a Push. */
+  appId: z.string().max(40).optional(),
 });
 
 /** A step from the intent / beat schema to the engine's step (invalid combinations are dropped). */
@@ -532,7 +570,7 @@ function toStep(x: z.infer<typeof stepSchema>): SequenceStep | null {
   if (x.kind === 'stance' && x.stance) return { kind: 'stance', stance: x.stance };
   if (x.kind === 'tactic' && x.tactic) return { kind: 'tactic', tactic: x.tactic };
   if (x.kind === 'maneuver' && x.maneuver) return { kind: 'maneuver', maneuver: x.maneuver };
-  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}), ...(x.action === 'ready' ? { readyPower: x.power ?? 'barrier', trigger: x.trigger ?? 'any' } : {}) };
+  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}), ...(x.appId ? { appId: x.appId } : {}), ...(x.action === 'ready' ? { readyPower: x.power ?? 'barrier', trigger: x.trigger ?? 'any' } : {}) };
   if (x.kind === 'strike') return x.aim ? { kind: 'strike', aim: x.aim } : { kind: 'strike' };
   if (x.kind === 'redirect') return { kind: 'redirect' };
   if (x.kind === 'defend') return { kind: 'defend' };
@@ -769,6 +807,20 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
       },
     },
     /**
+     * Player: striking a sparring partner for real asked for, or the question dropped (m9-playtest8 item 2): a spar against an ally or the
+     * character's own master turns real only on explicit words and a confirming choice (sparStrikeAsked on: the choices ask).
+     */
+    sparStrikeAsked: {
+      schema: z.object({ type: z.literal('sparStrikeAsked'), on: z.boolean() }),
+      sources: ['player'],
+      handle: (slice, e) => {
+        const active = slice.active;
+        if (!active || active.stakes !== 'spar') return { reject: 'no spar in progress' };
+        const { strikeConfirm: _was, ...rest } = active;
+        return { slice: { ...slice, active: e['on'] === true ? { ...rest, strikeConfirm: true } : rest }, notes: [e['on'] === true ? 'strike for real: the choices ask to confirm (m9-playtest8 item 2)' : 'the spar goes on as a spar'] };
+      },
+    },
+    /**
      * The narrator says an NPC's hostility comes out (a sparring partner turns on the player). Accepted only when state backs it (a
      * traitor mark, a recorded hostility or grudge, an enemy faction); refused and logged otherwise. During a spar with that NPC the
      * spar escalates by ending (A1d).
@@ -853,8 +905,9 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             return { slice: c.slice, emit: c.emit, notes: c.notes, rng: c.rng };
           }
           const passive = ['continue', 'fightOn', 'resolve', 'narrate'].includes(action);
-          // A tournament round is played beat by beat; Resolve to end resolves the rest of the round in code (D-608).
-          if ((!session.playing && passive) || (active.tournament && action === 'resolve')) {
+          // A tournament round is played beat by beat; Resolve to end resolves the rest of the round in code (D-608). The same in any spar:
+          // Resolve to end ends the session, not one bout (m9-playtest8 item 2).
+          if ((!session.playing && passive) || action === 'resolve') {
             const c = resolveSessionRest(slice, s, active, session, before, duel, day, notes);
             return { slice: c.slice, emit: c.emit, notes: c.notes, rng: c.rng };
           }
@@ -926,6 +979,8 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             else {
               const r = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'tactic', tactic: t === 'taunt' ? 'taunt' : 'feint' }], 1, active.objectSizes, forceProfile(s));
               duel = r.state.duel;
+              // The opponent reads the feint too (m9-playtest8 item 13: the button's feint was rolled but its pattern count was dropped).
+              active = { ...active, patternUses: r.state.patternUses, objects: r.state.objects };
               notes.push(...r.lines);
             }
           }
@@ -975,7 +1030,12 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           // A dropped saber is recalled first by the passive buttons (D-208); typed play is unchanged.
           const r = runPassive({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, mode, active.objectSizes, forceProfile(s));
           duel = r.state.duel;
-          active = { ...active, patternUses: r.state.patternUses, objects: r.state.objects };
+          // Every action feeds the opponent's adaptation (m9-playtest8 item 13: Next beat with an aim, a maneuver or To key moment never
+          // did): one use of its pattern per action, when it fought an exchange (a strike; a maneuver or taking position by its own name).
+          // A feint or taunt fed its own pattern with its roll; a disengage is no pattern.
+          const pattern = action === 'maneuver' ? `maneuver:${String(e['maneuver'])}` : action === 'tactic' ? (e['tactic'] === 'takePosition' ? 'maneuver:position' : null) : 'strike';
+          const fought = pattern !== null && r.records.some((x) => x.kind !== 'force');
+          active = { ...active, patternUses: fought ? usePattern(r.state.patternUses, pattern) : r.state.patternUses, objects: r.state.objects };
           notes.push(...r.lines, ...r.notes);
           beat = r.beat;
           narrated = beat !== null && isNarratedBeat(beat as BeatReason);
@@ -1461,28 +1521,51 @@ function fightingFormLevel(s: GameState): number {
 }
 
 /** A Force action's roll term (D-709): the application's name on its base's discipline and step. */
-function actionTerm(s: GameState, a: ForceActionKind): string {
-  const m = ACTION_TECHNIQUE[a];
+function actionTerm(s: GameState, a: ForceActionKind, appId?: string): string {
+  const m = appId ? { kind: 'application' as const, id: appId } : ACTION_TECHNIQUE[a];
   if (m?.kind !== 'application') return selectAbilityTerm(s, FORCE_ACTION_ABILITY[a]);
   const app = APPLICATION_BY_ID.get(m.id)!;
   const base = TECHNIQUE_BY_ID.get(app.base)!;
   return techniqueTermLabel(`${app.name} (${base.name})`, base.discipline, selectDisciplineLevel(s, base.discipline), selectTechniqueHours(s, base.id), base.tier);
 }
 
+/** A dark-side use on a person (D-709): an application dark on people (a choke) or dark itself, or a dark technique (Lightning). */
+function darkUseOnPerson(a: ForceActionKind, appId?: string): boolean {
+  const app = appOfAction(a, appId);
+  if (app) {
+    const d = APPLICATION_BY_ID.get(app);
+    return d?.darkOnPerson === true || d?.side === 'dark';
+  }
+  const m = ACTION_TECHNIQUE[a];
+  return m?.kind === 'technique' && TECHNIQUE_BY_ID.get(m.id)?.side === 'dark';
+}
+
+/** The application a Force action uses: the one named, else the action's own when it is an application (null for a base). */
+function appOfAction(a: ForceActionKind, appId?: string): string | null {
+  if (appId) return appId;
+  const m = ACTION_TECHNIQUE[a];
+  return m?.kind === 'application' ? m.id : null;
+}
+
 /** The player's Force levels for actions and sequences (CI from progression). */
 function forceProfile(s: GameState) {
   return {
     // An application not open yet (its threshold, D-709) reads 0: the action is not known.
-    levelOf: (a: ForceActionKind) => {
-      const m = ACTION_TECHNIQUE[a];
+    levelOf: (a: ForceActionKind, appId?: string) => {
+      const m = appId ? { kind: 'application' as const, id: appId } : ACTION_TECHNIQUE[a];
       return m?.kind === 'application' && !selectApplicationOpen(s, m.id) ? 0 : selectLevelExact(s, FORCE_ACTION_ABILITY[a]);
     },
     ciOf: (a: ForceActionKind) => selectCI(s, FORCE_ACTION_ABILITY[a]),
-    termOf: (a: ForceActionKind) => actionTerm(s, a),
-    firstUsePenaltyOf: (a: ForceActionKind) => {
-      const m = ACTION_TECHNIQUE[a];
-      return m?.kind === 'application' ? selectFirstUsePenalty(s, m.id) : 0;
+    termOf: (a: ForceActionKind, appId?: string) => actionTerm(s, a, appId),
+    // The fight's own uses count toward the fade (m9-playtest8 item 14: still -2 after four uses in one fight; the store's count grows only
+    // when the fight ends).
+    firstUsePenaltyOf: (a: ForceActionKind, appId?: string, log?: readonly ExchangeRecord[]) => {
+      const id = appOfAction(a, appId);
+      if (!id) return 0;
+      const inFight = (log ?? []).filter((r) => r.kind === 'force' && r.force?.side === 'A' && appOfAction(r.force.kind, r.force.appId) === id).length;
+      return firstUsePenalty((s.progression.appUses?.[id] ?? 0) + inFight);
     },
+    whyNotApp: (_a: ForceActionKind, appId: string) => selectApplicationWhyNot(s, appId),
     forceOutput: selectLevelExact(s, 'forceOutput'),
     // Feints and taunts: d20 + Charisma, Intelligence or form level / 10 (rolls §5); the form is the one fought with now.
     trickLevel: Math.max(selectLevelExact(s, 'charisma'), selectLevelExact(s, 'intelligence'), fightingFormLevel(s)),

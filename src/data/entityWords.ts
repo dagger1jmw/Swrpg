@@ -70,6 +70,18 @@ export function roleFromWords(words: string): NpcRole | null {
   return pick(words, ROLE_EXACT, ROLE_WORDS);
 }
 
+/**
+ * A bare "apprentice" (m9-playtest8 item 11: "a rival apprentice ... attacks me with his lightsaber" became an unarmed civilian with
+ * role "apprentice" not recognised): a Force user's apprentice with a lightsaber. The side from the faction or the description (Sith,
+ * dark: an acolyte; Jedi: a Padawan); with neither, the player's own side's apprentice (a rival among the player's peers).
+ */
+export function apprenticeRole(words: string, faction: string | null, description: string, playerPath: string): NpcRole | null {
+  if (!/\bapprentices?\b/i.test(words)) return null;
+  if (faction === 'sith' || faction === 'sithEmpire' || /\b(?:sith|dark side|darth)\b/i.test(description)) return 'sithAcolyte';
+  if (faction === 'jediOrder' || /\bjedi\b/i.test(description)) return 'padawan';
+  return playerPath === 'sith' ? 'sithAcolyte' : 'padawan';
+}
+
 // ---------------------------------------------------------------- factions
 
 const FACTION_NAMES: Readonly<Partial<Record<FactionId, readonly string[]>>> = {

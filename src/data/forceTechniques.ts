@@ -529,6 +529,32 @@ export const ACTION_TECHNIQUE: Readonly<Record<string, AbilityMapping>> = {
   ready: { kind: 'application', id: 'barrier' },
 };
 
+/**
+ * Applications a combat Force action can be (m9-playtest8 item 3, D-719: typed "Force Wave" became a parry or a plain Push though the
+ * Knight's Push lists "opens ... Force Wave"). Named in the player's words, the action rolls as that application: its base's strength once
+ * the application is open (else the reason), its first-use penalty and use count. The duel has no area or special effect for them yet
+ * (D-709: combat effects only where the game has them): a Force Wave resolves as a Push on the target.
+ */
+export const COMBAT_APPLICATIONS: Readonly<Record<string, 'push' | 'choke' | 'lightning' | 'throw'>> = {
+  forceWave: 'push',
+  forceBlast: 'push',
+  forceBurst: 'push',
+  forceWind: 'push',
+  forceShockwave: 'push',
+  forceRepulse: 'push',
+  forceBellow: 'push',
+  forcePunch: 'push',
+  forceKick: 'push',
+  forceScream: 'push',
+  forceDestruction: 'push',
+  forceCrush: 'choke',
+  forceWound: 'choke',
+  forceShock: 'lightning',
+  chainLightning: 'lightning',
+  lightningStream: 'lightning',
+  forceThrow: 'throw',
+};
+
 // ---------------------------------------------------------------- the curriculum (section E)
 
 export type CurriculumPhase = 'initiate' | 'padawan';

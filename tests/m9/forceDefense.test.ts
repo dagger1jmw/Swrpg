@@ -204,8 +204,9 @@ describe('B6-B8: a Force barrier raised on purpose', () => {
     expect(h.defense!.shield).toBeNull();
   });
   it('it stops bolts, projectiles, thrown objects, debris, blasts, sabers, Push and lightning; a choke is internal and not stopped', () => {
-    for (const t of ['blaster', 'projectile', 'thrown', 'debris', 'saber', 'push', 'lightning'] as const) expect(stops('barrier', t), t).toBe(true);
-    for (const t of ['explosion', 'fall', 'vacuum'] as const) expect(stops('barrier', t), t).toBe(false);
+    // A blast is an explosion (m9-playtest8 item 1, D-719): the barrier stops it too.
+    for (const t of ['blaster', 'projectile', 'thrown', 'debris', 'saber', 'push', 'lightning', 'explosion'] as const) expect(stops('barrier', t), t).toBe(true);
+    for (const t of ['fall', 'vacuum'] as const) expect(stops('barrier', t), t).toBe(false);
     // A Push on a raised barrier is caught; a choke goes through it.
     const target = forceUser('b', 40, { defense: def({ shield: raiseShield('barrier', 60) }), forceResistance: 0 });
     const s = startDuel(forceUser('a', 80), [target], seedRng('p'));
@@ -261,7 +262,8 @@ describe('C12-C17: the protection bubble', () => {
   });
   it('the reflex bubble only from strength 50, and harder (a larger reaction difficulty); it answers an explosion', () => {
     expect(shieldIncoming(holder({ barrier: 0, bubble: 49 }), seedRng('e'), { ...blasterBolt, threat: 'explosion', power: 50 }).outcome).toBe('none');
-    const o = many(30, (i) => shieldIncoming(holder({ barrier: 70, bubble: 70 }), seedRng(`e${i}`), { ...blasterBolt, threat: 'explosion', power: 50 }));
+    // With no barrier reflex (D-719: a barrier answers an explosion first when it has one).
+    const o = many(30, (i) => shieldIncoming(holder({ barrier: 0, bubble: 70 }), seedRng(`e${i}`), { ...blasterBolt, threat: 'explosion', power: 50 }));
     expect(o.every((x) => x.event?.power === 'bubble')).toBe(true);
     expect(o[0]!.event!.dc).toBe(THREAT_SPEED.explosion + REFLEX.bubbleDifficulty);
   });
@@ -383,7 +385,8 @@ describe('F24: story hazards', () => {
   it('a narrated hazard that ends a fight rolls the reflex for each fighter with one', () => {
     const d = startDuel(forceUser('a', 60, { defense: def({ bubble: 90 }) }), [forceUser('b', 60)], seedRng('hoa'));
     const r = hazardOnAll(d, { type: 'explosion', severity: 2, cause: 'the reactor blows' }, 0);
-    expect(r.notes.some((n) => /^a: Reflex bubble/.test(n))).toBe(true);
+    // The barrier answers an explosion first when it has one (D-719); this fighter's default barrier is strong.
+    expect(r.notes.some((n) => /^a: Reflex (?:barrier|bubble)/.test(n))).toBe(true);
   });
   it('the player\'s hazardResolved: the shield line in the notes, the reflex counted as Push practice', async () => {
     const k = await devCharacter('master', 60);
@@ -394,7 +397,7 @@ describe('F24: story hazards', () => {
       const s = { ...k, meta: { ...k.meta, rngState: seedRng(`hz-${i}`) } };
       const r = applyEvents(REGISTRY, s, [{ type: 'hazardResolved', hazard: 'explosion', severity: 2, cause: 'a blast' }], { source: 'engine' });
       const notes = r.applied.flatMap((a) => a.notes ?? []);
-      if (notes.some((n) => /Reflex bubble/.test(n))) {
+      if (notes.some((n) => /Reflex (?:barrier|bubble)/.test(n))) {
         seen = true;
         expect(selectTechniqueHours(r.state, 'push') - selectTechniqueHours(k, 'push')).toBeCloseTo(0.25);
       }

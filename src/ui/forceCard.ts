@@ -2,7 +2,7 @@
 // each started technique with its step and progress; the practice plan the Order's curriculum share and technique practice follow,
 // editable (techniquePlanSet). Reads selectors only; every change is a player event the engine checks.
 import { CURRICULUM_PHASE_OF_ROW, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, ORDER_TECHNIQUE_SHARE, STEP_NAMES, TECHNIQUE_BY_ID, TECHNIQUES } from '../data/forceTechniques';
-import { selectDisciplineViews, selectForceCountShown, selectTechniquePlan, type TechniqueView } from '../features/progression/selectors';
+import { selectCurriculumLater, selectDisciplineViews, selectForceCountShown, selectTechniquePlan, type TechniqueView } from '../features/progression/selectors';
 import type { GameState } from '../state/gameState';
 import type { GameEvent } from '../state/types';
 import { el, input } from './dom';
@@ -38,12 +38,15 @@ export function forceDisciplinesCard(s: GameState): HTMLElement | null {
 /** The routine's technique practice (sections E, G): where the hours go, and the plan's weights to edit. */
 export function techniquePracticeRows(s: GameState, send: (events: GameEvent[]) => void, busy: boolean): HTMLElement[] {
   if (!showsForce(s)) return [];
-  const plan = selectTechniquePlan(s);
+  const later = new Set(selectCurriculumLater(s).map((e) => e.id));
+  const plan = Object.fromEntries(Object.entries(selectTechniquePlan(s)).filter(([id]) => !later.has(id)));
   const own = s.progression.techniquePlan && Object.keys(s.progression.techniquePlan).length > 0;
   const trainee = CURRICULUM_PHASE_OF_ROW[s.ranks.rank] !== undefined;
   const words = Object.entries(plan).filter(([, w]) => w > 0).map(([id, w]) => `${TECHNIQUE_BY_ID.get(id)?.name ?? id} ${w}`).join(', ');
   const rows: HTMLElement[] = [
     el('div', { class: 'hint', text: `Technique practice (${own ? 'your plan' : 'the curriculum'}): ${words || 'none'}` }),
+    // The curriculum's later techniques (m9-playtest8 item 16): named with the phase that teaches them.
+    ...(later.size ? [el('div', { class: 'hint', text: `Taught from Padawan: ${[...later].map((id) => TECHNIQUE_BY_ID.get(id)?.name ?? id).join(', ')}` })] : []),
     el('div', {
       class: 'hint',
       text: trainee

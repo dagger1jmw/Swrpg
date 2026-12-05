@@ -52,7 +52,7 @@ export function reflexTriggers(threat: ThreatKind, volley: number, weapon?: Weap
   return t === 'always' || (t === 'volley' && (weapon === 'heavy' || volley >= REFLEX_VOLLEY_FROM));
 }
 
-/** Whether a shield stops a threat at all (a choke never; explosions, falls and vacuum only a bubble). */
+/** Whether a shield stops a threat at all (a choke never; falls and vacuum only a bubble). */
 export const stops = (power: ShieldPower, threat: ThreatKind): boolean => STOPS[power].includes(threat);
 
 /** An attack's power on the hold contest: a weapon's damage class. */

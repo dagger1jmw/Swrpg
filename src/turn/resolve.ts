@@ -23,7 +23,7 @@ import type { DuelState } from '../engine/duel';
 import { combatActionFromBeat, combatActionFromIntent, combatDraft, combatWordsAction, reconcileCombatPayload, saysSpeech, targetFromText, type CombatDraft } from './combatTurn';
 import { SPEECH_LINE } from '../data/combatWords';
 import { SEQUENCE_SCHEMA_MAX } from '../data/sequence.config';
-import { CONTINUE_WORDS, STOP_SPAR_WORDS } from '../data/combatWords';
+import { CONTINUE_WORDS, LEAVE_SCENE, SPAR_STRIKE_LINE, STOP_SPAR_WORDS } from '../data/combatWords';
 import type { CombatActionInput } from './record';
 import { selectPacingLevel } from '../features/pacing/selectors';
 import { selectPerformance, selectRust } from '../features/progression/selectors';
@@ -294,10 +294,10 @@ function saysContinue(text: string): boolean {
   return CONTINUE_WORDS.some((w) => t.includes(` ${w} `));
 }
 
-/** The text ends a sparring session (D-199). */
+/** The text ends a sparring session (D-199); "Close" alone closes it (m9-playtest8 item 2; "close in on him" fights on). */
 function saysStopSparring(text: string): boolean {
   const t = ` ${text.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/ +/g, ' ')} `;
-  return STOP_SPAR_WORDS.some((w) => t.includes(` ${w} `));
+  return t.trim() === 'close' || t.trim() === 'close it' || STOP_SPAR_WORDS.some((w) => t.includes(` ${w} `));
 }
 
 /** The intent asks for sparring as an activity ("spar with the other Initiates for an hour"), D-177. */
@@ -425,6 +425,13 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   // Answering the engine's summons (m9-playtest2 item 1a, D-634): the summons is marked answered; its scene is the SCENE line.
   const answering = summonsAnswered(state, opts.text);
   if (answering) apply([{ type: 'summonsAnswered', id: answering.id, turn: state.meta.turn }]);
+  // An action that leaves the scene closes a spar first (m9-playtest8 item 2: "I go to the lower levels and fight gang enforcers" with a
+  // spar open between bouts became a real fight against the master); the turn then goes on as that action.
+  const sparOpen = state.combat.active?.stakes === 'spar' && state.combat.active.session && !state.combat.active.session.ended;
+  if (sparOpen && !opts.beat && intent && (intent.actionType === 'travel' || (opts.text !== undefined && LEAVE_SCENE.test(opts.text)))) {
+    report.push(...apply([{ type: 'combatAction', action: 'stopSession' }], 'player').flatMap((a) => a.notes));
+    report.push('the spar is closed: the player leaves the scene (m9-playtest8 item 2)');
+  }
   let started = false;
   // The fight's start notes (terrain accidents of the first bout, D-184) reach the narration with the exchanges.
   const startNotes: string[] = [];
@@ -464,10 +471,18 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: decided.stakes }]).flatMap((a) => a.notes));
     started = state.combat.active !== null;
   }
-  // Striking a sparring partner for real ends the spar and opens a real fight (A1d): never an in-place switch.
-  if (state.combat.active?.stakes === 'spar' && !opts.beat && opts.text && saysStrikeForReal(opts.text)) {
-    startNotes.push(...apply([{ type: 'sparEscalated', why: 'the player strikes for real', by: 'player' }], 'player').flatMap((a) => a.notes));
-  }
+  // Striking a sparring partner for real ends the spar and opens a real fight (A1d): never an in-place switch. A partner who is an ally or
+  // the character's own master (every spar's partner: the Order, a friend, the master) is struck for real only on explicit words, asked in
+  // the choices first and confirmed (m9-playtest8 item 2): never from an ambiguous action.
+  let askStrike = false;
+  const sparNow = state.combat.active?.stakes === 'spar' ? state.combat.active : null;
+  if (sparNow && !opts.beat && opts.text && saysStrikeForReal(opts.text)) {
+    if (sparNow.strikeConfirm) startNotes.push(...apply([{ type: 'sparEscalated', why: 'the player strikes for real (confirmed)', by: 'player' }], 'player').flatMap((a) => a.notes));
+    else {
+      startNotes.push(...apply([{ type: 'sparStrikeAsked', on: true }], 'player').flatMap((a) => a.notes));
+      askStrike = true;
+    }
+  } else if (sparNow?.strikeConfirm) apply([{ type: 'sparStrikeAsked', on: false }], 'player');
   // "Play the next bout" after an auto-resolved spar (D-177): the same partners, played out with the beats.
   const rematch = state.combat.last?.rematch;
   if (opts.beat?.action === 'playNextBout' && !state.combat.active && rematch) {
@@ -486,6 +501,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     const secondsBefore = (before.combat.active!.duel as { seconds: number }).seconds;
     const fightId = before.combat.active!.id;
     let payload = opts.beat?.action === 'playNextBout' ? { action: 'playBout' } : opts.beat ? combatActionFromBeat(opts.beat) : combatActionFromIntent(intent);
+    // The confirmation asked this turn is the whole turn (m9-playtest8 item 2): no blow struck while the choice is open.
+    if (askStrike) payload = { action: 'clarify' };
     // A sparring session (D-168, D-177): input that describes a specific combat action (a parry, a strike, a feint, a
     // form technique, a sequence: anything but a request to spar as an activity) plays the bout out with the beats;
     // only sparring asked for as an activity resolves like a montage.
@@ -528,6 +545,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     }
     // Talking in a fight (D-216): the quiet line says what ends a fight instead of only asking what the player does.
     if (combat && combat.beat === 'clarify' && opts.text && saysSpeech(opts.text)) combat = { ...combat, quietLine: SPEECH_LINE };
+    // Striking a partner for real is asked first (m9-playtest8 item 2): no exchange; the choices hold the confirmation.
+    if (combat && askStrike) combat = { ...combat, quietLine: SPAR_STRIKE_LINE };
     if (seconds > 0) {
       const adv = advanceTime(registry, state, { seconds, reason: 'combat', source: 'turnDraft', requested: seconds, occupation: 'combat' });
       state = adv.state;
@@ -751,7 +770,11 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
 
     // A hazard the player's own action causes (intent.risk): damage by the health rules (D-149).
     // Never from talk (m9-playtest5 item 9: a dialogue action wounded the character): words, study and rest carry no bodily risk.
-    if (intent.risk && !NO_RISK_ACTIONS.includes(intent.actionType)) apply([{ type: 'hazardResolved', hazard: intent.risk.type, severity: intent.risk.severityHint, cause: `the player's action (${intent.actionType})` }]);
+    // Nor from training that never happened (m9-playtest8 item 10: "Combat sparring (partner) is locked", then a debris wound): a refused
+    // session takes no risk.
+    const trainingRefused = plan !== null && !plan.ok;
+    if (intent.risk && !NO_RISK_ACTIONS.includes(intent.actionType) && !trainingRefused) apply([{ type: 'hazardResolved', hazard: intent.risk.type, severity: intent.risk.severityHint, cause: `the player's action (${intent.actionType})` }]);
+    else if (intent.risk && trainingRefused) report.push('no hazard: the training was refused, so nothing was done (m9-playtest8 item 10)');
     else if (intent.risk) report.push(`no hazard from a ${intent.actionType} action (m9-playtest5 item 9)`);
     // Healing (health §7, D-150): stabilizing a mortal wound is a check; care and healers apply through health events.
     if (intent.actionType === 'heal' || intent.forceAbility === 'forceHealSelf') {

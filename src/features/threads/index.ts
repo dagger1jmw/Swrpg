@@ -90,6 +90,21 @@ export const threadsFeature: FeatureModule<ThreadsSlice, GameState> = {
         return 'reject' in r ? r : { slice: r };
       },
     },
+    /**
+     * Engine: a mission's thread closed with the mission, by the code (m9-playtest5 item 13): resolved, failed, or cut short as the
+     * Mission card says (m9-playtest8 item 8: a won battle then "sent back wounded" was cut short on the card, failed on the thread).
+     */
+    missionThreadClosed: {
+      schema: z.object({ type: z.literal('missionThreadClosed'), threadRef: z.string(), outcome: z.enum(['resolved', 'failed', 'cutShort']), note: z.string().max(LIMITS.note) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx) => {
+        const id = String(e['threadRef']);
+        const r = openThread(slice, id, String(e['note']), selectTurnInPlay(ctx.state));
+        if ('reject' in r) return r;
+        const t = r.byId[id]!;
+        return { slice: { ...r, byId: { ...r.byId, [id]: { ...t, status: e['outcome'] as Thread['status'], closedDay: selectNow(ctx.state).day } } } };
+      },
+    },
     threadResolved: {
       schema: z.object({
         type: z.literal('threadResolved'),

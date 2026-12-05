@@ -14,6 +14,7 @@ import { efficiency } from '../../engine/fatigue';
 import { nextFloat } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent } from '../../state/types';
+import { DARK_DEED } from '../../data/allegiances';
 import { selectTrainingAge } from '../character/selectors';
 import { selectHasFlag } from '../flags/selectors';
 import { selectLevelExact } from '../progression/selectors';
@@ -286,6 +287,20 @@ export const ranksFeature: FeatureModule<RanksSlice, GameState> = {
             ...(held !== null && held > ctx.state.clock.now.day ? [`the Knight Trials are held back until ${formatDate(held)} (a year for each discovery from the third)`] : []),
           ],
         };
+      },
+    },
+    /**
+     * Engine: a dark deed (m9-playtest8 item 15, D-719): a dark-side use of the Force on a person (a Jedi choking a friend in a spar carried
+     * only the first-use penalty). Counted; a Jedi loses Order standing for it. Non-Force victims get no resistance roll (the lore: Vader's
+     * officers), which the fight already rolls that way.
+     */
+    darkDeedRecorded: {
+      schema: z.object({ type: z.literal('darkDeedRecorded'), what: z.string().max(80), victim: z.string().max(80) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx) => {
+        const what = `${String(e['what'])} on ${String(e['victim'])}`;
+        const emit: GameEvent[] = ctx.state.character.path === 'jedi' ? [{ type: 'orderStandingLost', cause: `a dark deed: ${what}`.slice(0, 120), points: DARK_DEED.standing }] : [];
+        return { slice: { ...slice, darkDeeds: (slice.darkDeeds ?? 0) + 1 }, emit, notes: [`dark deed: ${what}`] };
       },
     },
     /** Engine: Order standing lost for conduct (the economy, M8 item 5: a reputation for keeping rewards, amassing wealth). */

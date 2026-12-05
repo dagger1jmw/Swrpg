@@ -13,6 +13,7 @@ import type { ActiveFight, FightSummary } from '../features/combat/selectors';
 import type { GameState } from '../state/gameState';
 import type { CombatActionInput } from './record';
 import { COMBAT_WORD_GROUPS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, OBJECT_WORDS, REDIRECT_WORDS, SPEECH_WORDS, STRIKE_WORDS } from '../data/combatWords';
+import { APPLICATION_BY_ID, COMBAT_APPLICATIONS } from '../data/forceTechniques';
 
 /**
  * Natural combat words (D-179): the typed text (or a choice's label) read against the configured word groups and form
@@ -128,11 +129,28 @@ export function objectIn(clause: string): string | null {
   return null;
 }
 
-/** The Force step action a clause names, or null. */
+/** The Force step action a clause names, or null. An application named (a Force Wave) is its action (m9-playtest8 item 3). */
 export function forceActionIn(raw: string): string | null {
   const clause = withoutGestures(raw);
+  const app = applicationIn(clause);
+  if (app) return app.action;
   for (const [action, words] of Object.entries(FORCE_CLAUSE_WORDS)) if (words.some((w) => has(clause, w))) return action;
   return null;
+}
+
+/** Each combat application's name in lower case, longest first ("force shockwave" before "force shock"). */
+const APP_NAMES: readonly { name: string; appId: string; action: string }[] = Object.entries(COMBAT_APPLICATIONS)
+  .map(([appId, action]) => ({ name: (APPLICATION_BY_ID.get(appId)?.name ?? appId).toLowerCase(), appId, action }))
+  .sort((a, b) => b.name.length - a.name.length);
+
+/**
+ * The application a clause names by its name (m9-playtest8 item 3, D-719): "I unleash a Force Wave" is the Push application Force Wave.
+ * Plain words for the base action ("push", "throw a rock") name none.
+ */
+export function applicationIn(raw: string): { appId: string; action: string } | null {
+  const clause = withoutGestures(` ${raw.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ')} `);
+  const hit = APP_NAMES.find((a) => has(clause, a.name));
+  return hit ? { appId: hit.appId, action: hit.action } : null;
 }
 
 /**
@@ -156,7 +174,7 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
     const strike = !redirect && isStrikeClause(c);
     // Defending is an action (m9-fix-parry): "parry his strike", "stand my ground", "wait for an opening".
     const defend = !redirect && !force && !strike && isDefendClause(c);
-    return { force, strike, redirect, defend, object: objectIn(c) };
+    return { force, strike, redirect, defend, object: objectIn(c), app: force ? applicationIn(c) : null };
   });
   // "lift a heavy rock with the Force and hurl it": the object is named in the clause before the throw (D-216). Defend
   // clauses in a row are one defend ("I stand my ground, waiting for an opening to parry his strike").
@@ -174,9 +192,19 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
   const wantRedirect = clauses.filter((c) => c.redirect).length;
   // The objects named for throws reach steps the intent made without one (D-216).
   const objects = clauses.filter((c) => c.force === 'throw' && c.object).map((c) => c.object!);
+  // The applications named (m9-playtest8 item 3): each goes on the intent's step of its action that has none.
+  const apps = clauses.filter((c) => c.app).map((c) => c.app!);
+  const withApps = (list: StepLike[]): StepLike[] => {
+    const left = [...apps];
+    return list.map((x) => {
+      if (x.kind !== 'forceAction' || x['appId']) return x;
+      const i = left.findIndex((a) => a.action === x['action']);
+      return i < 0 ? x : { ...x, appId: left.splice(i, 1)[0]!.appId };
+    });
+  };
   if (wantStrikes <= haveStrikes && wantForce <= haveForce && wantRedirect === 0 && wantDefend <= haveDefend) {
     let k = 0;
-    return steps.map((x) => (x.kind === 'forceAction' && x.action === 'throw' && !x['objectTag'] && objects[k] ? { ...x, objectTag: objects[k++] } : x));
+    return withApps(steps.map((x) => (x.kind === 'forceAction' && x.action === 'throw' && !x['objectTag'] && objects[k] ? { ...x, objectTag: objects[k++] } : x)));
   }
   const out: StepLike[] = [];
   const queue = [...steps];
@@ -195,7 +223,9 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
       const f = takeUntil((x) => x.kind === 'forceAction');
       const named = c.force === 'throw' ? c.object : null;
       // A throw keeps the object the player named (D-216), unless the intent named one.
-      out.push(f ? (named && f.action === 'throw' && !f['objectTag'] ? { ...f, objectTag: named } : f) : { kind: 'forceAction', action: c.force, ...(named ? { objectTag: named } : {}) });
+      const step0 = f ? (named && f.action === 'throw' && !f['objectTag'] ? { ...f, objectTag: named } : f) : { kind: 'forceAction', action: c.force, ...(named ? { objectTag: named } : {}) };
+      // A named application is the step (a Force Wave the intent read as a parry or a plain Push, m9-playtest8 item 3).
+      out.push(c.app ? { ...step0, action: c.app.action, appId: c.app.appId } : step0);
     } else if (c.redirect) {
       // The intent's step for this clause (a redirect, or the strike it misread it as: "stance defensive, strike aimed at
       // the torso" for "deflect the bolts back at the thugs") becomes the redirect.

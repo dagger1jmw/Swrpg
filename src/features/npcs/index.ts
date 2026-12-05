@@ -26,7 +26,7 @@ import { selectLocationChain } from '../locations/selectors';
 /** How an off-board reason reads in a rejection (D-400). */
 const OFF_BOARD_WORDS: Readonly<Record<OffBoard, string>> = { unborn: 'not yet born', dead: 'dead', unavailable: 'out of sight', imprisoned: 'imprisoned' };
 import { inferSpecies, speciesFromWords } from '../../data/speciesWords';
-import { factionFromWords, roleFromWords } from '../../data/entityWords';
+import { apprenticeRole, factionFromWords, roleFromWords } from '../../data/entityWords';
 import { roleForYear } from '../../data/npcGen.config';
 import { migrateNpcsSex, migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type Npc, type NpcHealth, type NpcsSlice } from './npcs';
 import { resolveNpcRef, selectNpcAgeOrDefault, selectNpcGen, selectNpcLevels, selectNpcs } from './selectors';
@@ -83,8 +83,8 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
   // Role and faction words (opt-1 A1): absent is "other" / "unknown" (no review); a word nobody can read is queued.
   const roleWords = typeof e['role'] === 'string' ? e['role'].trim() : '';
   const factionWords = typeof e['faction'] === 'string' ? e['faction'].trim() : '';
-  const role = roleWords ? roleFromWords(roleWords) : 'other';
   const faction = factionWords ? factionFromWords(factionWords) : 'unknown';
+  const role = roleWords ? (roleFromWords(roleWords) ?? apprenticeRole(roleWords, faction, String(e['description'] ?? ''), state.character.path)) : 'other';
   if (role === null) unread.push({ kind: 'role', word: roleWords });
   if (faction === null) unread.push({ kind: 'faction', word: factionWords });
   const id = mintId('npc', normalizeAlias(name), (x) => x in slice.byId);

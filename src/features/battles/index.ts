@@ -34,7 +34,7 @@ import { SECOND_IN_COMMAND_TACTICS, addLogLines, mayStayAtPost, outOfFight } fro
 import { commanderCondition, selectBattleLines } from './selectors';
 import { blockadeById, opposite, SHIP_FIGHT_MAX, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
 import { CONTINGENCY_ACTIONS, CONTINGENCY_TRIGGERS, GROUND_BATTLE_MORALE, GROUND_MAJOR_UNITS, GROUND_SIZE_BY_UNITS, MEN_PER_UNIT } from '../../data/groundCommand.config';
-import { beginGround, commandingGround, drawMap, GROUND_END_WORDS, groundFightFought, groundHelpReaches, handedNow, handGroundCommand, lossShare, objectivesHeld, playOutGround, scout, stepGround, tacticOfPlan, type GroundCtx, type GroundOrders, type GroundPlan, type GroundPlanning, type GroundState, type GroundStep } from './ground';
+import { beginGround, commandingGround, drawMap, foughtThisPhase, GROUND_END_WORDS, groundFightFought, groundHelpReaches, handedNow, handGroundCommand, lossShare, objectivesHeld, playOutGround, scout, stepGround, tacticOfPlan, type GroundCtx, type GroundOrders, type GroundPlan, type GroundPlanning, type GroundState, type GroundStep } from './ground';
 import { planningFromProposal, playerCombat, proposalFromFields, scoutLevel, type GroundFields } from './groundSetup';
 
 type R = HandleResult<BattlesSlice>;
@@ -751,6 +751,7 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         if ((orders.commit || orders.move || orders.withdraw) && !commands) return { reject: 'only the commander gives that order' };
         if (orders.fallBack && (outOfFight(cond) || !g1.battle.sectors.some((x) => x.square === g1.playerSector && x.a.leader?.name === g1.planning.me.name))) return { reject: 'only the one leading the sector orders it back' };
         if (orders.fightInPerson && outOfFight(cond)) return { reject: 'you are out of the fight' };
+        if (orders.fightInPerson && foughtThisPhase(g1)) return { reject: 'you have fought in person this phase: once a phase (the result counts at the next phase)' };
         const r = e['auto'] === true || g1.auto ? playOutGround(g1, groundCtx(ctx.state, g1)) : stepGround(g1, orders, groundCtx(ctx.state, g1));
         const settled = settleGround(slice, ctx.state, { ...r, lines: [...check.lines, ...r.lines] });
         return 'reject' in settled || !check.emit.length ? settled : { ...settled, emit: [...check.emit, ...(settled.emit ?? [])] };

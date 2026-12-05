@@ -74,6 +74,7 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
   - A grip on an object is neutral.
   - Generated Jedi NPCs never take a dark use. The player may make one (the deed is theirs).
   - The alignment system does not exist yet, so the deed is tagged in the data only (open question 6).
+  - Amended by D-719 (m9-playtest8 item 15): a fight's first dark-side use on a person (not a droid) records a dark deed (`darkDeedRecorded`, counted on the ranks slice): a dark-on-person or dark application, or a dark technique (Lightning). One a fight. A Jedi loses 10 Order standing for it (invented; `DARK_DEED`). The dark side's own pressure still waits for alignment. A non-Force victim gets no resistance roll (the lore: Vader's officers).
 - **Protection Bubble** needs stillness. Its threshold (50) is above Barrier's (12). The shields and Force resistance in play: section 5a (D-716).
 - **Tutaminis:** absorbing energy, then dissipating it, transforming it, or channelling it into the user's own powers (Plagueis turning blaster fire into lightning; Corran Horn feeding it into his telekinesis). Redirecting energy back out is Deflection, a Push application.
 - **Electric Judgment** opens only when taught (`appsTaught`).
@@ -81,6 +82,9 @@ The core stats are read as the selectors give them, with the count's ceiling (D-
   - Push, Lightning and Mind Trick roll their base technique.
   - Choke, Throw, Saber Throw and Saber Recall are applications: their base's strength once open, with the first-use penalty.
   - Every roll names its terms (D-708), e.g. "Push: Telekinesis 62 x practised 0.8".
+  - **Applications by name (D-719, m9-playtest8 item 3).** The player's words naming an application (`COMBAT_APPLICATIONS`: Force Wave, Blast, Burst, Wind, Shockwave, Repulse, Bellow, Punch, Kick, Scream, Destruction on Push; Force Crush and Wound on Choke; Force Shock, Chain Lightning and Lightning Stream on Lightning; Force Throw) roll as that application: the base's strength once it is open, its first-use penalty and use count, its name on the roll. Not open: the reason ("your Telekinesis 28.0 is below the Force Wave's threshold 35"), never the plain base action. The duel has no area or special effect for them yet: a Force Wave resolves as a Push on the target.
+  - **The first-use fade counts the fight's own uses (D-719, item 14):** the penalty reads the stored count plus this fight's uses, so it steps down with each use (-2, -1.6, -1.2 ...).
+  - **Throwables (D-719, item 3):** a fight whose terrain has none takes its place's own (furniture in a building, room, station or ship; crates in a city or district; loose rock outdoors), objects only, drawn from the fight's own seed. An object the player's words name that the fight never counted is there once, when nothing else is left to throw (D-199 otherwise).
 
 ## 5a. Shields and Force resistance (D-716, D-717, D-718)
 
@@ -97,14 +101,14 @@ Barrier and Protection Bubble are Push applications; Force Resistance is a Contr
   - Hold: shield strength against the attack's power (a Force attack's technique strength; a weapon's base damage x 1.25; a hazard's D x 2); ties hold. Held = absorbed. Lost = torn through: a strike lands one quality step lower, lightning or a thrown object at x0.5, a Push still lands.
   - Cost: load 0.3 (barrier) or 0.5 (bubble) per attempt, win or lose. The Tactics card's "Reflex barrier" toggle turns it off.
   - Practice: each reflex use is 0.25 h of Push and one use of the application.
-- **Raised barrier.** The turn's action; already up (no reaction roll). The holder defends and moves but does not attack; any attacking action drops it. Takes 1 + strength / 20 ordinary hits (a lightsaber, lightning, a heavy weapon or an explosion counts 2); collapses when spent. Raised on purpose (or readied), it stops anything it can, lightsaber strikes included (D-717 keeps this). Load 0.2 an exchange (+0.1 on another). Stops bolts, projectiles, thrown objects, debris, blasts and sound, lightsaber strikes, Push and lightning; never a choke. Free outside combat from strength 40.
+- **Raised barrier.** The turn's action; already up (no reaction roll). The holder defends and moves but does not attack; any attacking action drops it. Takes 1 + strength / 20 ordinary hits (a lightsaber, lightning, a heavy weapon or an explosion counts 2); collapses when spent. Raised on purpose (or readied), it stops anything it can, lightsaber strikes included (D-717 keeps this). Load 0.2 an exchange (+0.1 on another). Stops bolts, projectiles, thrown objects, debris, blasts and explosions (grenades included; D-719) and sound, lightsaber strikes, Push and lightning; never a choke. Free outside combat from strength 40.
   - On an ally or on a foe ("hold back": a contest, +2 opening).
   - Force Suppression or Force Breach collapses it as a contest.
-- **Protection bubble.** Personal: the user's body and at most one more person, never a group shield. Takes 2 + strength / 15 hits; stops everything a barrier does plus vacuum, explosions and falls; a blade or blow striking it costs the striker 2 Vitality. Raising it takes stillness and the exchange; holding it the user only defends and cannot move. Load 0.5 an exchange. Below strength 35 it holds one exchange. Reflex from strength 50, at +3 difficulty.
+- **Protection bubble.** Personal: the user's body and at most one more person, never a group shield. Takes 2 + strength / 15 hits; stops everything a barrier does plus vacuum and falls; a blade or blow striking it costs the striker 2 Vitality. Raising it takes stillness and the exchange; holding it the user only defends and cannot move. Load 0.5 an exchange. Below strength 35 it holds one exchange. Reflex from strength 50, at +3 difficulty.
   - **The trap:** from bubble strength 60 (anyone with the bubble; normal first-use rules), a contest of bubble strength - 3 against the target's Force Control (Agility for a non-Force user). The trapped foe's shots rebound on them as a graze; they break out by wearing it down (pounding it each exchange) or with Force Breach.
 - **Standing orders.** "I raise a barrier when I sense lightning coming": from barrier (or bubble) strength 50, the order fires once on that trigger with no reaction roll, and the player gives up the exchange's attack. Below 50 it is refused with the reason.
 - **A single large thrown object (D-717, D-718).** A boulder, a tree, a crate or a thrown saber meets no barrier. Cover still blocks a thrown object first. The first answer is the better of a lightsaber cut or parry (the form level, saber in hand) and a dodge (Agility). If that fails and the defender can use the Force (and isn't already acting with it this exchange), a Force catch (Move Object strength) gets a second chance: against the throw's roll for a thrown object, against the thrower's control roll for a thrown saber. Both rolls are shown with their terms named (D-708). A thrown saber stopped by the catch is wrenched from its arc and drops.
-- **Story hazards.** A narrated explosion, collapse, fall or blast (`hazardResolved`, terrain hazards) rolls the same reflex; a hold stops the wound, a tear-through halves it, and the line goes in the RESOLVED block.
+- **Story hazards.** A narrated explosion, collapse, fall or blast (`hazardResolved`, terrain hazards) rolls the same reflex (an explosion or grenade reaches the barrier's reflex as debris does, D-719); a hold stops the wound, a tear-through halves it, and the line goes in the RESOLVED block.
 - **Force resistance.**
   - Passive: the resistance roll is Force Control alone (Barrier and Absorb no longer stand in for it).
   - The aura: a Control Pain use (the Force Resistance application, threshold 35), +3 to resistance against physical and mental powers, personal only, load 0.3 an exchange.
@@ -116,7 +120,7 @@ Barrier and Protection Bubble are Push applications; Force Resistance is a Contr
 ## 6. The curriculum (section E)
 
 - **The share:** the Initiate and Padawan Force blocks (and the Sith acolyte and apprentice rows) give 25% of their hours to curriculum techniques, taught at x1.0.
-- **Initiates (and acolytes)** take the techniques marked Initiate. **Padawans (and apprentices)** take the whole list.
+- **Initiates (and acolytes)** take the techniques marked Initiate. **Padawans (and apprentices)** take the whole list. The routine card names the rest for an Initiate as "Taught from Padawan" (D-719, m9-playtest8 item 16: they stood on the Initiate's practice line for three years).
 - **The core stats keep their full XP from the block** (ruled, Jared, 3 Dec 2026; D-710): practising a technique also exercises the core stats it reads, so the same hours count for both. `ORDER_SHARE_CUTS_CORE` stays false.
 - **Jedi by Knighthood:**
   - Initiate: Move Object 2, Push 1.5, Jump 1, Life Sense 1.

@@ -6,7 +6,7 @@
 import { CIRCUMSTANCE, FIRST_USE_MAX_GAIN, STRIKE_AT, type Maneuver, type Stance, type Tactic } from '../data/combat.config';
 import { SEQUENCE_ADAPTATION, SEQUENCE_CAP, SEQUENCE_CHAIN } from '../data/sequence.config';
 import type { BodyPart, ForceEffort } from '../data/health.config';
-import type { ObjectSize } from '../data/terrain';
+import { TERRAIN_BY_ID, type ObjectSize } from '../data/terrain';
 import { canThrowSaber, FORCE_ACTION_ABILITY, forceReason, resolveForceAction, type ForceActionKind, type ForceActionRecord } from './combatForce';
 import { beatAfter, defendNote, exchangeOutcomeText, hasSaber, hitText, partText, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
 import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUGTHROWERS } from '../data/weapons';
@@ -21,7 +21,7 @@ export type SequenceStep =
   | { kind: 'stance'; stance: Stance }
   | { kind: 'tactic'; tactic: Extract<Tactic, 'feint' | 'taunt'> }
   | { kind: 'maneuver'; maneuver: Maneuver }
-  | { kind: 'forceAction'; action: ForceActionKind; effort?: ForceEffort; objectTag?: string; readyPower?: ShieldPower; trigger?: ThreatKind | 'any' }
+  | { kind: 'forceAction'; action: ForceActionKind; effort?: ForceEffort; objectTag?: string; readyPower?: ShieldPower; trigger?: ThreatKind | 'any'; appId?: string }
   | { kind: 'strike'; aim?: BodyPart }
   /** Send the shooter's blaster bolts back (m9-fix-deflect): the main form against the shooter's Blaster roll. */
   | { kind: 'redirect' }
@@ -101,15 +101,21 @@ export interface SequenceState {
 }
 
 export interface ForceProfile {
-  levelOf(action: ForceActionKind): number;
+  /** The action's level; with an application named (m9-playtest8 item 3), its base's strength once the application is open, else 0. */
+  levelOf(action: ForceActionKind, appId?: string): number;
   ciOf(action: ForceActionKind): number;
   forceOutput: number;
   /** Charisma / Intelligence / form level for feints and taunts (rolls §5). */
   trickLevel: number;
   /** The action's level as its roll names it (D-708, D-709: "Push: Telekinesis 62 x practised 0.8"); absent = "level". */
-  termOf?(action: ForceActionKind): string;
-  /** An application's first-use penalty (D-709), 0 or negative; absent = none. */
-  firstUsePenaltyOf?(action: ForceActionKind): number;
+  termOf?(action: ForceActionKind, appId?: string): string;
+  /**
+   * An application's first-use penalty (D-709), 0 or negative; absent = none. The fight's own uses so far count (m9-playtest8 item 14:
+   * still -2 after four uses in one fight): log is the fight's log.
+   */
+  firstUsePenaltyOf?(action: ForceActionKind, appId?: string, log?: readonly ExchangeRecord[]): number;
+  /** Why a named application cannot be used (its base unknown, its discipline under the threshold), or null (m9-playtest8 item 3). */
+  whyNotApp?(action: ForceActionKind, appId: string): string | null;
 }
 
 export interface StepResult {
@@ -203,9 +209,22 @@ export function runSequence(
       st = { ...st, duel: { ...duel, rng: r2, advantage: Math.min(5, duel.advantage + gain), ...(step.tactic === 'taunt' ? { tauntsA: (duel.tauntsA ?? 0) + 1 } : {}) } };
       note = `${success ? 'an opening' : 'seen through'}: ${duel.a.name} d20 ${u.d20} = ${u.total.toFixed(1)} vs ${target.name} d20 ${d.d20} = ${d.total.toFixed(1)} (margin ${(u.total - d.total).toFixed(1)})`;
     } else if (step.kind === 'forceAction') {
+      // A named application the character cannot use yet (m9-playtest8 item 3): the reason, never a plain Push in its place.
+      const notYet = step.appId && force.whyNotApp ? force.whyNotApp(step.action, step.appId) : null;
+      if (notYet) {
+        results.push({ index: i, step, success: false, status: 'dropped', note: notYet });
+        continue;
+      }
       let size: ObjectSize | undefined;
       let thrown: string | undefined;
       if (step.action === 'throw') {
+        // An object the story names that the fight's supply never counted (m9-playtest8 item 3, D-719: "the crates" the narrator described,
+        // in a fight begun with no terrain): it is there, once, when the fight has nothing else left to throw (else D-199: "a rock" in a
+        // forest of fallen timber throws timber). A supply used up stays used up.
+        const nothingElse = Object.values(st.objects).every((n) => n <= 0);
+        if (step.objectTag !== undefined && nothingElse && st.objects[step.objectTag] === undefined && TERRAIN_BY_ID.get(step.objectTag)?.objects) {
+          st = { ...st, objects: { ...st.objects, [step.objectTag]: 1 } };
+        }
         // The object named, or any other throwable the fight still has (D-199): "a rock" in a forest of fallen timber throws timber.
         const named = step.objectTag !== undefined && (st.objects[step.objectTag] ?? 0) > 0 ? step.objectTag : undefined;
         const tag = named ?? Object.keys(st.objects).find((k) => (st.objects[k] ?? 0) > 0);
@@ -213,7 +232,7 @@ export function runSequence(
           results.push({ index: i, step, success: false, status: 'dropped', note: 'nothing left to throw here' });
           continue;
         }
-        size = objectSizes[tag];
+        size = objectSizes[tag] ?? TERRAIN_BY_ID.get(tag)?.objects?.size;
         thrown = tag;
         st = { ...st, objects: { ...st.objects, [tag]: (st.objects[tag] ?? 0) - 1 } };
       }
@@ -222,7 +241,7 @@ export function runSequence(
         {
           side: 'A',
           kind: step.action,
-          level: force.levelOf(step.action),
+          level: force.levelOf(step.action, step.appId),
           ci: force.ciOf(step.action),
           effort: step.effort ?? 'standard',
           forceOutput: force.forceOutput,
@@ -232,8 +251,9 @@ export function runSequence(
           targetDefense: adapt,
           // A pattern's first use counts as surprise for its opening bonus (D-146), applied inside the action (issue 16).
           firstUse,
-          ...(force.termOf ? { levelLabel: force.termOf(step.action) } : {}),
-          ...(force.firstUsePenaltyOf && force.firstUsePenaltyOf(step.action) < 0 ? { appPenalty: force.firstUsePenaltyOf(step.action) } : {}),
+          ...(force.termOf ? { levelLabel: force.termOf(step.action, step.appId) } : {}),
+          ...(force.firstUsePenaltyOf && force.firstUsePenaltyOf(step.action, step.appId, duel.log) < 0 ? { appPenalty: force.firstUsePenaltyOf(step.action, step.appId, duel.log) } : {}),
+          ...(step.appId ? { appId: step.appId } : {}),
           ...(step.readyPower ? { readyPower: step.readyPower } : {}),
           ...(step.trigger ? { trigger: step.trigger } : {}),
         },

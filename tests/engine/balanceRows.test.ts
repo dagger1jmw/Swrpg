@@ -195,6 +195,8 @@ describe('row 20, D-229: a missed sequence strike against a minion loses at most
 describe('D-217: a narrator hazard that ends a fight is rolled for everyone in it', () => {
   it('hazardOccurred + combatEnded (environmentCollapse): the player and the opponents take the hazard; the fight is interrupted', async () => {
     let s = await devCharacter('knight', 40);
+    // The reflex off (D-719: a barrier answers an explosion now, and this Knight's holds it): the rule here is the hazard for everyone.
+    s = { ...s, combat: { ...s.combat, reflexOff: true } };
     s = applyEvents(REGISTRY, s, [{ type: 'combatStarted', opponentRefs: [], minionGroups: [{ kind: 'trooper', count: 2 }], stakes: 'serious', terrainTags: ['flatFloor'] }], { source: 'ai' }).state;
     s = resolveTurn(REGISTRY, s, null, { beat: { action: 'narrate' } as CombatActionInput }).state;
     const vit = (s.combat.active!.duel as DuelState).opponents.map((o) => o.vitality);

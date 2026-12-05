@@ -24,7 +24,7 @@ import { DAYS_PER_YEAR, dateFromAbsDay, formatYear } from '../../engine/calendar
 import { HUMAN_YEARS, closedFormLevel, formXps, phasesFor, planSplit, type AgeYears, type FormPlan } from '../../engine/closedForm';
 import { npcNaturalLevel, npcWillpowerStop, npcYears, yearsUntil, npcYearsTrained, lifeExperience } from '../../engine/npcHours';
 import { levelExact, levelWithNatural, xpForLevel } from '../../engine/curve';
-import { skillLevel } from '../../engine/statFloor';
+import { isFloorStat, skillLevel } from '../../engine/statFloor';
 import { trackedSenseXp } from '../../engine/forceSense';
 import { ageLoss, bodyAgeFromH } from '../../engine/ageing';
 import { ageFromTraining, bodyCapAt, humanEquivalentAge, naturalLevel, speciesLearning, trainingAge, trainingAgeFactor, trainingIntegral } from '../../engine/species';
@@ -474,6 +474,25 @@ export function computeCreation(input: CreationInput): CreationResult {
   if (input.npc) {
     const body = bodyAgeFromH(Math.min(LONG_LIFE.maxHumanAge, humanEquivalentAge(species, age)), levels['forceControl'] ?? 0, species.lifespanIncludesForce === true);
     for (const stat of PHYSICAL_STATS) if (levels[stat]) levels[stat] = Math.min(levels[stat] * (1 - ageLoss(stat, body)), bodyCapAt(species.id, stat, body));
+  }
+
+  // The rank's minimums, met by default (m9-playtest8 item 9, D-719): a character created at a rank has passed its trials, so a skill
+  // the archetype's paces leave under a minimum starts at it (a Consular Knight at 28 read Force Control 43 of 44, and the Consular's
+  // focus list has no Force Control to raise). From the rank's typical age (Knight 25, Master 40): younger, an unreached minimum still
+  // offers the validation options (a Knight at 19). The player only: generated NPCs keep their measured lines. Never past the Force
+  // count's ceiling (D-704): a minimum above it stays unmet.
+  if (!input.npc && rankDef.typicalAge !== undefined && humanEquivalentAge(species, age) >= rankDef.typicalAge) {
+    for (const [key, need] of Object.entries(rankDef.minimums)) {
+      const target = key === '$main' ? (isFormKey(a.main) ? '$highestForm' : a.main) : key;
+      const best = FORM_IDS.reduce<string | null>((x, f) => ((levels[f] ?? 0) > (x ? (levels[x] ?? 0) : 0) ? f : x), null);
+      const skill = target === '$highestForm' ? (best ?? 'shiiCho') : target;
+      if ((levels[skill] ?? 0) + 1e-9 >= need) continue;
+      const n = naturalLevel(skill, species.id, age);
+      if (isCeiledSkill(skill) && Math.max(ceiling, n) < need) continue;
+      const xp = isFloorStat(skill) ? xpForLevel(need + 1e-6) : Math.max(0, xpForLevel(need + 1e-6) - xpForLevel(n));
+      startingXp[skill] = Math.max(startingXp[skill] ?? 0, xp);
+      levels[skill] = Math.max(levels[skill] ?? 0, skillLevel(skill, startingXp[skill]!, n));
+    }
   }
 
   // Force techniques (D-709): the Order's curriculum share of the trainee rows' Force blocks, by phase, closed form; then every

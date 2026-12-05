@@ -54,6 +54,12 @@
   If the chosen rank's skill minimums are not met, the UI offers: raise focus on the needed
     skills, pick a later age, pick a lower rank, or keep it as a story exception (logged, for
     example a battlefield promotion).
+  Amended by D-719 (m9-playtest8 item 9): from the rank's typical age (Knight and Sith Lord 25,
+    Master 40, Padawan and apprentice 12) the player's character meets the rank's minimums by
+    default: it passed the trials, so a skill its archetype's paces leave under a minimum starts at
+    it (a Consular Knight at 28 read Force Control 43 of 44, and the Consular's focus list has no
+    Force Control to raise). Younger, an unreached minimum still offers the options above. Never
+    past the Force count's ceiling (D-704). Generated NPCs keep their measured lines.
   Pace never exceeds 4.0x; talents and focus are capped like everything else.
 
 ## 4. Backstory

@@ -506,7 +506,7 @@ function threads(p: SidePanelProps): HTMLElement[] {
   if (!list.length) return empty('No story threads yet.');
   return list.map((t) =>
     el('div', { class: `card${t.status === 'open' ? '' : ' closed'}` }, [
-      el('div', { class: 'card-title' }, [el('strong', { text: t.title }), el('span', { class: `rel rel-${t.status === 'open' ? 'neutral' : t.status === 'resolved' ? 'friendly' : 'hostile'}`, text: t.status })]),
+      el('div', { class: 'card-title' }, [el('strong', { text: t.title }), el('span', { class: `rel rel-${t.status === 'open' ? 'neutral' : t.status === 'resolved' ? 'friendly' : 'hostile'}`, text: t.status === 'cutShort' ? 'cut short' : t.status })]),
       el('div', { class: 'hint', text: [t.id, `opened ${formatDate(t.openedDay)}`, t.deadlineDay !== null ? `deadline ${formatDate(t.deadlineDay)}` : null].filter(Boolean).join(' · ') }),
       kv('Stakes', t.stakes),
       kv('Involves', t.entityRefs.map((id) => nameOf(s, id)).join(', ')),

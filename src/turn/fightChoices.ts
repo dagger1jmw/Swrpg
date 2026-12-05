@@ -65,6 +65,21 @@ export function withoutForceOnImmune(s: GameState, choices: readonly Choice[]): 
   return { choices: kept, dropped };
 }
 
+/**
+ * The confirmation a spar's strike for real waits on (m9-playtest8 item 2): attack the partner for real, or keep it a spar. Empty unless the
+ * player's explicit words asked it this turn.
+ */
+export function sparStrikeChoices(s: GameState): Choice[] {
+  const a = s.combat.active;
+  if (!a || a.stakes !== 'spar' || !a.strikeConfirm) return [];
+  const names = Object.values(a.meta).map((m) => (m.npcId ? selectNpc(s, m.npcId)?.name : null)).filter((x): x is string => !!x);
+  const who = names.length ? names.join(' and ') : 'your partner';
+  return [
+    { label: `Attack ${who} for real`, intent: { actionType: 'fight' } } as Choice,
+    { label: 'Keep it a spar', intent: { actionType: 'other' } } as Choice,
+  ];
+}
+
 /** What the main view shows (D-181), from the combat slice and the last turn: the panel and the list never disagree. */
 export interface FightView {
   /** A fight is in progress: the duel panel is open with its beat buttons. */

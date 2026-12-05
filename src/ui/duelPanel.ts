@@ -9,7 +9,7 @@ import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads'
 import { adaptationOf, patternText } from '../engine/sequence';
 import { READ } from '../data/adaptation.config';
 import { canThrowSaber, type ForceOutcome } from '../engine/combatForce';
-import { CARD_ONLY_NOTE, partText, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { CARD_ONLY_NOTE, partText, windedText, type DuelState, type ExchangeRecord } from '../engine/duel';
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
 import { selectIsDying } from '../features/health/selectors';
 import { selectNpc } from '../features/npcs/selectors';
@@ -141,7 +141,7 @@ export function breakOff(r: ExchangeRecord): string | null {
 function hitHeadline(r: ExchangeRecord, pc: string, t: string): string {
   const h = r.hit!;
   const victim = h.redirected ? (h.by === 'A' ? t : pc) : h.by === 'A' ? t : pc;
-  const what = h.severed ? `${partText(h.part)} severed` : h.severity ? `${h.severity} wound, ${partText(h.part)}` : h.prosthetic ? `${partText(h.part)} (prosthetic): no wound` : h.stun ? 'stunned: no wound' : 'no wound';
+  const what = h.severed ? `${partText(h.part)} severed` : h.severity ? `${h.severity} wound, ${partText(h.part)}` : h.prosthetic ? `${partText(h.part)} (prosthetic): no wound` : h.stun ? 'stunned: no wound' : windedText(h.vitalityLost);
   return `${h.quality} hit on ${victim} · ${what}`;
 }
 
@@ -449,7 +449,7 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
     ? [
         act('Spar it out', { action: 'continue' }, 'small act', 'Resolve the rest of the session at once (one narration)'),
         act('Play this bout', { action: 'playBout' }, 'small act', 'Play the current bout out beat by beat'),
-        act('Stop sparring', { action: 'stopSession' }, 'small act secondary'),
+        act('Close the spar', { action: 'stopSession' }, 'small act secondary', 'Stop sparring: the session ends here (m9-playtest8 item 2)'),
       ]
     : [
         // Next beat: to the next moment you can act, often quiet (no AI call). To key moment: on through the quiet
@@ -459,7 +459,7 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         // Defend (m9-fix-parry): the same action as typed "parry": one exchange, the opponent's strike against your defence.
         act('Defend', DEFEND_ACTION, 'small act', 'Parry: meet the opponent\'s attack (one exchange; a good parry opens them up, a great one ripostes)'),
         act('Narrate', { action: 'narrate' }, 'small act secondary', 'Narrate the exchanges so far (an AI call), no new exchange'),
-        act('Resolve to end', { action: 'resolve' }, 'small act secondary', 'Fight it out to the end now'),
+        act('Resolve to end', { action: 'resolve' }, 'small act secondary', sess ? 'Resolve the rest of the sparring session now' : 'Fight it out to the end now'),
       ];
 
   // Deflect back (D-585), beside the strike and defend choices: one shooter acts at once; several ask which, the default first.
@@ -525,7 +525,7 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         : null,
       forceWhy.length ? el('div', { class: 'hint battle-why' }, [...new Set(forceWhy)].map((t) => el('div', { text: t }))) : null,
       formSelect ? el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Form' }), formSelect]) : null,
-      sess && sess.playing ? el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Sparring' }), act('Stop sparring', { action: 'stopSession' }, 'small act secondary')]) : null,
+      sess && sess.playing ? el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Sparring' }), act('Close the spar', { action: 'stopSession' }, 'small act secondary', 'Stop sparring: the session ends here')]) : null,
       // The narrator's suggestions go last (D-181).
       p.suggestions.length
         ? el('div', { class: 'beat-row suggestions' }, [

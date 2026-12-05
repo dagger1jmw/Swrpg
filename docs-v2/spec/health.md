@@ -52,7 +52,8 @@ Force meter (replaces Force strain):
 ## 4. Damage
   Damage D = weapon base * hit quality - armor (minimum 0)
   Weapon base: unarmed 5 | melee (vibroblade, staff) 12 | blaster pistol 15 |
-    blaster rifle 20 | heavy weapon 30 | lightsaber 40 | Force attacks: power-based
+    blaster rifle 20 | heavy weapon 30 | lightsaber 40 | training saber 20 (Vitality only; D-719,
+    was a lightsaber's 40) | Force attacks: power-based
     (e.g. Lightning = 0.4 * Force Output level * effort)
   Hit quality (from the roll system): graze x0.5 | solid x1.0 | clean x1.5 | critical x2.5
   Armor: light 3 | medium 6 | heavy 10. Against lightsabers, armor counts x0.25 unless

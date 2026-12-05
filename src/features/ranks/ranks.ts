@@ -31,6 +31,8 @@ export const ranksSliceSchema = z.object({
   powerPermissions: z.array(z.string()).optional(),
   /** Order standing lost to discovered covert learning (D-436), fading over time. */
   reputationPenalty: z.number().min(0).optional(),
+  /** Dark deeds recorded (m9-playtest8 item 15, D-719): dark-side uses on people. Absent = none. */
+  darkDeeds: z.number().int().min(0).optional(),
   /** Covert learning the Order discovered: the power and the day (D-436). */
   covertDiscoveries: z.array(z.object({ abilityId: z.string(), day: z.number().int() })).optional(),
   /**

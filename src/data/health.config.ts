@@ -12,7 +12,10 @@ export const SPENT_LEVEL_FACTOR = 0.9;
 // ---- Damage (health §4) ----
 export const WEAPON_KINDS = ['unarmed', 'melee', 'blasterPistol', 'blasterRifle', 'heavy', 'slugPistol', 'slugRifle', 'scatterGun', 'lightsaber', 'trainingSaber'] as const;
 export type WeaponKind = (typeof WEAPON_KINDS)[number];
-/** Weapon base damage. A training saber deals Vitality-only hits (sparring mode, D-143); its base is a lightsaber's. */
+/**
+ * Weapon base damage. A training saber deals Vitality-only hits (sparring mode, D-143). Its base was a lightsaber's (a solid hit
+ * cost 40 Vitality, 73 to 33 in a spar: m9-playtest8 item 5); it stings, at half (D-719, invented).
+ */
 export const WEAPON_BASE: Record<WeaponKind, number> = {
   unarmed: 5,
   melee: 12,
@@ -24,7 +27,7 @@ export const WEAPON_BASE: Record<WeaponKind, number> = {
   slugRifle: 18,
   scatterGun: 22,
   lightsaber: 40,
-  trainingSaber: 40,
+  trainingSaber: 20,
 };
 export const HIT_MULT = { graze: 0.5, solid: 1.0, clean: 1.5, critical: 2.5 } as const;
 export const ARMOR_KINDS = ['none', 'light', 'medium', 'heavy'] as const;

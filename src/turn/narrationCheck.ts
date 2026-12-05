@@ -16,7 +16,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -1128,6 +1128,40 @@ function summonsIssues(narrative: string, scene: { who: string; line: string } |
   return said ? [] : [{ kind: 'summonsLeft', text: `the character answers the summons: tell exactly this scene (${scene.line}); stay on it`, sentence: '' }];
 }
 
+/** The character hurt by something (m9-playtest8 item 12): "the slab clips your shoulder", "a shard cuts your arm". Invented list. */
+const HARM_ON_YOU = /\b(?:clips?|clipped|clipping|slams?\s+into|slammed\s+into|smash(?:es|ed)?\s+into|crash(?:es|ed)?\s+into|catch(?:es)?|caught|graz(?:es|ed)|cuts?|gash(?:es|ed)|bruis(?:es|ed)|burns?|burned|burnt|scorch(?:es|ed)|wrench(?:es|ed)|sprain(?:s|ed)|strikes?|struck|hits?|knocks?|knocked)\b[^.!?]{0,40}?\byour\s+(?:\w+\s+)?(?:shoulder|arm|leg|head|side|ribs?|hand|knee|back|chest|hip|ankle|wrist|face|temple|forehead|cheek|foot|feet|fingers?|skull|spine|thigh|shin|elbow)\b|\b(?:you\s+are|you're|you\s+were|you\s+get|you\s+got)\s+(?:\w+\s+)?(?:hurt|injured|wounded|cut|burned|bruised|thrown\s+(?:back|down|against))\b/i;
+/** The character failing at what they do (item 12): "your focus slips", "you lose your grip". Invented list. */
+const FAIL_YOU = /\byour\s+(?:focus|concentration|grip|hold|control|footing|balance)\s+(?:slips?|slipped|falters?|faltered|breaks?|broke|wavers?|wavered|fails?|failed|gives?\s+way|crumbles?|shatters?|snaps?)\b|\byou\s+(?:lose|lost)\s+(?:your\s+)?(?:grip|focus|concentration|hold|control|footing|balance)\b/i;
+/** A harm or failure told as not happening ("nearly clips your shoulder", "your grip never slips"). */
+const NOT_HAPPENED = /\b(?:nearly|almost|narrowly|barely|threaten\w*|would|could|might|if|miss\w*|avoid\w*|dodg\w*|parr\w+|block\w*|deflect\w*|sidestep\w*|wide of|short of|harmless\w*|unharmed|uninjured|untouched|no (?:wound|harm|injury|damage)|without (?:a |any )?(?:wound|harm|injury)|not|never|before it can|feel\w* as if|as though)\b/i;
+
+/**
+ * An injury, a slip or a failure narrated with nothing behind it (m9-playtest8 item 12: in a Force-only drill "your focus slips ... The
+ * slab clips your shoulder", with no hazard, wound or failed roll in the engine log). Outside fights, battles and jumps (their own checks
+ * read their records): a hurt needs a hazard or a wound this turn; a failure needs a failed roll (a check, a training session's failure or
+ * partial outcome) or a hazard.
+ */
+export function harmNotRolledIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
+  if ((draft.combat && !draft.combat.quiet) || draft.battle || draft.jump || draft.hold) return [];
+  const hurt = (draft.applied ?? []).some((a) => a.event.type === 'hazardResolved' || (a.event.type === 'healthSynced' && ((a.event['addWounds'] as unknown[] | undefined) ?? []).length > 0));
+  const failedRoll = hurt || (draft.checks ?? []).some((c) => !c.success) || (draft.training?.ok === true && ['failure', 'partial'].includes(draft.training.card.outcome));
+  const out: NarrationIssue[] = [];
+  for (const sentence of sentencesOf(narrative)) {
+    for (const cl of clausesOf(sentence)) {
+      if (NOT_HAPPENED.test(cl)) continue;
+      if (!hurt && HARM_ON_YOU.test(cl)) {
+        out.push({ kind: 'harmNotRolled', text: "nothing hurt the character this turn (no hazard or wound in the engine log): hazards and injuries are the engine's rolls; do not narrate the character struck, cut or hurt", sentence });
+        break;
+      }
+      if (!failedRoll && FAIL_YOU.test(cl)) {
+        out.push({ kind: 'harmNotRolled', text: "no roll failed this turn: a slip or a failure is the engine's roll; do not narrate the character's focus, grip or footing failing", sentence });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * The contradictions between a narration and the turn's resolved block. `woundedOrHealing`: the character has wounds or
  * the turn is a time jump or a healing action (only then is healing prose checked).
@@ -1152,6 +1186,7 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...summonsIssues(narrative, known.summonsScene));
   issues.push(...missionEndIssues(narrative, known.missionEnd));
   issues.push(...gearIssues(narrative, known.gearRecorded));
+  issues.push(...harmNotRolledIssues(narrative, draft));
   return issues;
 }
 

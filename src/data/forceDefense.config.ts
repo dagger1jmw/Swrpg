@@ -50,10 +50,11 @@ export const THREAT_TEXT: Readonly<Record<ThreatKind, string>> = {
 /**
  * What each shield stops (the lore): a barrier stops physical and energy attacks (bolts, projectiles, thrown objects, debris,
  * blasts and sound, lightsaber strikes, Push, lightning); a choke is internal and never stopped. A bubble stops all of that,
- * plus vacuum, explosions and falls.
+ * plus vacuum and falls. A blast is an explosion (m9-playtest8 item 1, D-719: grenades and explosions went through the hazard path
+ * with no barrier to answer them, so only a bubble of strength 50 ever reflexed against one).
  */
 export const STOPS: Readonly<Record<ShieldPower, readonly ThreatKind[]>> = {
-  barrier: ['lightning', 'blaster', 'projectile', 'saber', 'melee', 'push', 'thrown', 'debris'],
+  barrier: ['lightning', 'blaster', 'projectile', 'saber', 'melee', 'push', 'thrown', 'debris', 'explosion'],
   bubble: ['lightning', 'blaster', 'projectile', 'saber', 'melee', 'push', 'thrown', 'debris', 'explosion', 'fall', 'vacuum'],
 };
 

@@ -58,7 +58,8 @@ function recorded(slice: DutySlice, m: Mission, outcome: string, day: number, ch
  */
 function missionThreadClosed(s: GameState, title: string, outcome: string, note: string): GameEvent[] {
   const open = selectOpenThreads(s).filter((t) => t.title === title);
-  return open.map((t) => ({ type: 'threadResolved', threadRef: t.id, outcome: outcome === 'success' ? 'resolved' : 'failed', note: note.slice(0, 200) }));
+  // The thread says what the Mission card says (m9-playtest8 item 8): a mission cut short is cut short on its thread too.
+  return open.map((t) => ({ type: 'missionThreadClosed', threadRef: t.id, outcome: outcome === 'success' ? 'resolved' : outcome === 'cutShort' ? 'cutShort' : 'failed', note: note.slice(0, 200) }));
 }
 
 /** A stage's world (a travel stage) or the mission's target: where the stage is decided. */

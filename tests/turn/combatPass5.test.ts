@@ -178,7 +178,7 @@ describe('the other pass-5 minor issues', () => {
     const { outcomeText } = await import('../../src/ui/duelPanel');
     const r = rec({ n: 10, kind: 'strike', striker: 'B', hit: { by: 'B', quality: 'critical', D: 40, part: 'rightArm', W: 0, severity: null, vitalityLost: 9, severed: false, avoided: false, prosthetic: true } as never });
     expect(outcomeText(r, { pc: 'Joren Tal', n1: 'Duelist 1' })).toBe('critical hit on Joren Tal · right arm (prosthetic): no wound');
-    expect(describeCombat(combat('Joren Tal', fighter('n1', 'Duelist 1'), { narrate: [r] })).join('\n')).toMatch(/HIT \(Joren Tal, right arm, the prosthetic limb takes it: no wound \(winded\)\)/);
+    expect(describeCombat(combat('Joren Tal', fighter('n1', 'Duelist 1'), { narrate: [r] })).join('\n')).toMatch(/HIT \(Joren Tal, right arm, the prosthetic limb takes it: no wound \(winded, -9 vitality\)\)/);
   });
   it('11: "his stamina taxed", "tests your own endurance", "forced outpaced" are repaired; "your stamina holds" and "not outpaced" stay', async () => {
     const { mechanicalTerm, repairWording } = await import('../../src/turn/narrationCheck');

@@ -110,10 +110,13 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
     unknownRefs.push(...r.unknownRefs);
     return r.applied;
   };
+  // The jump's very first time step stopped (m9-playtest8 item 6): a stop that stood from the start.
+  let firstStepStopped = false;
   /** Advances `seconds`; returns false when a hook interrupted. */
   const pass = (seconds: number, occupation: Occupation, why: string): boolean => {
     const secs = Math.round(seconds);
     if (secs <= 0) return true;
+    const first = absOf(state) === startAbs;
     const r = advanceTime(registry, state, { seconds: secs, reason: why, source: 'turnDraft', occupation, jump, ...(opts.longJump ? { longJump: true } : {}) });
     state = r.state;
     applied.push(...r.applied);
@@ -123,9 +126,23 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
     unknownRefs.push(...r.unknownRefs);
     if (r.interrupted !== undefined && !interrupted) {
       interrupted = { reason: r.interrupted, day: state.clock.now.day };
+      firstStepStopped = first;
       return false;
     }
     return true;
+  };
+  /** Everything the run has done so far, to go back to (m9-playtest8 item 6). */
+  const capture = () => ({ state, applied: [...applied], rejected: [...rejected], notices: [...notices], dayNotices: [...dayNotices], unknownRefs: [...unknownRefs], days: [...days], interrupted, firstStepStopped });
+  const restore = (c: ReturnType<typeof capture>): void => {
+    state = c.state;
+    applied.splice(0, applied.length, ...c.applied);
+    rejected.splice(0, rejected.length, ...c.rejected);
+    notices.splice(0, notices.length, ...c.notices);
+    dayNotices = [...c.dayNotices];
+    unknownRefs.splice(0, unknownRefs.length, ...c.unknownRefs);
+    days.splice(0, days.length, ...c.days);
+    interrupted = c.interrupted;
+    firstStepStopped = c.firstStepStopped;
   };
 
   const runBlock = (b: PlannedBlock, effort: 'easy' | 'standard' | 'push', log: DayLog): boolean => {
@@ -196,6 +213,8 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
     if (now >= opts.untilAbs) break;
 
     // Morning: the day's plan. Notices from the night (midnight hooks) belong to this day.
+    // A skip that begins with this day's plan, before any time has passed: kept to go back to (m9-playtest8 item 6).
+    const fresh = absOf(state) === startAbs ? capture() : null;
     // The player rests (D-199: "I rest for a week while a medic treats my arm"): rest and recovery days, no training.
     const planned = planDay(state, routine, selectFillCredit(state));
     // Home days (opt-2 D5): a skip stops on the morning after a mission (always), and on the routine's free day at home when
@@ -224,6 +243,16 @@ export function advanceByRoutine(registry: Registry<GameState>, initial: GameSta
         continue;
       }
       if (!runBlock(item, routine.effort, log)) break;
+    }
+    // A stop that stood from the skip's start (m9-playtest8 item 6: "The mission needs you" stopped a 7-day skip after its first 2 h block,
+    // which had already paid its XP; skipped again, it paid again): the block's training is the time actually elapsed, which is none. The
+    // run goes back to the start and passes one second, where a standing stop lands again; a stop that only came with the block's hours
+    // (it does not land in that second) keeps the block as it was.
+    if (interrupted && fresh && firstStepStopped && log.hoursTrained > 0) {
+      const ran = capture();
+      restore(fresh);
+      if (!pass(1, 'rest', 'routine: the skip is stopped before it starts')) break;
+      restore(ran);
     }
     log.endF = Math.round(selectMaxFraction(state) * 100) / 100;
     // The evening and the night collect the next day's notices.

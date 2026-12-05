@@ -88,7 +88,7 @@ Code: `src/data/jediCommand.config.ts`, `src/features/battles/jediCommand.ts`. T
 
 - **At the front** a Jedi or Sith leads a sector in person: +15 morale there and the duelist's bonus (D-505). Their own view is their sector; the wider picture comes through the officers' lines (with contact the whole map; without it, only their own sector).
 - **The player commanding from the post** sees the whole battle but leads no sector: no morale at the front, no own fight (tested).
-- **The player's own fight** (Jared, as dogfights feed a fleet): each phase at the front, the better of their combat levels against the enemy troops' quality there: won at +3 (+2 to the sector), lost at -3 (-2), else held (0). "Fight it out in person" hands off to personal combat (four of the sector's enemy troops, lethal); the battle waits, and the result counts for the sector the next phase.
+- **The player's own fight** (Jared, as dogfights feed a fleet): each phase at the front, the better of their combat levels against the enemy troops' quality there: won at +3 (+2 to the sector), lost at -3 (-2), else held (0). "Fight it out in person" hands off to personal combat (four of the sector's enemy troops, lethal); the battle waits, and the result counts for the sector the next phase. Once a phase (D-719, m9-playtest8 item 7: it could be fought again and again in phase 0 against fresh troopers).
 - **Battle meditation** as built (+1 at 40, +2 at 80, +3 at 120 on every roll of the side). An NPC of ours named as meditator meditates at the post. An enemy raid that breaks through anywhere reaches the meditator a quarter of the time: killed, the whole side checks (Mizra) and loses 15 morale.
 
 ## 8a. The wounded commander (m8-audit A4, D-527; Jared, 26 Nov 2026)

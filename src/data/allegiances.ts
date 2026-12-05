@@ -98,3 +98,10 @@ export const HOSTILE_BY_TRADE_ROLES: readonly string[] = ['criminal', 'bountyHun
 
 /** Striking a sparring partner for real (invented): Order standing lost, and the partner's relationship. */
 export const STRIKE_FOR_REAL = { standing: 10, relationship: -12 } as const;
+
+/**
+ * A dark deed (m9-playtest8 item 15, D-719): a dark-side use on a person (a choke, Force Lightning, a dark application; D-709 tagged
+ * them in data only). One deed a fight; a Jedi loses this much Order standing for it (invented, as striking a partner for real). The
+ * dark side's own pressure waits for the alignment system.
+ */
+export const DARK_DEED = { standing: 10 } as const;

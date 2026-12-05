@@ -815,7 +815,10 @@ export function groundMenu(g: GroundState, cond: CommanderCondition = FIT): { ti
     if (mine && !mine.decided) {
       const leads = mine.a.leader?.name === p.me.name;
       opts.push({ group: 'your sector', label: `Fall back from ${g.playerSector}`, orders: { fallBack: true }, available: leads, why: leads ? 'your own sector: at once' : 'only the one leading the sector orders it back' });
-      opts.push({ group: 'your sector', label: 'Fight it out in person', orders: { fightInPerson: true }, available: !g.fight?.fightId, why: 'personal combat; the result counts for your sector next phase' });
+      // Once a phase (m9-playtest8 item 7: fought again and again in phase 0 against fresh troopers): a fight whose result waits for the
+      // phase's step has used it.
+      const fought = foughtThisPhase(g);
+      opts.push({ group: 'your sector', label: 'Fight it out in person', orders: { fightInPerson: true }, available: !fought, why: fought ? 'you have fought in person this phase; the result counts at the next phase' : 'personal combat; the result counts for your sector next phase' });
     }
   }
   if (commanding) opts.push({ group: 'battle', label: 'Withdraw from the field', orders: { withdraw: true }, available: true });
@@ -981,7 +984,7 @@ export function stepGround(g0: GroundState, orders: GroundOrders, ctx: GroundCtx
     g = { ...g, end: { winner: 'enemy', reason: 'withdrawn' } };
     return { ground: { ...g, log: addLogLines(g.log, lines, 40) }, lines, big: [...big, 'The force withdraws from the field.'], seconds: 0, handoff: null };
   }
-  if (orders.fightInPerson && g.playerSector && !g.fight?.fightId) {
+  if (orders.fightInPerson && g.playerSector && !foughtThisPhase(g)) {
     const s = g.battle.sectors.find((x) => x.square === g.playerSector);
     const foe = s?.b.units.find(standing);
     if (s && foe) {
@@ -1157,3 +1160,5 @@ export function lossShare(g: GroundState, who: 'A' | 'B'): number {
   return 1 - forceLeft(g.battle, who);
 }
 
+/** The player has fought in person this phase (m9-playtest8 item 7): a fight under way, or a result the phase's step has not counted yet. */
+export const foughtThisPhase = (g: GroundState): boolean => !!g.fight?.fightId || (g.fight?.result ?? null) !== null;

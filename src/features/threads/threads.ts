@@ -5,7 +5,8 @@ export const threadSchema = z.object({
   id: z.string().regex(/^thread:/),
   title: z.string().min(1).max(LIMITS.threadTitle),
   stakes: z.string().max(LIMITS.threadStakes),
-  status: z.enum(['open', 'resolved', 'failed']),
+  /** cutShort: a mission's thread closed by the code when the mission was cut short (m9-playtest8 item 8), never the narrator's. */
+  status: z.enum(['open', 'resolved', 'failed', 'cutShort']),
   /** Engine-mapped from the AI's deadlineHint; never an AI date. */
   deadlineDay: z.number().int().nullable(),
   /** Engine-owned (threadEscalated arrives with the thread day hook in M4). */

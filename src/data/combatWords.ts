@@ -80,6 +80,7 @@ export const OBJECT_WORDS: Readonly<Record<string, readonly string[]>> = {
   iceChunks: ['ice', 'chunk of ice', 'ice chunk', 'icicle', 'icicles'],
   crates: ['crate', 'crates', 'container', 'containers', 'barrel', 'barrels'],
   machinery: ['machinery', 'machine', 'console', 'generator', 'engine'],
+  furniture: ['chair', 'chairs', 'bench', 'benches', 'table', 'tables', 'desk', 'desks', 'stool', 'stools', 'furniture', 'cabinet', 'shelf', 'shelves', 'statue', 'planter', 'lamp'],
 };
 
 /** Words that name a Force action in a clause (so an attack verb in it is not a separate strike), by step action. */
@@ -122,7 +123,17 @@ export const FORM_WORDS: Readonly<Record<string, string>> = {
 };
 
 /** Words that end a sparring session like the Stop sparring button (Jared, D-199); "solah" is the Legends call to yield a bout. */
-export const STOP_SPAR_WORDS: readonly string[] = ['end the sparring session', 'end the session', 'end the spar', 'end the bout', 'end the match', 'stop sparring', 'stop the spar', 'stop the session', 'stop the bout', "that's enough", 'that is enough', 'enough for today', 'enough for now', 'i yield', 'yield', 'solah', 'call it a day', 'we are done', "we're done", 'i am done', "i'm done"];
+export const STOP_SPAR_WORDS: readonly string[] = ['close the spar', 'close the session', 'close the sparring session', 'end the sparring session', 'end the session', 'end the spar', 'end the bout', 'end the match', 'stop sparring', 'stop the spar', 'stop the session', 'stop the bout', "that's enough", 'that is enough', 'enough for today', 'enough for now', 'i yield', 'yield', 'solah', 'call it a day', 'we are done', "we're done", 'i am done', "i'm done"];
+
+/**
+ * Words that leave the scene (m9-playtest8 item 2: "I go to the lower levels and fight gang enforcers" with a spar open turned the spar into
+ * a real fight against the master): going, heading or leaving for somewhere else. Invented list. "Walk toward him" or "step back" are moves
+ * inside the fight, not leaving it.
+ */
+export const LEAVE_SCENE = new RegExp(String.raw`\b(?:go|goes|going|went|head|heads|heading|headed|leave|leaves|leaving|left the|travel\w*|depart\w*|make (?:my|our) way|set (?:off|out))\b(?:[^.!?]{0,30}?)\b(?:to|for|into|out|down|up|off|away|from|back to|the (?:lower|upper) levels?)\b`, 'i');
+
+/** The quiet line while striking a sparring partner for real waits for confirmation (m9-playtest8 item 2). */
+export const SPAR_STRIKE_LINE = 'This is a spar with an ally. To strike for real, choose to attack them for real in the choices; any other action keeps it a spar.';
 
 /** Words that mark talking in a fight (D-216): quoted speech, or a speech verb. */
 export const SPEECH_WORDS: readonly string[] = ['say', 'says', 'said', 'call out', 'calls out', 'shout', 'shouts', 'tell', 'tells', 'demand', 'demands', 'offer', 'offers', 'plead', 'pleads', 'order', 'orders', 'yell', 'yells', 'announce', 'announces', 'ask', 'asks', 'negotiate', 'parley', 'talk', 'talks', 'warn', 'warns'];

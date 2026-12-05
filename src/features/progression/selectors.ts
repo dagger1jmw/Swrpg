@@ -17,7 +17,7 @@ import type { StateOfMind, TierName } from '../../data/progression.config';
 import type { GameState } from '../../state/gameState';
 import { selectExactAge, selectSpeciesId, selectTrainingAge } from '../character/selectors';
 import { activeState, despairMult, griefMult, type TierBeat } from './progression';
-import { ABILITY_MAP, APPLICATION_BY_ID, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQUE_BY_ID, curriculumFor, type ApplicationDef, type Discipline, type TechniqueDef } from '../../data/forceTechniques';
+import { ABILITY_MAP, APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQUE_BY_ID, curriculumFor, type ApplicationDef, type Discipline, type TechniqueDef } from '../../data/forceTechniques';
 import { abilityLevelFrom, applicationOpen, disciplineLevel, firstUsePenalty, stepOf, techniqueStrength, techniqueTermLabel, type StepState } from '../../engine/forceTechniques';
 
 export const selectSkillXp = (s: GameState, id: string): number => s.progression.skills[id]?.xp ?? 0;
@@ -229,6 +229,21 @@ export function selectApplicationOpen(s: GameState, appId: string): boolean {
   return applicationOpen(a, selectDisciplineLevel(s, b.discipline), selectTechniqueHours(s, b.id));
 }
 
+/**
+ * Why an application cannot be used now, or null when it is open (m9-playtest8 item 3: "Force Wave" became a plain Push): the base not
+ * known, taught only, or the discipline under the application's threshold ("your Telekinesis 28 is below the Force Wave's threshold 35").
+ */
+export function selectApplicationWhyNot(s: GameState, appId: string): string | null {
+  const a = APPLICATION_BY_ID.get(appId);
+  if (!a) return `${appId} is not an application`;
+  if (selectApplicationOpen(s, appId)) return null;
+  const b = TECHNIQUE_BY_ID.get(a.base)!;
+  if (!appKnown(s, appId)) return `${a.name} is learned only from a teacher`;
+  const disc = selectDisciplineLevel(s, b.discipline);
+  if (disc < a.threshold - 1e-9) return `your ${DISCIPLINE_NAMES[b.discipline]} ${disc.toFixed(1)} is below the ${a.name}'s threshold ${a.threshold}`;
+  return `${a.name} needs ${b.name} known first`;
+}
+
 /** The first-use penalty on an application's roll (section C). */
 export const selectFirstUsePenalty = (s: GameState, appId: string): number => firstUsePenalty(s.progression.appUses?.[appId] ?? 0);
 
@@ -275,6 +290,17 @@ export function selectDisciplineViews(s: GameState): DisciplineView[] {
       .sort((a, b) => b.hours - a.hours);
     return { id: d, name: DISCIPLINE_NAMES[d], level, techniques };
   });
+}
+
+/**
+ * The curriculum's techniques the character's phase does not teach yet (m9-playtest8 item 16: Pull, Grip, Speed and five more stood on
+ * an Initiate's curriculum line for three years and never started; they are taught from the Padawan years): empty past the Initiate rows
+ * or with the player's own plan.
+ */
+export function selectCurriculumLater(s: GameState): { id: string; from: 'padawan' }[] {
+  if (s.progression.techniquePlan && Object.keys(s.progression.techniquePlan).length) return [];
+  if (CURRICULUM_PHASE_OF_ROW[s.ranks.rank] !== 'initiate') return [];
+  return curriculumFor(s.character.path, s.character.archetype).filter((e) => e.from === 'padawan').map((e) => ({ id: e.id, from: 'padawan' as const }));
 }
 
 /** The technique practice plan in force (section E): the player's, else the curriculum's weights. */

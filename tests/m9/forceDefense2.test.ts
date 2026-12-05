@@ -71,10 +71,10 @@ describe('1. reflex triggers', () => {
     expect(run(four, 'four')).toBeGreaterThan(0);
     expect(run([shooter('h', 'heavy')], 'heavy')).toBeGreaterThan(0);
   });
-  it('a narrated explosion still meets the reflex bubble', () => {
+  it('a narrated explosion still meets the reflex (the barrier first since D-719, else the bubble)', () => {
     const a = forceUser('a', 60, { defense: def() });
     const outs = many(40, (i) => hazardOnAll({ ...startDuel(a, [forceUser('b', 40)], seedRng(`e${i}`)) }, { type: 'explosion', severity: 2, cause: 'a grenade' }, 0));
-    expect(outs.some((d) => d.notes.some((n) => /Reflex bubble/.test(n)))).toBe(true);
+    expect(outs.some((d) => d.notes.some((n) => /Reflex (?:barrier|bubble)/.test(n)))).toBe(true);
   });
 });
 

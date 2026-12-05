@@ -308,6 +308,8 @@ export interface ForceActionInput {
   objectSize?: ObjectSize;
   /** The terrain tag of the thrown object (throw), so the narrator names it (issue 19: "a heavy stone" in a fight of fallen timber). */
   objectTag?: string;
+  /** The application used (D-709; m9-playtest8 item 3: "Force Wave" is a Push application): its use count and first-use fade. */
+  appId?: string;
   /** Extra modifier on the user's roll (sequence chain bonuses). */
   bonus?: number;
   /** Extra defense for the target (sequence adaptation). */
@@ -345,6 +347,8 @@ export interface SaberThrowHit {
 export interface ForceActionRecord {
   /** The terrain tag of a thrown object (throw). */
   objectTag?: string;
+  /** The application used, when named (m9-playtest8 item 3); absent = the action's own. */
+  appId?: string;
   kind: ForceActionKind;
   abilityId: string;
   side: SideId;
@@ -683,6 +687,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effTarget,
     ...(saberHits ? { saberHits } : {}),
     ...(input.objectTag ? { objectTag: input.objectTag } : {}),
+    ...(input.appId ? { appId: input.appId } : {}),
     ...(input.kind === 'saberThrow' ? { saberDropped } : {}),
     ...(stoodDown ? { stoodDown } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),

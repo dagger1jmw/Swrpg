@@ -71,7 +71,11 @@ describe('A1: stakes from state', () => {
     s = resolveTurn(REGISTRY, s, null, { beat: { action: 'continue' } } as never).state;
     const spar = s.combat.active!;
     const sparDuel = spar.duel as DuelState;
-    const r = resolveTurn(REGISTRY, s, null, { text: 'I stop holding back and strike for real' });
+    // A partner of the character's own Order is asked first (m9-playtest8 item 2, D-719): the words ask, the confirming choice escalates.
+    const asked = resolveTurn(REGISTRY, s, null, { text: 'I stop holding back and strike for real' });
+    expect(asked.state.combat.active!.stakes).toBe('spar');
+    expect(asked.state.combat.active!.strikeConfirm).toBe(true);
+    const r = resolveTurn(REGISTRY, asked.state, null, { text: 'Yes, for real.' });
     const real = r.state.combat.active!;
     expect(r.state.combat.last!.id).toBe(spar.id);
     expect(real.stakes).toBe('serious');

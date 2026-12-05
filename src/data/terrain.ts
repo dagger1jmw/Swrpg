@@ -57,10 +57,30 @@ export const TERRAIN_TAGS: readonly TerrainTag[] = [
   { id: 'fallenTimber', label: 'fallen branches and logs', objects: { size: 'medium', supply: [2, 4] } },
   { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true },
   { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] } },
+  /** Furniture and fittings in a building, a room, a station or a ship (m9-playtest8 item 3, D-719): chairs, benches, tables. Invented. */
+  { id: 'furniture', label: 'furniture and fittings', objects: { size: 'medium', supply: [2, 4] } },
   /** Ysalamiri in the area (D-192; Characters_14, Thrawn): a bubble where the Force cannot be used. */
   { id: 'ysalamiri', label: 'ysalamiri (a Force-null bubble)', forceNegation: true },
   { id: 'fire', label: 'fire', hazard: { chance: 0.03, severity: 2, type: 'fire' } },
 ];
 
 export const TERRAIN_IDS: readonly string[] = TERRAIN_TAGS.map((t) => t.id);
+
+/**
+ * The throwables a place has when the fight's terrain names none (m9-playtest8 item 3, D-719: Force throw always said "nothing left to
+ * throw here", since a fight the player starts has no terrain tags): furniture indoors, crates in a city's streets, loose rock outdoors.
+ * Objects only: the tag's hazards and footing come only from the fight's own terrain tags.
+ */
+export const PLACE_OBJECTS: Readonly<Record<string, string>> = {
+  building: 'furniture',
+  room: 'furniture',
+  station: 'furniture',
+  ship: 'furniture',
+  city: 'crates',
+  district: 'crates',
+  wilderness: 'looseRock',
+  planet: 'looseRock',
+  moon: 'looseRock',
+  other: 'looseRock',
+};
 export const TERRAIN_BY_ID: ReadonlyMap<string, TerrainTag> = new Map(TERRAIN_TAGS.map((t) => [t.id, t]));

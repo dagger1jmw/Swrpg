@@ -56,7 +56,7 @@ import { jsonAllowance } from './outputBudget';
 import { fightMinionRef, refResolver, resolveIntentRefs } from './refs';
 import { resolveTurn, type Resolution, type TurnDraft } from './resolve';
 import { resumeSkipChoice, summonsAnswerChoice, skipAheadChoice } from './skipAhead';
-import { choicesAfterTurn, outsideForceOpponents, withoutForceOnImmune } from './fightChoices';
+import { choicesAfterTurn, outsideForceOpponents, sparStrikeChoices, withoutForceOnImmune } from './fightChoices';
 import { blockadeChoices } from './travel';
 import { missionChoices } from './missionTurn';
 import { escapeChoices } from './escape';
@@ -761,6 +761,8 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   const choices = leftBehind.length ? held.filter((c) => !leftBehind.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(c.label))) : held;
   // A blockade in the way: code offers what is open (D-469).
   choices.push(...blockadeChoices(draft.travel), ...escapeChoices(state), ...holdChoices(state));
+  // Striking a sparring partner for real waits on its confirmation (m9-playtest8 item 2): the two choices first.
+  choices.unshift(...sparStrikeChoices(state).filter((c) => !choices.some((x) => x.label === c.label)));
   // While a ship battle goes on the tactics menu holds the choices (m8-ship-battles, D-517).
   // A ground battle likewise (m8-ground, D-522): its panel holds the phase's orders.
   const inBattle = state.battles.active !== null || state.battles.ground !== null;

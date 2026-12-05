@@ -41,10 +41,10 @@ describe('long-fight length (M5 final check: 1 paragraph where about 4 were aske
 });
 
 describe('engine words (M5 final check)', () => {
-  it('the block says "no wound (winded)", never "stamina only"', () => {
+  it('the block says "no wound (winded ...)" with the Vitality it cost (m9-playtest8 item 5), never "stamina only"', () => {
     const r = rec({ n: 3, kind: 'strike', striker: 'A', hit: { by: 'A', quality: 'graze', D: 5, part: 'torso', W: 0, severity: null, vitalityLost: 4, severed: false, avoided: false } as never });
     const block = describeCombat(combat('Joren Tal', fighter('n1', 'Duelist 1'), { narrate: [r] })).join('\n');
-    expect(block).toMatch(/no wound \(winded\)/);
+    expect(block).toMatch(/no wound \(winded, -4 vitality\)/);
     expect(block).not.toMatch(/stamina only/);
   });
   it('"stamina" in prose is flagged and reworded in code, with no retry', () => {
