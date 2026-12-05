@@ -41,6 +41,7 @@ import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
 import { selectAbilityTerm, selectApplicationOpen, selectApplicationWhyNot, selectCI, selectDisciplineLevel, selectLevelExact, selectPerformance, selectTechniqueHours, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
+import { stopAt as npcStopAt } from '../../engine/npcForce';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
 import { holdAgainst } from '../../engine/who';
 import { PLAN, PLAN_KINDS } from '../../data/duelists';
@@ -147,6 +148,16 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     const value = Math.min(STAGE_RULES.allyBonusMax, allies.length * STAGE_RULES.allyBonus);
     player = { ...player, help: { source: `help from ${allies.map((id) => selectNpc(s, id)!.name).join(' and ')}`, value } };
     notes.push(`${allies.map((id) => selectNpc(s, id)!.name).join(' and ')} fight${allies.length === 1 ? 's' : ''} beside the player: +${value} help on the player's rolls`);
+    // An ally who knows Barrier may put one over the player (m9-npc-force B): the strongest such ally, with its own meter for the fight.
+    const shieldAlly = allies
+      .filter((id) => selectNpcGen(s, id))
+      .map((id) => buildNpcFighter(s, id).fighter)
+      .filter((f) => f.npcForce?.powers.barrier && (f.defense?.barrier ?? 0) > 0)
+      .sort((x, y) => y.defense!.barrier - x.defense!.barrier)[0];
+    if (shieldAlly) {
+      player = { ...player, allyBarrier: { by: shieldAlly.name, strength: shieldAlly.defense!.barrier, f: 0, cap: shieldAlly.caps.f, stopAt: npcStopAt(shieldAlly.npcForce!), reliance: shieldAlly.npcForce!.reliance } };
+      notes.push(`${shieldAlly.name} can put a barrier over the player (barrier ${shieldAlly.defense!.barrier.toFixed(0)})`);
+    }
   }
   // The reflex toggle carries across fights (D-716).
   if (s.combat.reflexOff && player.defense) player = { ...player, defense: { ...player.defense, reflexOff: true } };
@@ -295,7 +306,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   // the track, good form, strain and pushing through.
   const exchanges = fightExchanges(duel.log, { skillAt: (i) => active.exchangeSkills[i] ?? duel.a.skillId, boutLengths: active.session?.bouts.map((x) => x.exchanges) ?? [], willpower: duel.a.willpower });
   // A reflex or readied barrier or bubble is a Force use too (D-716 A5): practice of Push, and its application's use count.
-  const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier' })));
+  const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised' && x.mode !== 'ally').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier' })));
   const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind, ...(r.force!.appId ? { appId: r.force!.appId } : {}) })), ...reflexUses];
   // A spar with several partners counts as one at the strongest's level + 10 per extra (D-163); otherwise the largest gap.
   // An opponent who fought an ally the whole time (D-212) is not the player's: no gap, no heroic act, no fate.

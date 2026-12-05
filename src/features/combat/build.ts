@@ -31,7 +31,7 @@ import type { GameState } from '../../state/gameState';
 import { selectArchetype, selectCharacter, selectPath } from '../character/selectors';
 import { selectLasting, selectMaxVitality, selectSuppression, selectVitality, selectWounds } from '../health/selectors';
 import { selectCurrentLocation } from '../locations/selectors';
-import { npcLevelsFor, selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
+import { npcLevelsFor, selectNpc, selectNpcGen, selectNpcLevels, selectNpcPronouns } from '../npcs/selectors';
 import { capacityEndurance, selectCapacities, selectGriefMult, selectLevelExact, selectPerformance, selectRust, selectStateOfMind, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { selectStyles } from '../progression/selectors';
@@ -44,6 +44,8 @@ import { disciplineLevel } from '../../engine/forceTechniques';
 import { APPLICATION_BY_ID } from '../../data/forceTechniques';
 import { FORCE_USER_MIN_LEVEL } from '../../data/forceResistance.config';
 import { selectApplicationOpen, selectFirstUsePenalty, selectTechniqueStrength } from '../progression/selectors';
+import { marauderForm, npcForceKit, type NpcForceKit } from '../../engine/npcForce';
+import { RANK_CI, RANK_CI_DEFAULT } from '../../data/combat.config';
 
 /** Sentinels reach Force immunity earlier (D-716 D20; Wookieepedia: Sentinels specialize in Force resistance). */
 const SENTINELS: readonly string[] = ['jediSentinel'];
@@ -67,6 +69,8 @@ export function playerDefense(s: GameState, reflexOff = false): FighterDefense |
     ...(selectLevelExact(s, 'telekinesis') > 0 ? { catchStrength: selectLevelExact(s, 'telekinesis') } : {}),
     ...(isImmune(fc, SENTINELS.includes(selectArchetype(s))) ? { immune: true } : {}),
     ...(reflexOff ? { reflexOff: true } : {}),
+    // Tutaminis against lightning and energy attacks (m9-npc-force E): the forceAbsorb skill's strength. Dissipating (the default).
+    ...(selectLevelExact(s, 'forceAbsorb') > 0 ? { tutaminis: selectLevelExact(s, 'forceAbsorb') } : {}),
   };
 }
 
@@ -82,7 +86,11 @@ export function npcDefense(levels: Readonly<Record<string, number>>, archetype: 
   const barrier = lv('forceBarrier');
   const tk = disciplineLevel('telekinesis', (st) => lv(st));
   const bubble = barrier > 0 && tk >= (APPLICATION_BY_ID.get('protectionBubble')?.threshold ?? 50) - 1e-9 ? barrier : 0;
-  return { barrier, bubble, forceSense: lv('forceSense'), forceControl: fc, ...(lv('telekinesis') > 0 ? { catchStrength: lv('telekinesis') } : {}), ...(isImmune(fc, archetype !== null && SENTINELS.includes(archetype)) ? { immune: true } : {}) };
+  // Tutaminis (m9-npc-force E): the forceAbsorb skill; an NPC transforms the energy once Transform energy is open (it gives a bonus), else
+  // dissipates it.
+  const tut = lv('forceAbsorb');
+  const transform = tut >= (APPLICATION_BY_ID.get('transformEnergy')?.threshold ?? 65) - 1e-9;
+  return { barrier, bubble, forceSense: lv('forceSense'), forceControl: fc, ...(lv('telekinesis') > 0 ? { catchStrength: lv('telekinesis') } : {}), ...(isImmune(fc, archetype !== null && SENTINELS.includes(archetype)) ? { immune: true } : {}), ...(tut > 0 ? { tutaminis: tut, ...(transform ? { tutaminisTransform: true } : {}) } : {}) };
 }
 
 /** The fighting skill for a loadout: the best of the given forms for sabers, blaster, melee, or Agility unarmed. */
@@ -290,7 +298,17 @@ export function buildNpcFighter(s: GameState, npcId: string, live = true): { fig
   const withdraw = withdrawChanceFor(archetype);
   const edges = traitEdges(selectNpcTraitHoldings(s, npcId));
   const shield = /cortosis shield/i.test(npc.description);
-  return { fighter: { ...fighter, ...(edges ? { traits: edges } : {}), ...(shield ? { cortosisShield: true } : {}), forceTraits: characterForceTraits(npc.speciesId, canon?.insideForce === true, canon?.ownForceTraits), speciesId: speciesTableId(npc.speciesId), ...(blade ? { bladeColor: blade } : {}), ...(weaponName ? { weaponName } : {}), ...(armorName ? { armorName } : {}), morale, subdue, ...(withdraw > 0 ? { withdraw } : {}) }, rank: gen.rank, archetype };
+  // NPCs use the Force in fights (m9-npc-force, D-724): the kit from its levels; a canon figure's sheet sets its reliance and favourites.
+  // A real fight only: a spar takes no Force (the policy refuses it too).
+  const year = dateFromAbsDay(s.clock.now.day).year;
+  const sheet = canon ? [...canon.anchors].filter((a) => a.basis === 'sheet').sort((a, b) => Math.abs(a.bby + year) - Math.abs(b.bby + year))[0]?.levels : undefined;
+  const kit = live
+    ? npcForceKit({ levels, archetype, path: gen.path, rank: gen.rank, seed: canon ? `canon:${canon.canonId}` : gen.seed, ...(sheet ? { sheet } : {}), pronoun: selectNpcPronouns(s, npcId).subject as NpcForceKit['pronoun'], saber: loadout.weapon === 'lightsaber', ci: RANK_CI[gen.rank ?? ''] ?? RANK_CI_DEFAULT })
+    : null;
+  // A Marauder fights in Juyo or Ataru (A7) when known near its best form.
+  const mForm = kit?.temperament === 'marauder' && fighter.form ? marauderForm(kit.forms) : null;
+  const formed = mForm && mForm !== fighter.form ? { form: mForm, skillId: mForm, level: levels[mForm] ?? fighter.level } : {};
+  return { fighter: { ...fighter, ...formed, ...(kit ? { npcForce: kit } : {}), ...(edges ? { traits: edges } : {}), ...(shield ? { cortosisShield: true } : {}), forceTraits: characterForceTraits(npc.speciesId, canon?.insideForce === true, canon?.ownForceTraits), speciesId: speciesTableId(npc.speciesId), ...(blade ? { bladeColor: blade } : {}), ...(weaponName ? { weaponName } : {}), ...(armorName ? { armorName } : {}), morale, subdue, ...(withdraw > 0 ? { withdraw } : {}) }, rank: gen.rank, archetype };
 }
 
 export function buildMinionFighter(s: GameState, kindId: string, grade: number, index: number, fightId: string, beskar = false, weapon: WeaponKind | null = null, number: number = index + 1): Fighter {

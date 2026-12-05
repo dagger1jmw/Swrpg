@@ -78,9 +78,12 @@ export function runHoldDuel(holder: Fighter, foe: Fighter, ctx: DuelContext, day
   let s = startDuel(holder, [foe], rng);
   let through = false;
   let blow: string | null = null;
+  // Exchanges as time slots (m9-npc-force: a Force action and the exchange in which its user only defends share one, D-204).
+  let slots = 0;
   while (!s.end && !through && s.exchange < HOLD_MAX_EXCHANGES) {
     const at = s.exchange;
     s = runUntilBeat(s, ctx, day, 'toEnd', 1).state;
+    if (s.exchange !== at) slots++;
     if (s.end || s.exchange === at) break;
     const [u, r] = nextFloat(s.rng);
     s = { ...s, rng: r };
@@ -97,7 +100,7 @@ export function runHoldDuel(holder: Fighter, foe: Fighter, ctx: DuelContext, day
   const end = s.end?.winner === 'B' ? 'fell' : s.end?.winner === 'A' ? (after.yielded === 'withdrew' || after.yielded === 'fled' ? 'drivenOff' : 'foeDown') : s.end?.reason === 'brokeOff' ? 'slipped' : through ? 'past' : 'stalemate';
   const hits = s.log.filter((r) => r.hit && !r.hit.avoided).map((r) => `#${r.n} ${r.hit!.by === 'A' ? `${holder.name} ${hitText(r.hit!, foe.name)}` : `${foe.name} ${hitText(r.hit!, holder.name)}`}`);
   if (blow) hits.push(blow);
-  return { exchanges: s.exchange, seconds: s.seconds, end, holderDies: end === 'fell' && (s.a.dead || isDying(s.a.wounds as Wound[])), hits, duel: s };
+  return { exchanges: slots, seconds: s.seconds, end, holderDies: end === 'fell' && (s.a.dead || isDying(s.a.wounds as Wound[])), hits, duel: s };
 }
 
 /** The time a hold bought; null = no limit (the duelist withdrew, was beaten or was held to the end). */

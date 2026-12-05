@@ -4,6 +4,7 @@
 import { TEST_START_DATE } from './dates';
 import type { CalendarDate } from '../../src/engine/calendar';
 import type { DuelState } from '../../src/engine/duel';
+import { bandIndex, forceBandMod } from '../../src/engine/bands';
 import { seedRng } from '../../src/engine/rng';
 import './precogTrial';
 import { createMemoryStorage } from '../../src/persist/storage';
@@ -22,6 +23,25 @@ export async function devCharacter(rank: TestStartRank, age: number, startDate: 
 
 export type Pattern = (turn: number, duel: DuelState) => Record<string, unknown>;
 
+/**
+ * The foe a ranged Force action goes at, as a player would pick it (m9-npc-force A8): the current target when the action reaches it, else
+ * the nearest standing foe it does reach; null when it reaches nobody (the pattern then fights on and closes the distance).
+ */
+export function targetInReach(d: DuelState, kind: string): string | null {
+  const standing = d.opponents.filter((o) => !o.out && !o.engagedElsewhere);
+  const reaches = (o: DuelState['opponents'][number]): boolean => o.band === undefined || forceBandMod(kind, undefined, o.band) !== null;
+  const cur = d.opponents[d.target];
+  if (cur && !cur.out && !cur.engagedElsewhere && reaches(cur)) return cur.id;
+  const inReach = standing.filter(reaches).sort((a, b) => bandIndex(a.band ?? 'engaged') - bandIndex(b.band ?? 'engaged'));
+  return inReach[0]?.id ?? null;
+}
+
+/** A Force action aimed at a foe in its reach (A8): the action with its target, or a plain beat when nobody is in reach. */
+function aimedForce(d: DuelState, force: Record<string, unknown>): Record<string, unknown> {
+  const id = targetInReach(d, String(force['kind']));
+  return id ? { action: 'force', force, targetRef: id } : { action: 'continue' };
+}
+
 export const PATTERNS: Readonly<Record<string, Pattern>> = {
   balanced: () => ({ action: 'continue' }),
   aggressive: (t) => (t === 0 ? { action: 'posture', stance: 'aggressive' } : { action: 'continue' }),
@@ -35,9 +55,15 @@ export const PATTERNS: Readonly<Record<string, Pattern>> = {
     return { action: 'continue' };
   },
   aimed: (t) => (t % 2 === 0 ? { action: 'aim', part: 'torso' } : { action: 'continue' }),
-  /** Force every turn until backlash: Push, lightning-free (Jedi), saber throws. */
-  heavyForce: (t, d) => (d.a.saberLost ? { action: 'force', force: { kind: 'recall' } } : t % 2 === 0 ? { action: 'force', force: { kind: 'push', effort: 'heavy' } } : { action: 'force', force: { kind: 'saberThrow', effort: 'heavy' } }),
+  /**
+   * Force every turn until backlash: Push, lightning-free (Jedi), saber throws. Each goes at a foe in its reach, as a player would pick
+   * (m9-npc-force A8: m9-distances3 found it throwing at foes at long range, 2,122 dropped throws against Mandalorians).
+   */
+  heavyForce: (t, d) => (d.a.saberLost ? { action: 'force', force: { kind: 'recall' } } : t % 2 === 0 ? aimedForce(d, { kind: 'push', effort: 'heavy' }) : aimedForce(d, { kind: 'saberThrow', effort: 'heavy' })),
 };
+
+/** The heavyForce pattern before A8 (aims at the current target wherever it stands): kept for the before/after measurement only. */
+export const HEAVY_FORCE_UNAIMED: Pattern = (t, d) => (d.a.saberLost ? { action: 'force', force: { kind: 'recall' } } : t % 2 === 0 ? { action: 'force', force: { kind: 'push', effort: 'heavy' } } : { action: 'force', force: { kind: 'saberThrow', effort: 'heavy' } });
 
 export interface FightResult {
   outcome: string | null;
@@ -74,7 +100,9 @@ export function runFight(base: GameState, spec: FightSpec, pattern: Pattern, see
   let turns = 0;
   while (state.combat.active && turns < maxTurns) {
     const duel = state.combat.active.duel as DuelState;
-    const payload = pattern(turns, duel);
+    const { targetRef, ...payload } = pattern(turns, duel);
+    // A pattern's target (A8): set as the player sets one (a setting, no exchange), then the action.
+    if (typeof targetRef === 'string' && duel.opponents[duel.target]?.id !== targetRef) state = applyEvents(REGISTRY, state, [{ type: 'targetSet', targetRef }], { source: 'player' }).state;
     r = resolveTurn(REGISTRY, state, null, { beat: payload as unknown as CombatActionInput });
     rejected.push(...r.draft.rejected.map((x) => x.reason));
     notes.push(...(r.draft.combat?.notes ?? []));

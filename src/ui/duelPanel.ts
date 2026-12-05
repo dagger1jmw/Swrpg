@@ -22,9 +22,11 @@ import { redirectOptions } from '../engine/sequence';
 import { hasReflex } from '../engine/forceDefense';
 import { REFLEX, TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
+import { npcForceStatus } from '../engine/npcForce';
+import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber', absorbed: 'absorbed by Tutaminis' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {
@@ -84,6 +86,22 @@ export function rangeLines(d: DuelState, ctx: DuelContext): string[] {
   if (inCover(d.a, true, ctx, d)) out.push('You: in cover');
   const terrain = terrainLine(ctx.bandTerrain, d.coverBroken);
   if (terrain) out.push(`Terrain: ${terrain}`);
+  return out;
+}
+
+/**
+ * The Tactics card's read of the foes' Force (m9-npc-force F): what a sensing player feels of each NPC Force user ("drawing on the Force",
+ * "straining", "draws deeper than she should", "going all in", "spent"); a form switch is seen by anyone. Nothing inside a Force-null bubble.
+ */
+export function npcForceLines(d: DuelState, ctx: DuelContext): string[] {
+  const sensed = d.a.forceSense >= FORCE_USER_MIN_LEVEL && !ctx.forceNegated;
+  const out: string[] = [];
+  for (const o of d.opponents) {
+    if (o.out || o.engagedElsewhere || !o.npcForce) continue;
+    const st = npcForceStatus(o);
+    const shown = sensed ? st : st.filter((x) => x.startsWith('shifted into'));
+    if (shown.length) out.push(`${o.name}: ${shown.join('; ')}`);
+  }
   return out;
 }
 
@@ -592,6 +610,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       trackBar(d.advantage, d.a.name, facing?.name ?? 'Opponent'),
       // The Tactics card's distances (m9-distances, D-721): each foe's band and cover, and the terrain by band.
       ...rangeLines(d, active.ctx as DuelContext).map((t) => el('div', { class: 'hint duel-range', text: t })),
+      // The foes' Force as the player senses it (m9-npc-force F).
+      ...npcForceLines(d, active.ctx as DuelContext).map((t) => el('div', { class: 'hint duel-npc-force', text: t })),
       // The Tactics card (m9-adaptation E15): who is reading whom, and by how much.
       ...(() => {
         const lines = readLines(d, active.patternUses);

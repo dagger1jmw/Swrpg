@@ -244,7 +244,10 @@ describe('AI calls this fight (dev mode, iPad check)', () => {
       records.push(t.record);
       s = t.session;
     }
-    const expected = records.filter((r) => !r.draft.combat?.quiet).length;
+    // Each narrated turn's own calls (a narration retry is a call too: the canned narration never tells a wound, and NPC Force actions can
+    // wound since m9-npc-force).
+    const expected = records.filter((r) => !r.draft.combat?.quiet).reduce((n, r) => n + r.calls.length, 0);
+    expect(expected).toBeGreaterThanOrEqual(records.filter((r) => !r.draft.combat?.quiet).length);
     expect(fightCalls(s.history, id)).toBe(expected);
     expect(fightCalls(s.history, 'fight-none')).toBe(0);
     expect(records.filter((r) => r.draft.combat?.quiet).every((r) => r.calls.length === 0)).toBe(true);

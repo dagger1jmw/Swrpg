@@ -118,6 +118,15 @@ export const TACTICS = ['feint', 'taunt', 'takePosition', 'disengage', 'surrende
 export type Tactic = (typeof TACTICS)[number];
 /** Form change at a beat costs this many advantage steps toward the opponent (Q32). */
 export const FORM_CHANGE_COST = 1;
+
+/**
+ * Combat integration by rank (m9-npc-force A2, Jared: NPCs get the CI a player of the same rank and standing would have, so they pay the same
+ * Force costs). The CI every measured player start carries at its rank and assumed standing (D-721): a Padawan 10, a Knight or Master 20;
+ * the Sith ranks as their Jedi twins (acolyte and apprentice as a Padawan, a Lord as a Knight or Master). The test start reads the same table.
+ */
+export const RANK_CI: Readonly<Record<string, number>> = { initiate: 0, padawan: 10, acolyte: 10, apprentice: 10, knight: 20, master: 20, lord: 20 };
+/** A Force user with no Order rank (a Dark Jedi, a Nightsister): a Knight's. */
+export const RANK_CI_DEFAULT = 20;
 /** A beat at least every N exchanges (rolls §3). */
 export const BEAT_EVERY = 5;
 /** Track swing that makes a beat (rolls §3: advantage reaches +/-2). */

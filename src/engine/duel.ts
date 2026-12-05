@@ -68,11 +68,13 @@ import { barEnd, barWound, breakOff } from './powerBar';
 import { FORCE_USER_MIN_LEVEL, type BodySize, type ForceTrait } from '../data/forceResistance.config';
 import { rollBoutHazards, slipCheck, type TerrainHazard } from './terrainHazard';
 import { growRead, readModifier, reads } from './reads';
-import { breachContest, shieldIncoming, sustainDefense, weaponPower, weaponThreat, type DefenseEvent, type FighterDefense } from './forceDefense';
+import { allyBarrierIncoming, breachContest, shieldIncoming, sustainDefense, weaponPower, weaponThreat, type AllyBarrierState, type DefenseEvent, type FighterDefense } from './forceDefense';
 import { RAISED, type ShieldPower } from '../data/forceDefense.config';
 import { BAND_TEXT, type Band } from '../data/bands.config';
 import { TERRAIN_BY_ID } from '../data/terrain';
 import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesBand, type BandTerrain, type PlayerMove } from './bands';
+import { applyForceLoad, rollCollapse } from './forceMeter';
+import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 
 export type SideId = 'A' | 'B';
 
@@ -233,6 +235,15 @@ export interface Fighter {
    * with (engaged) or the cover is broken. Absent = not in cover.
    */
   coverBand?: Band;
+  /**
+   * An NPC Force user's kit and its fight state (m9-npc-force, D-724; engine/npcForce.ts): the powers it knows, its reliance, temperament,
+   * stopping point and whether it is a closer. Absent = no Force actions (the player, minions, non-Force users).
+   */
+  npcForce?: NpcForceKit;
+  /** A spent closer's blade penalty (m9-npc-force D): this value on its rolls for `left` more exchanges. */
+  spentPenalty?: { value: number; left: number };
+  /** An ally beside the player who can put a barrier on the player (m9-npc-force B): its strength, reliance and its own Force meter. */
+  allyBarrier?: AllyBarrierState;
 }
 
 export interface DuelContext {
@@ -322,6 +333,8 @@ export interface ExchangeRecord {
   defense?: DefenseEvent[];
   /** The foe's band this exchange (m9-distances, D-721): what the narrator's check reads (melee only engaged, a shot only in reach). */
   band?: Band;
+  /** Each NPC Force user's load after the exchange, as a fraction of capacity (m9-npc-force G; the measurement reads it). */
+  npcLoad?: Record<string, number>;
 }
 
 /**
@@ -435,6 +448,19 @@ export function cannotDuel(f: Fighter): 'leg' | 'arm' | null {
 
 /** A fighter's physical strain: the physical meter over its capacity (0 with no capacity). */
 export const strainOf = (f: Fighter): number => (f.caps.p > 0 ? f.meters.p / f.caps.p : 0);
+
+/**
+ * A flat Force cost (Speed and Jump moves, precognition, shatterpoint) through the backlash check like every other cost (m9-npc-force A5,
+ * Jared): over the limit it adds mental load and rolls the collapse (the dice drawn only when over, so a fight under the limit keeps its
+ * stream). A collapse takes the fighter out. Before A5 these skipped the check (addFixedLoad).
+ */
+export function chargeFlatLoad(f: Fighter, load: number, rng: RngState): { f: Fighter; rng: RngState; note: string | null } {
+  const fl = applyForceLoad({ p: f.meters.p, m: f.meters.m ?? 0, f: f.meters.f }, f.caps.f, load);
+  const [collapse, r] = rollCollapse(rng, fl.overLimit);
+  const next: Fighter = { ...f, meters: { ...f.meters, f: fl.meters.f, ...(f.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: f.out || collapse };
+  const note = collapse ? `${f.name} collapses from Force backlash (over the Force limit): out of the fight` : fl.backlashMental > 0 ? `${f.name} draws past the Force limit: backlash (+${fl.backlashMental.toFixed(2)} mental load)` : null;
+  return { f: next, rng: r, note };
+}
 
 /**
  * Effective level (rolls §1) with wounds, lasting injuries, rust, Spent and fatigue; the off hand when the weapon arm is badly wounded
@@ -610,6 +636,8 @@ function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: numb
   if (numbersBonus) both.push({ source: 'numbers', value: numbersBonus });
   if (f.help && f.help.value) both.push(f.help);
   if (f.disarmedFor > 0) attack.push({ source: 'disarmed', value: MANEUVER_EFFECT.disarmedAttack });
+  // A closer spent (m9-npc-force D): the blade penalty for a few exchanges after the Force gives out.
+  if (f.spentPenalty && f.spentPenalty.left > 0) both.push({ source: 'spent (gave everything to the Force)', value: f.spentPenalty.value });
   // Rapid slugthrower fire and scatter shot: more projectiles than a blade can meet (D-200).
   const spread = SLUG_SPREAD[opp.weapon];
   if (spread && hasSaber(f)) defense.push({ source: spread, value: SLUG_SPREAD_DEFENSE });
@@ -853,9 +881,12 @@ function insightCheck(s: DuelState, side: SideId, f: Fighter, opp: Fighter, ctx:
 export function tryShatterpoint(s: DuelState, side: SideId): { s: DuelState; roll: BasicRoll | null; success: boolean } {
   const f = side === 'A' ? s.a : currentTarget(s);
   if (!f || f.shatterpoint <= 0 || f.shatterpointUsed) return { s, roll: null, success: false };
-  const [roll, r] = basicRoll(s.rng, f.shatterpoint, []);
+  const [roll, r0] = basicRoll(s.rng, f.shatterpoint, []);
   const success = roll.total >= SHATTERPOINT_COMBAT.dc;
-  let next = withSide({ ...s, rng: r }, side, { ...f, shatterpointUsed: true, meters: { ...f.meters, f: addFixedLoad(f.meters.f, SHATTERPOINT_COMBAT.forceLoad) } });
+  // The flat cost through the backlash check (A5).
+  const paid = chargeFlatLoad({ ...f, shatterpointUsed: true }, SHATTERPOINT_COMBAT.forceLoad, r0);
+  const r = paid.rng;
+  let next = withSide({ ...s, rng: r }, side, paid.f);
   if (success) next = { ...next, advantage: side === 'A' ? SHATTERPOINT_COMBAT.advantage : -SHATTERPOINT_COMBAT.advantage };
   return { s: next, roll, success };
 }
@@ -915,10 +946,12 @@ const qualityMin = (q: HitQuality): number => STRIKE_QUALITY.find(([, x]) => x =
  * bubble.
  */
 function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; volley: number; exchange: number; fromFlank?: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
-  if (!def.defense || ctx.sparring !== null || ctx.forceNegated) return null;
+  if ((!def.defense && !def.allyBarrier) || ctx.sparring !== null || ctx.forceNegated) return null;
   const threat = weaponThreat(atk.weapon);
   // A barrier faces one way (D-721): an attack from the flank or behind passes it; a bubble covers all round.
-  return shieldIncoming(def, rng, { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange, ...(x.fromFlank ? { fromFlank: true } : {}) });
+  const attack = { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange, ...(x.fromFlank ? { fromFlank: true } : {}) };
+  // An ally beside the player may put a barrier over them when their own did not stop it (m9-npc-force B).
+  return allyBarrierIncoming(shieldIncoming(def, rng, attack), attack);
 }
 
 /**
@@ -1034,6 +1067,11 @@ export interface ExchangeExtras {
   defend?: boolean;
   /** The player's movement this exchange (m9-distances, D-721): advance, retreat or hold, by foot, Force Speed or Force Jump. Absent = auto. */
   move?: PlayerMove;
+  /**
+   * No NPC Force action this exchange (m9-npc-force): one takes two records (the action, then the exchange its user only defends), so a run
+   * with one exchange of its budget left, or the exchange before the safety cap, stays a blade exchange.
+   */
+  noNpcForce?: boolean;
 }
 
 export function resolveExchange(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
@@ -1057,8 +1095,25 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   notes.push(...mv.notes);
   // The exchange is fought with a foe within reach either way: the target, else the nearest who can fight (a shooter in range while the
   // player closes on a far target); with nobody in reach, a closing exchange with no rolls.
-  const foe = exchangeFoe(s, mv.freeStrikeBy);
-  if (!foe) return closingExchange(s, notes, extras);
+  let foe = exchangeFoe(s, mv.freeStrikeBy);
+  // NPC Force users act (m9-npc-force B, D-724; engine/npcForce.ts): the foe this exchange (else the target a Force action can reach where
+  // a blade cannot) picks a blade exchange, a Force action or a move; an NPC on the player's side (a hold) does the same. A Force action is
+  // its own record; the fighter who used it only defends in the exchange below. Never in a spar, nor at a free strike.
+  let bForce = false;
+  let aForce = false;
+  const npcActorId = foe?.id ?? currentTarget(s)?.id ?? null;
+  if (!mv.freeStrikeBy && !extras.noNpcForce && s.exchange + 2 <= FIGHT_SAFETY_CAP.exchanges) {
+    const t = npcExchangeTurn(s, ctx, day, npcActorId, extras.duringForce === true);
+    if (t) {
+      s = t.s;
+      notes.push(...t.notes);
+      bForce = t.bForce;
+      aForce = t.aForce;
+      if (s.end) return withNotes(s, notes);
+      foe = exchangeFoe(s, null);
+    }
+  }
+  if (!foe || foe.out) return closingExchange(s, notes, extras);
   const retargeted = foe.id !== currentTarget(s)?.id;
   if (retargeted) s = { ...s, target: s.opponents.findIndex((o) => o.id === foe.id) };
   // Start of exchange: Force insight for either side.
@@ -1103,14 +1158,19 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const surprise = s.surprise !== null;
   // Holding a raised barrier or bubble (or a foe in the bubble trap, D-716): the player defends and does not attack, and time runs.
   const holdingShield = extras.duringForce !== true && !!A.defense?.shield;
-  const defendOnly = extras.duringForce === true || holdingShield;
+  // Knocked down by an NPC's strong Push (m9-npc-force B), or an NPC on the player's side that used the Force this exchange: defends only.
+  const defendOnly = extras.duringForce === true || holdingShield || aForce || A.knockedDown === true;
+  // The foe used the Force this exchange or holds a raised shield (m9-npc-force B): it only defends; the track never moves its way.
+  const bHoldingShield = B.defense?.shield?.mode === 'self';
+  // Only the foe that used the Force (its Push may have left another foe nearest, who fights on as usual).
+  const bDefendOnly = (bForce && B.id === npcActorId) || bHoldingShield;
   // The defend action (m9-fix-parry): the exchange is the opponent's strike against the player's defence.
-  const defending = extras.defend === true && !surprise && !defendOnly && !redirecting && bCan;
+  const defending = extras.defend === true && !surprise && !defendOnly && !redirecting && bCan && !bDefendOnly;
   let defendOutcome: DefendOutcome | undefined;
   // A side strikes only within its weapon's reach (D-721); a redirect sends bolts back at any band.
   const striker: SideId | null = surprise
     ? s.surprise === 'A' ? (aCan ? 'A' : null) : bCan ? 'B' : null
-    : freeStrike ? 'B' : (defending || advBefore <= -STRIKE_AT) && bCan ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT && (aCan || redirecting) ? 'A' : extras.forceStrike && !redirecting && aCan ? 'A' : null;
+    : freeStrike ? 'B' : (defending || advBefore <= -STRIKE_AT) && bCan && !bDefendOnly ? 'B' : defendOnly ? null : advBefore >= STRIKE_AT && (aCan || redirecting) ? 'A' : extras.forceStrike && !redirecting && aCan ? 'A' : null;
   if (freeStrike) notes.push(`${B.name} strikes as ${A.name} backs out of blade reach (a free strike)`);
   const redirectStrike = redirecting && striker === 'A';
   let redirectOutcome: RedirectOutcome | undefined;
@@ -1151,7 +1211,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   }
   const [rolledSecs, r2] = nextInt(rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
   rng = r2;
-  const secs = extras.duringForce === true ? 0 : rolledSecs;
+  // The Force action's own record carries the time of an exchange in which someone used the Force (D-204; NPCs too).
+  const secs = extras.duringForce === true || bForce || aForce ? 0 : rolledSecs;
 
   let advAfter: number;
   let hit: Hit | null = null;
@@ -1180,7 +1241,12 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     // While using the Force the player only defends (D-204): winning the exchange holds the track, never gains.
     if (defendOnly) {
       advAfter = Math.min(advBefore, advAfter);
-      notes.push(holdingShield ? `${A.name} holds the ${A.defense!.shield!.mode === 'trap' ? 'bubble trap' : A.defense!.shield!.power} and only defends` : `${A.name} is using the Force and only defends`);
+      notes.push(holdingShield ? `${A.name} holds the ${A.defense!.shield!.mode === 'trap' ? 'bubble trap' : A.defense!.shield!.power} and only defends` : A.knockedDown ? `${A.name} is knocked down and only defends` : `${A.name} is using the Force and only defends`);
+    }
+    // The same for the foe (m9-npc-force B): using the Force or holding its shield, it only defends.
+    if (bDefendOnly) {
+      advAfter = Math.max(advBefore, advAfter);
+      notes.push(bHoldingShield && !(bForce && B.id === npcActorId) ? `${B.name} holds the ${B.defense!.shield!.power} and only defends` : `${B.name} is using the Force and only defends`);
     }
     // Cut-down (D-158): against a minion, a build-up margin of 6+ is already a hit, unless the minion wears
     // saber-resistant armor. Minion groups are mass, not duelists.
@@ -1234,8 +1300,13 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       rng = pc.rng;
       if (pc.used && pc.anticipation) notes.push(`${defF.name}: Teräs Käsi anticipation${pc.avoided ? '' : ' (the strike still lands)'}`);
       else if (pc.used) {
-        // Under the M6 trial the cost is the per-exchange upkeep instead of a load per trigger.
-        if (!PRECOG_TRIAL.enabled) defF = { ...defF, meters: { ...defF.meters, f: addFixedLoad(defF.meters.f, PRECOG.load) } };
+        // Under the M6 trial the cost is the per-exchange upkeep instead of a load per trigger. The flat cost goes through the backlash check (A5).
+        if (!PRECOG_TRIAL.enabled) {
+          const paid = chargeFlatLoad(defF, PRECOG.load, rng);
+          defF = paid.f;
+          rng = paid.rng;
+          if (paid.note) notes.push(paid.note);
+        }
         // Why the Force meter rises with no Force action (Jared, D-222; pass 2 balance row 6): said on the card.
         notes.push(precogCardNote(defF.name, pc.avoided));
       }
@@ -1313,7 +1384,12 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       rng = pc.rng;
       if (pc.used && pc.anticipation) notes.push(`${B.name}: Teräs Käsi anticipation${pc.avoided ? '' : ' (the riposte still lands)'}`);
       else if (pc.used) {
-        if (!PRECOG_TRIAL.enabled) bOut = { ...bOut, meters: { ...bOut.meters, f: addFixedLoad(bOut.meters.f, PRECOG.load) } };
+        if (!PRECOG_TRIAL.enabled) {
+          const paid = chargeFlatLoad(bOut, PRECOG.load, rng);
+          bOut = paid.f;
+          rng = paid.rng;
+          if (paid.note) notes.push(paid.note);
+        }
         notes.push(precogCardNote(B.name, pc.avoided));
       }
       const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false, volley: isRanged(A) ? 1 : 0, exchange: s.exchange });
@@ -1407,6 +1483,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     ...f,
     meters: { ...f.meters, p: f.meters.p + EXERTION_PER_EXCHANGE * (f.form ? FORM_STAMINA[f.form] ?? 1 : 1) * (f.pushing ? PUSH_THROUGH.strainMult : 1) },
     disarmedFor: Math.max(0, f.disarmedFor - (f.disarmedFor > 0 && maneuver?.kind !== 'disarm' ? 1 : 0)),
+    ...(f.spentPenalty ? { spentPenalty: { ...f.spentPenalty, left: Math.max(0, f.spentPenalty.left - 1) } } : {}),
   });
   aOut = exert(aOut);
   bOut = exert(bOut);
@@ -1576,6 +1653,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     ...(defendOutcome ? { defend: defendOutcome } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
     ...(B.band ? { band: B.band } : {}),
+    ...npcLoadSnapshot(next),
   };
   return barEnd({
     ...next,
@@ -1590,10 +1668,19 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   });
 }
 
+/** Notes from before an early end (an NPC's Force action that ended the fight), added to the last record. */
+function withNotes(s: DuelState, notes: readonly string[]): DuelState {
+  const last = s.log[s.log.length - 1];
+  if (!last || !notes.length) return s;
+  return { ...s, log: [...s.log.slice(0, -1), { ...last, notes: [...notes, ...last.notes] }] };
+}
+
 /** Knock-downs end with the exchange they cost (D-721). */
 function clearKnockdowns(s: DuelState): DuelState {
-  if (!s.opponents.some((o) => o.knockedDown)) return s;
-  return { ...s, opponents: s.opponents.map((o) => (o.knockedDown ? (({ knockedDown: _k, ...rest }) => rest)(o) : o)) };
+  // The player knocked down by an NPC's strong Push (m9-npc-force B) loses one exchange's attack the same way.
+  const a = s.a.knockedDown ? (({ knockedDown: _k, ...rest }) => rest)(s.a) : s.a;
+  if (!s.opponents.some((o) => o.knockedDown)) return a === s.a ? s : { ...s, a };
+  return { ...s, a, opponents: s.opponents.map((o) => (o.knockedDown ? (({ knockedDown: _k, ...rest }) => rest)(o) : o)) };
 }
 
 /** The foe this exchange is fought with (D-721): the target when either can reach the other, else the nearest who can; null = nobody. */
@@ -1657,7 +1744,13 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
         paid = true;
       } else notes.push(`${a.name} finds no height within a leap`);
     }
-    if (paid) a = { ...a, meters: { ...a.meters, f: addFixedLoad(a.meters.f, FORCE_BASE_LOAD[move.via === 'speed' ? 'forceSpeed' : 'forceJump'] ?? 0.1) } };
+    // The flat cost through the backlash check (A5).
+    if (paid) {
+      const c = chargeFlatLoad(a, FORCE_BASE_LOAD[move.via === 'speed' ? 'forceSpeed' : 'forceJump'] ?? 0.1, rng);
+      a = c.f;
+      rng = c.rng;
+      if (c.note) notes.push(c.note);
+    }
   }
   return { s: { ...s, a, opponents, rng, moveProgress: r.progress }, notes, freeStrikeBy: r.freeStrikeBy };
 }
@@ -1770,6 +1863,10 @@ export function beatAfter(s: DuelState): BeatReason | null {
   if (!rec) return null;
   if (s.end) return s.end.reason === 'incapacitated' || s.end.reason === 'dying' || s.end.reason === 'dead' || s.end.reason === 'exhausted' || s.end.reason === 'captured' ? 'incapacitated' : 'fightEnded';
   if (rec.kind === 'force') return 'forceAction';
+  // An NPC's Force action just before this exchange (m9-npc-force): a wounding one is a wounding beat; otherwise the exchange's own beat
+  // (each one narrated would break the call budget, DUEL_CALL_BUDGET).
+  const prev = s.log[s.log.length - 2];
+  if (prev?.kind === 'force' && prev.force?.npc && prev.n === rec.n - 1 && prev.force.damage?.severity) return 'woundingHit';
   const target = s.opponents.find((o) => o.id === rec.targetId);
   if (rec.hit && !rec.hit.avoided && rec.hit.by === 'A' && target?.minion) return target.out ? 'minionDown' : 'minionHit';
   if (rec.hit && !rec.hit.avoided && rec.hit.severity) return 'woundingHit';
@@ -1802,7 +1899,8 @@ export function runUntilBeat(initial: DuelState, ctx: DuelContext, day: number, 
   const records: ExchangeRecord[] = [];
   const beats: BeatReason[] = [];
   const notes: string[] = [];
-  for (let i = 0; i < maxExchanges && !s.end; i++) {
+  // The budget counts exchanges (records), not calls: an NPC Force action is two (m9-npc-force).
+  for (let i = 0; i < maxExchanges && !s.end && s.exchange - initial.exchange < maxExchanges; i++) {
     // A real fight rolls its terrain again at the start of each block of exchanges (D-185): exchanges 10, 20, ...;
     // a block entered inside a sequence or a Force action rolls at the next exchange run here.
     const every = ctx.hazardEvery ?? 0;
@@ -1812,8 +1910,9 @@ export function runUntilBeat(initial: DuelState, ctx: DuelContext, day: number, 
       s = settleEnd(hz.duel);
       if (s.end) return { state: s, records, beat: beatAfter(s), beats, notes };
     }
-    s = resolveExchange(s, ctx, day);
-    records.push(s.log[s.log.length - 1]!);
+    const before = s.log.length;
+    s = resolveExchange(s, ctx, day, s.exchange - initial.exchange + 1 >= maxExchanges ? { noNpcForce: true } : {});
+    records.push(...s.log.slice(before));
     const beat = beatAfter(s);
     if (beat) {
       beats.push(beat);

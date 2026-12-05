@@ -3,7 +3,7 @@
 // fatigue stepper (training load, meditation, rest, sleep) call this interface and never compute Force load
 // themselves. Every number lives in config: health.config FORCE_METER and FORCE_EFFORT, progression.config
 // FORCE_CAPACITY, REST_RECOVERY.f and MEDITATION_FORCE_RECOVERY, combat.config PRECOG and SHATTERPOINT_COMBAT. Pure.
-import { FORCE_EFFORT, FORCE_METER, type ForceEffort } from '../data/health.config';
+import { FORCE_BASE_LOAD, FORCE_EFFORT, FORCE_METER, type ForceEffort } from '../data/health.config';
 import { FORCE_CAPACITY, MEDITATION_FORCE_RECOVERY, REST_RECOVERY } from '../data/progression.config';
 import { nextFloat, type RngState } from './rng';
 
@@ -43,6 +43,12 @@ export const forceWithin = (f: number, cap: number, maxFraction: number): boolea
 export function forceLoadPerUse(base: number, effort: ForceEffort, abilityLevel: number, ciFactor = 1): number {
   return base * FORCE_EFFORT[effort] * Math.max(0.4, 1 - Math.max(0, abilityLevel) / 200) * ciFactor;
 }
+
+/**
+ * Heal Self's load (m9-npc-force A3, Jared): about a heavy Push's per severity step healed: the Push's base x heavy effort x the mastery factor
+ * of the Heal Self level (x the combat-integration strain in a fight).
+ */
+export const healSelfLoad = (healSelfLevel: number, steps = 1, ciFactor = 1): number => steps * forceLoadPerUse(FORCE_BASE_LOAD['forcePush'] ?? 0.15, 'heavy', healSelfLevel, ciFactor);
 
 // ---- Backlash and collapse ----
 

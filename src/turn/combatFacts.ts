@@ -11,6 +11,9 @@ import type { WeaponKind } from '../data/health.config';
 import type { CombatDraft, CombatFighterView } from './combatTurn';
 import type { ExchangeRecord } from '../engine/duel';
 
+/** NPC-only Force actions (m9-npc-force B) in words: on itself, not on anyone. */
+const NPC_ONLY_WHAT: Readonly<Record<string, string>> = { heal: 'uses Heal Self on its own wound', aura: 'raises the Force resistance aura', speed: 'moves with Force Speed', jump: 'leaps with the Force', breach: "uses Force Breach on the player's shield", barrier: 'raises a Force barrier around itself' };
+
 /** An exchange's notes for the block, without the card-only ones (D-222). */
 const toldNotes = (r: ExchangeRecord): string => {
   const n = r.notes.filter((x) => !x.startsWith(CARD_ONLY_NOTE)).map(fumbleText);
@@ -169,7 +172,8 @@ export function combatFacts(c: CombatDraft): CombatFacts {
       const user = f.side === 'A' ? pc : t;
       const on = f.side === 'A' ? t : pc;
       const thrown = f.kind === 'throw' ? ` to hurl ${f.objectTag ? (THROWN_TEXT[f.objectTag] ?? `a piece of ${TERRAIN_BY_ID.get(f.objectTag)?.label ?? 'debris'}`) : 'an object'}` : '';
-      const what = f.kind === 'saberThrow' ? 'throws the lightsaber' : f.kind === 'recall' ? 'calls the dropped lightsaber back' : `uses ${SKILL_BY_ID.get(f.abilityId)?.name ?? f.abilityId}${thrown} on ${on}`;
+      const npcSelf = f.side === 'B' ? NPC_ONLY_WHAT[f.kind] : undefined;
+      const what = f.kind === 'saberThrow' ? 'throws the lightsaber' : f.kind === 'recall' ? 'calls the dropped lightsaber back' : npcSelf ?? `uses ${SKILL_BY_ID.get(f.abilityId)?.name ?? f.abilityId}${thrown} on ${on}`;
       // A Push, Choke or mind trick acts on one opponent only (issue 19: "sending them tumbling together").
       const others = c.fighters.filter((x) => x.id !== 'pc' && x.id !== (f.side === 'A' ? r.targetId : 'pc') && !x.out).length;
       const onlyOne = f.side === 'A' && others > 0 && ['push', 'choke', 'mindTrick', 'throw', 'lightning'].includes(f.kind) ? ` Only ${on} is affected; the others are not.` : '';
@@ -182,6 +186,7 @@ export function combatFacts(c: CombatDraft): CombatFacts {
           lines.push(`${head} ${user} ${what}: DONE. HIT (${on}, ${partText(f.damage.part)}, ${f.damage.severity ? woundHitText(f.damage.severity, f.damage.part, f.damage.vitalityLost).replace(/ to the [a-z ]+(?= \(|$)/, '') : windedText(f.damage.vitalityLost ?? f.damage.D)}).${onlyOne}`);
         } else if (f.kind === 'saberThrow') lines.push(`${head} ${user} ${what}: DONE (the control holds; its strikes are the next lines; the saber returns to hand).`);
         else if (f.kind === 'recall') lines.push(`${head} ${user} ${what}: DONE (the saber is back in hand).`);
+        else if (npcSelf) lines.push(`${head} ${user} ${what}: DONE. ${r.notes[0]?.replace(/ \[[^\]]*\]$/, '') ?? ''}`);
         else if (f.stoodDown) lines.push(`${head} ${user} ${what}: DONE. NO HIT, no injury: ${on} stands down and leaves the fight.${onlyOne}`);
         else lines.push(`${head} ${user} ${what}: DONE. NO HIT, no injury: ${on} is thrown off balance (an opening for ${user}).${onlyOne}`);
       } else {
@@ -190,6 +195,8 @@ export function combatFacts(c: CombatDraft): CombatFacts {
         didNotHappen.push(`${user}'s ${f.kind === 'saberThrow' ? 'saber throw' : f.kind === 'recall' ? 'saber recall' : (SKILL_BY_ID.get(f.abilityId)?.name ?? f.abilityId)} had no effect (#${r.n}: ${reason})`);
         if (f.side === 'A') shortOfIntent.push({ n: r.n, kind: f.kind, goal: what, result: `it failed (${reason})` });
       }
+      // An NPC's Force action (m9-npc-force F): why it chose it, the strain it now carries, and an emergency or a draw past the limit.
+      if (f.npc) lines.push(`${head} (${user}'s choice: ${f.npc.why}; ${user}'s Force load now ${Math.round(f.npc.loadAfter * 100)}% of capacity${f.npc.emergency ? ', an emergency use past the reserve it keeps' : ''}${f.npc.deeper ? '; drawing deeper than is safe, past the limit' : ''}${f.npc.closer ? '; going all in to finish the fight' : ''}.)`);
       continue;
     }
     // The defend action (m9-fix-parry): the parry as the player meant it; short of the intent, the attempt and how it fell

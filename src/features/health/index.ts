@@ -1,7 +1,7 @@
 // Health feature (health.md; architecture §2). M3 built the meters; M5 adds Vitality, wounds, lasting injuries,
 // dying, death, care and healing over time. Only this feature changes them, through engine events from combat
 // resolution, hazards, healing and the clock. The AI never sets a value. Status is derived on every read.
-import { addFixedLoad, forceWithin } from '../../engine/forceMeter';
+import { addFixedLoad, applyForceLoad, forceWithin, healSelfLoad } from '../../engine/forceMeter';
 import { partText } from '../../engine/duel';
 import { z } from 'zod';
 import { FALL_LOCATION_WEIGHTS, HAZARD_TYPES, ARM_OTHER_SHARE, LEG_FORM_SHARE, LOCATION_WEIGHTS, VITALITY_RECOVERY, type BodyPart } from '../../data/health.config';
@@ -228,9 +228,16 @@ export const healthFeature: FeatureModule<HealthSlice, GameState> = {
     woundsStabilized: {
       schema: z.object({ type: z.literal('woundsStabilized'), by: z.string().max(80) }),
       sources: ['engine'],
-      handle: (slice, e) => {
+      handle: (slice, e, ctx) => {
         if (slice.death) return { reject: 'the character is dead' };
         if (!isDying(slice.wounds as Wound[])) return { reject: 'no unstabilized mortal wound' };
+        // The character's own Heal Self (m9-npc-force A3): a heavy Push's load for the step healed, through the backlash rule (over the
+        // limit it adds mental load).
+        if (String(e['by']) === 'Force healing') {
+          const load = healSelfLoad(selectLevelExact(ctx.state, 'forceHealSelf'));
+          const fl = applyForceLoad({ p: slice.meters.p, m: slice.meters.m ?? 0, f: slice.meters.f }, selectCapacities(ctx.state).f, load);
+          return { slice: { ...slice, wounds: stabilize(slice.wounds as Wound[]), dying: null, meters: { ...slice.meters, f: fl.meters.f, ...(slice.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) } }, notes: [`stabilized by ${String(e['by'])} (Heal Self, Force load +${load.toFixed(2)}${fl.backlashMental > 0 ? `, backlash +${fl.backlashMental.toFixed(2)} mental` : ''})`] };
+        }
         return { slice: { ...slice, wounds: stabilize(slice.wounds as Wound[]), dying: null }, notes: [`stabilized by ${String(e['by'])}`] };
       },
     },

@@ -10,6 +10,7 @@ import { absDayFromDate, dateFromAbsDay, type CalendarDate } from '../engine/cal
 import { ARCHETYPE_BY_ID } from '../data/archetypes';
 import { RANKS } from '../data/rankMinimums';
 import type { NewCampaignInput } from './campaign';
+import { RANK_CI } from '../data/combat.config';
 
 export const TEST_START_RANKS = ['initiate', 'padawan', 'knight', 'master'] as const;
 export type TestStartRank = (typeof TEST_START_RANKS)[number];
@@ -40,7 +41,8 @@ const TRAINING_START: Readonly<Record<'jedi' | 'sith' | 'career', number>> = { j
  * CI for the combat Force abilities the character knows, by rank (design default): sparring CI is capped at 20
  * (progression-numbers §8), so a Knight or Master who has sparred for years sits at the cap; a Padawan halfway.
  */
-export const TEST_START_CI: Readonly<Record<TestStartRank, number>> = { initiate: 0, padawan: 10, knight: 20, master: 20 };
+/** The test start's CI by rank: the same table NPCs read (RANK_CI, m9-npc-force A2). */
+export const TEST_START_CI: Readonly<Record<TestStartRank, number>> = { initiate: RANK_CI['initiate']!, padawan: RANK_CI['padawan']!, knight: RANK_CI['knight']!, master: RANK_CI['master']! };
 
 /**
  * Force abilities a test start adds beyond the archetype's own, with the ability whose starting XP they copy (D-215):

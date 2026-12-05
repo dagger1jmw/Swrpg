@@ -103,7 +103,8 @@ describe('A1: stakes from state', () => {
   it('the instructors stop a real Temple fight at the first wound; no captivity at home', async () => {
     const k = withKalo((await jared('a1i')).state);
     let r = resolveTurn(REGISTRY, k.state, fight([k.kalo]), { text: 'Attack Kalo to kill him' });
-    expect(r.state.combat.active!.stakes).toBe('serious');
+    // The fight may already be over on its first turn (the dice decide; m9-npc-force moved this seed's stream): its summary keeps the stakes.
+    expect((r.state.combat.active ?? r.state.combat.last)!.stakes).toBe('serious');
     for (let n = 0; r.state.combat.active && n < 60; n++) r = resolveTurn(REGISTRY, r.state, null, { beat: { action: 'resolve' } });
     const last = r.state.combat.last!;
     expect(last.playerFate).not.toBe('captured');

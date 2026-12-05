@@ -22,6 +22,7 @@ import { templeBasicsFloor, withTempleBasics } from '../../engine/templeBasics';
 import { canonLevelsAt, canonLevelsDiverged, type CanonStatDeps } from '../../engine/canonStats';
 import { canonFallBby, canonLivedAgeAt, canonRankAt, withoutDeath } from '../../engine/canonRoster';
 import { ROLE_RANK } from '../../data/npcGen.config';
+import { AVERAGE_RANK_AGES } from '../../data/rankMinimums';
 import type { CanonNpc, RankSpan } from '../../data/canon/types';
 import { computeCreation, ranksFor } from '../character/selectors';
 import type { Npc, NpcGen } from './npcs';
@@ -111,10 +112,40 @@ export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today:
     const best = fit[fit.length - 1];
     if (best) r = computeCreation({ ...base, rank: best.id });
   }
-  const levels = r.levels ?? {};
+  const levels = acolyteForceTraining(gen, base, r.levels ?? {}, trainingAge(speciesDef(species), age));
   if (levelCache.size >= CACHE_MAX) levelCache.delete(levelCache.keys().next().value!);
   levelCache.set(key, levels);
   return levels;
+}
+
+/** The Jedi Padawan a Sith acolyte's Force training follows (m9-npc-force A1): the Warrior a Guardian's, the Inquisitor a Consular's. */
+const ACOLYTE_PADAWAN_TWIN: Readonly<Record<string, string>> = { sithWarrior: 'jediGuardian', sithInquisitor: 'jediConsular' };
+/**
+ * The Force stats an acolyte's training follows the Padawan's in (A1): the three core Force stats and the techniques both curricula teach
+ * (Move Object, Push, Jump, Speed), Barrier included (a Push application). Never the Jedi-only light-side ones (Heal Self, Heal Others,
+ * Tutaminis, Mind trick): the Sith academies do not teach them (forceTechniques SITH_LIST).
+ */
+const ACOLYTE_FORCE_KEYS: readonly string[] = ['forceControl', 'forceOutput', 'forceSense', 'telekinesis', 'forcePush', 'forceBarrier', 'forceJump', 'forceSpeed'];
+
+/**
+ * Sith acolytes train in the Force like Jedi Padawans of the same age (m9-npc-force A1, Jared, 5 Dec 2026), the baseline for every Sith
+ * order: past the Padawan age (AVERAGE_RANK_AGES.padawan) an acolyte's Force Control, Output and Sense and its Force abilities are at
+ * least those of a generated Jedi Padawan of the same age and seed (the twin archetype above). Never lower: an acolyte's own Lightning or
+ * Output stays where it is higher. Before m9-npc-force the acolyte row was the Initiate's (Force Control 13 and Push 5 at 16).
+ */
+function acolyteForceTraining(gen: NpcGen, base: Omit<Parameters<typeof computeCreation>[0], 'rank'>, levels: Record<string, number>, trainingAgeNow: number): Record<string, number> {
+  if (gen.path !== 'sith' || gen.rank !== 'acolyte' || !(trainingAgeNow > AVERAGE_RANK_AGES.padawan)) return levels;
+  // A Jedi Padawan of the same age: the Jedi line's own start (the Sith start later, 8-16), so the twin is the Padawan the costs report
+  // compared against (reports/m9-npc-force-costs.md: Padawan at 16, Force Control 33, Push 23, Barrier for all).
+  const twinArch = ACOLYTE_PADAWAN_TWIN[gen.archetype] ?? 'jediGuardian';
+  const twin = computeCreation({ ...base, path: 'jedi', archetype: twinArch, trainingStartAge: archetypeDef(twinArch).startAge, rank: 'padawan' });
+  if (!twin.levels || twin.errors.length) return levels;
+  const out = { ...levels };
+  for (const k of ACOLYTE_FORCE_KEYS) {
+    const v = twin.levels[k] ?? 0;
+    if (v > (out[k] ?? 0)) out[k] = v;
+  }
+  return out;
 }
 
 // ---- Canon figures (D-414): rank-shaped generator lines and growth, for src/engine/canonStats.ts ----

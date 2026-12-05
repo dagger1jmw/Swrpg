@@ -253,7 +253,8 @@ describe('m9-playtest8 items 13-15: adaptation, the first-use fade, dark deeds',
     const penalties: number[] = [];
     for (let k = 0; k < 4 && s.combat.active; k++) {
       const r = beat(s, { action: 'force', force: { kind: 'choke' } });
-      const rec = [...log(r.state)].reverse().find((x) => x.kind === 'force');
+      // The player's choke (an NPC's own Force actions are on the log too since m9-npc-force).
+      const rec = [...log(r.state)].reverse().find((x) => x.kind === 'force' && x.force?.side === 'A');
       penalties.push(rec?.rollA?.modifiers.find((m) => m.source === 'first uses of the application')?.value ?? 0);
       s = r.state;
     }

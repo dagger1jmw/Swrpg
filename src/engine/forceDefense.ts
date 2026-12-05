@@ -25,7 +25,9 @@ import {
 } from '../data/forceDefense.config';
 import { addFixedLoad, forceLoadPerUse, forceWithin } from './forceMeter';
 import { basicRoll, rollLine, type BasicRoll, type Modifier } from './rolls';
-import type { RngState } from './rng';
+import { nextFloat, type RngState } from './rng';
+import { interp } from './interp';
+import { ALLY_BARRIER, RELIANCE_BY_LOAD, SITUATION } from '../data/npcForce.config';
 
 // ---------------------------------------------------------------- strengths
 
@@ -122,6 +124,12 @@ export interface FighterDefense {
   catchStrength?: number;
   /** The exchange of the last reflex attempt: at most one a fighter an exchange (D-717). */
   reflexAt?: number;
+  /** Tutaminis strength (the forceAbsorb skill; m9-npc-force A4, E): absorbs lightning and energy attacks. Absent or 0 = none. */
+  tutaminis?: number;
+  /** Transform the absorbed energy instead of dissipating it (Transform energy open): a bonus on the next Force action (A4). */
+  tutaminisTransform?: boolean;
+  /** That bonus, carried until the next Force action spends it (A4). */
+  charged?: number;
 }
 
 /** What a shield did against one attack, with both rolls (D-708: every term named). */
@@ -129,7 +137,9 @@ export interface DefenseEvent {
   side: 'A' | 'B';
   fighterId: string;
   power: ShieldPower;
-  mode: 'reflex' | 'readied' | 'raised';
+  /** 'ally': an ally beside the player put a barrier over them (m9-npc-force B; `by` names the ally). */
+  mode: 'reflex' | 'readied' | 'raised' | 'ally';
+  by?: string;
   threat: ThreatKind;
   /** It went up in time (always for a raised shield or a readied one). */
   up: boolean;
@@ -185,10 +195,10 @@ export function holdContest(rng: RngState, power: ShieldPower, strength: number,
 }
 
 /** The reflex line (A4): "Reflex barrier: up in time (d20 12 + barrier strength 4.1 + sensing 1 = 17.1 vs lightsaber 13) · held (...)". */
-export function defenseLine(name: string, e: Pick<DefenseEvent, 'power' | 'mode' | 'threat' | 'up' | 'held' | 'reaction' | 'dc' | 'shieldRoll' | 'attackRoll' | 'collapsed'>): string {
-  const what = `${e.mode === 'reflex' ? 'Reflex' : e.mode === 'readied' ? 'Readied' : 'Raised'} ${POWER_NAME[e.power]}`;
+export function defenseLine(name: string, e: Pick<DefenseEvent, 'power' | 'mode' | 'threat' | 'up' | 'held' | 'reaction' | 'dc' | 'shieldRoll' | 'attackRoll' | 'collapsed' | 'by'>): string {
+  const what = `${e.mode === 'reflex' ? 'Reflex' : e.mode === 'readied' ? 'Readied' : e.mode === 'ally' ? `${e.by ?? 'An ally'}'s` : 'Raised'} ${POWER_NAME[e.power]}`;
   const vs = THREAT_TEXT[e.threat];
-  const first = e.mode === 'raised' ? 'already up' : e.mode === 'readied' ? 'readied for it, up without the reaction test' : e.reaction ? `${e.up ? 'up in time' : 'too slow'} (${rollLine(e.reaction)} vs ${vs} ${e.dc})` : '';
+  const first = e.mode === 'raised' ? 'already up' : e.mode === 'ally' ? 'cast over them by an ally' : e.mode === 'readied' ? 'readied for it, up without the reaction test' : e.reaction ? `${e.up ? 'up in time' : 'too slow'} (${rollLine(e.reaction)} vs ${vs} ${e.dc})` : '';
   if (e.mode === 'raised') return `${name}: ${what} ${first}: absorbs the ${vs}${e.collapsed ? '; spent, it collapses' : ''}`;
   if (!e.up) return `${name}: ${what}: ${first}`;
   const second = e.shieldRoll && e.attackRoll ? `${e.held ? 'held' : 'torn through, the attack lands at about half'} (${rollLine(e.shieldRoll)} vs ${rollLine(e.attackRoll)})` : e.held ? 'held' : 'torn through';
@@ -285,6 +295,36 @@ export function shieldIncoming<F extends ShieldHolder>(f: F, rng: RngState, x: I
   e.line = defenseLine(f.name, e);
   const next = { ...f, meters: { ...f.meters, f: addFixedLoad(f.meters.f, load) }, defense: { ...d, ...(readied ? { readied: null } : x.exchange !== undefined ? { reflexAt: x.exchange } : {}) } };
   return { f: next, rng: r, outcome: !up ? 'tooSlow' : held ? 'held' : 'tornThrough', event: e };
+}
+
+/** An ally's barrier over the player (m9-npc-force B): the ally's strength, its own Force meter and capacity, its stopping point and reliance. */
+export interface AllyBarrierState {
+  by: string;
+  strength: number;
+  f: number;
+  cap: number;
+  stopAt: number;
+  reliance: number;
+}
+
+/**
+ * An ally beside the player puts a barrier over them (m9-npc-force B: "NPC allies use the same policy and may put a barrier on the player if
+ * they know it"): when the player's own shield did not stop a Force attack or a volley the reflex answers, an ally with Barrier, under its
+ * stopping point, does by its reliance (falling with its load, raised for the threat), then the hold contest with its strength. The ally
+ * pays a reflex barrier's load plus the cost of casting on another. A barrier faces one way: a flanker passes it.
+ */
+export function allyBarrierIncoming<F extends ShieldHolder & { allyBarrier?: AllyBarrierState }>(r: { f: F; rng: RngState; outcome: ShieldOutcome; event: DefenseEvent | null }, x: IncomingAttack): { f: F; rng: RngState; outcome: ShieldOutcome; event: DefenseEvent | null } {
+  const a = r.f.allyBarrier;
+  if (r.outcome === 'held' || r.outcome === 'tornThrough' || !a || !(a.strength > 0) || x.fromFlank || !stops('barrier', x.threat) || !reflexTriggers(x.threat, x.volley ?? 1, x.weapon)) return r;
+  const load = a.cap > 0 ? a.f / a.cap : 1;
+  if (load >= a.stopAt) return r;
+  const [u, r1] = nextFloat(r.rng);
+  if (u >= Math.min(0.9, a.reliance * interp(RELIANCE_BY_LOAD, load) * SITUATION.situationBoost)) return { ...r, rng: r1 };
+  const [h, r2] = holdContest(r1, 'barrier', a.strength, x.power, x.label);
+  const cost = reflexLoad('barrier', a.strength) + ALLY_BARRIER.onOtherExtra;
+  const e: DefenseEvent = { side: x.side, fighterId: x.fighterId, power: 'barrier', mode: 'ally', by: a.by, threat: x.threat, up: true, held: h.held, reaction: null, dc: null, shieldRoll: h.shield, attackRoll: h.attack, load: cost, line: '' };
+  e.line = defenseLine(r.f.name, e);
+  return { f: { ...r.f, allyBarrier: { ...a, f: a.f + cost } }, rng: r2, outcome: h.held ? 'held' : 'tornThrough', event: e };
 }
 
 /**

@@ -118,6 +118,24 @@ Barrier and Protection Bubble are Push applications; Force Resistance is a Contr
   - Alignment neutral (D-342).
 - **Later:** shared war-shields held by several Jedi (Wall of Light's company).
 
+## 5b. NPCs use the Force in fights (D-724)
+
+The rules live in `src/engine/npcForce.ts`; every number in `src/data/npcForce.config.ts` ("about" values, to tune only on Jared's word). Named NPC Force users in real fights carry a kit (their powers' strengths and steps, reliance, discipline, temperament, closer, CI); minions carry none and never use the Force; nobody does in a spar.
+
+- **The choice.** Each exchange an NPC Force user takes a blade exchange (the default), a Force action, a Force move (closing with Force Speed or a leap; Speed out of blade reach when losing engaged) or, for the Sith, the tactical withdrawal (D-263, D-268). A Force action is its own record, resolved by the player's rules (contests, costs, backlash, defences; every term named), then an exchange in which the NPC only defends; a held NPC shield is defend-only too.
+- **Reliance** sets the base chance (Inquisitor high, Warrior, Consular and Sentinel medium, Guardian low-medium, acolytes and Padawans low; a canon figure's from its sheet, its listed powers favoured), falling with load (full below 30%, half at 60%) and raised when the situation calls for the Force.
+- **Situations.** At short or medium: Push, Pull, the saber throw, lightning, a Force throw, closing. Engaged and losing: a Push to break contact, or Speed. Against a shooter at range: close, or a barrier. The foe spamming Force powers: a barrier; Breach on a held shield. Mind powers aimed at it: the aura. Badly hurt: Heal Self out of blade reach, or the withdrawal (Sith).
+- **Restrictions.** At most one Force action an exchange; the same technique twice running less likely. Jedi never choke, crush or use the dark side on people; lightning only as Electric Judgment when taught. The Sith use everything they know.
+- **Pacing.** Voluntary use stops at the discipline's point (Master 70%, Knight or Lord 75%, Padawan or acolyte 85%; calm or disciplined keep 5% more, reckless or Marauder 10% less). Past it only emergencies, up to 1.0: a barrier against a lethal Force attack, an escape Push, a heal to stay up. Only a reckless or enraged Sith goes past 1.0 ("draws deeper than she should"). Held shields drop when their threat passes. Mastered and practised techniques are preferred; a threshold only just met is rare; a power the foe stopped twice is used less; heavy effort only at low load or when the moment is decisive. Backlash as the player's; then no more Force that fight.
+- **The closer** (about 1 in 12 generated Sith, mostly Marauder Warriors; about 1 in 40 Jedi, reckless Guardians only): at about 60% load it goes all in (reliance rising, its strongest techniques, heavy, headroom ignored); a Warrior or Guardian shifts into its most aggressive known form (D-708's cost), else the aggressive stance; at 1.0 with the foe standing it is spent (no Force, −2 on the blade for 3 exchanges; a Sith withdraws).
+- **The Marauder** is a rage-driven temperament of the Warrior, not a rank: Juyo or Ataru, less headroom, likelier to be a closer.
+- **Combat integration (A2):** an NPC carries the CI a player of its rank and assumed standing carries (Padawan 10, Knight or Master 20).
+- **Tutaminis (A4, E):** against lightning and Chain Lightning, the player's and NPCs' alike: strength against the attack's power; absorbed, or let through at half. The load is for the power the strength does not cover; it never lowers load. Dissipating is the default; transforming gives +2 on the next Force action.
+- **Heal Self (A3):** about a heavy Push's load per severity step healed.
+- **Flat costs (A5):** Speed and Jump moves, precognition and shatterpoint go through the backlash check.
+- **Allies.** A hold's NPC uses the same policy; an ally beside the player who knows Barrier may put one over the player against a Force attack or a volley.
+- **Display.** The log names each NPC Force action's terms, its reason and its load; the Tactics card shows a sensing player each NPC's state (drawing on the Force, straining, drawing deeper, going all in, spent) and its form switches; the narrator gets them in RESOLVED.
+
 ## 6. The curriculum (section E)
 
 - **The share:** the Initiate and Padawan Force blocks (and the Sith acolyte and apprentice rows) give 25% of their hours to curriculum techniques, taught at x1.0.
