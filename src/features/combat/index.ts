@@ -671,6 +671,19 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         return { slice: { ...slice, pending: null }, notes: [`the narrator's fight is set aside: ${String(e['why'])}`] };
       },
     },
+    /**
+     * Engine: the enemies the player described carry the weapon the player's words gave them (m9-playtest8b item 5: "gang enforcers with
+     * blaster rifles" were fought as pistol thugs). The waiting fight's minion groups take it, unless a group already has its own.
+     */
+    pendingMinionsArmed: {
+      schema: z.object({ type: z.literal('pendingMinionsArmed'), weapon: z.enum(WEAPON_KINDS) }),
+      sources: ['engine'],
+      handle: (slice, e) => {
+        if (!slice.pending || slice.active || !slice.pending.minionGroups.length) return { reject: 'no waiting fight with minions' };
+        const weapon = e['weapon'] as WeaponKind;
+        return { slice: { ...slice, pending: { ...slice.pending, minionGroups: slice.pending.minionGroups.map((g) => (g.weapon ? g : { ...g, weapon })) } }, notes: [`the minions carry the weapon the player named: ${weapon}`] };
+      },
+    },
     /** Engine: begins the pending fight, or a fight intent's fight (step b). */
     fightBegun: {
       schema: z.object({

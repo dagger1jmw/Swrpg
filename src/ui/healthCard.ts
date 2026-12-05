@@ -1,6 +1,7 @@
 // The health card on the character sheet (health.md §3-8): Vitality, status, wounds with their healing, lasting
 // injuries with adaptation, the dying timer, death. Rendering only; everything shown is derived by selectors.
 import { partText } from '../engine/duel';
+import { woundLabel } from '../engine/wounds';
 import { selectDeath, selectIsDying, selectLasting, selectMaxVitality, selectStatusLabel, selectVitality, selectWoundPenalty, selectWounds, selectWoundTag } from '../features/health/selectors';
 import { selectDutyLine, selectFitnessLine } from '../features/duty/selectors';
 import { SUPPRESSION_POWERS } from '../data/health.config';
@@ -73,7 +74,7 @@ export function renderHealthCard(s: GameState, send?: (events: GameEvent[]) => v
     el('div', { class: 'hc-list' }, [
       el('div', { class: 'hc-label', text: 'Wounds' }),
       ...wounds.map((w) =>
-        el('div', { class: 'wound', text: `${w.stabilized && w.severity === 'mortal' ? 'stabilized critical' : w.severity} · ${partText(w.part)}${w.severed ? ' (severed)' : ''} · ${Math.round(w.healProgress * 100)}% healed` }),
+        el('div', { class: 'wound', text: `${woundLabel(w)} · ${partText(w.part)}${w.severed ? ' (severed)' : ''} · ${Math.round(w.healProgress * 100)}% healed` }),
       ),
       ...lasting.map((l) => el('div', { class: 'wound lasting', text: `${KIND_LABEL[l.kind] ?? l.kind} · ${AID_LABEL[l.aid] ?? l.aid} · ${Math.round(l.adaptation * 100)}% adapted` })),
       !wounds.length && !lasting.length ? el('div', { class: 'hint', text: 'No wounds.' }) : null,

@@ -532,8 +532,8 @@ export const ACTION_TECHNIQUE: Readonly<Record<string, AbilityMapping>> = {
 /**
  * Applications a combat Force action can be (m9-playtest8 item 3, D-719: typed "Force Wave" became a parry or a plain Push though the
  * Knight's Push lists "opens ... Force Wave"). Named in the player's words, the action rolls as that application: its base's strength once
- * the application is open (else the reason), its first-use penalty and use count. The duel has no area or special effect for them yet
- * (D-709: combat effects only where the game has them): a Force Wave resolves as a Push on the target.
+ * the application is open (else the reason), its first-use penalty and use count. The duel has no special effect for most of them
+ * (D-709: combat effects only where the game has them); the area ones reach every engaged foe (AREA_APPLICATIONS, D-720).
  */
 export const COMBAT_APPLICATIONS: Readonly<Record<string, 'push' | 'choke' | 'lightning' | 'throw'>> = {
   forceWave: 'push',
@@ -554,6 +554,30 @@ export const COMBAT_APPLICATIONS: Readonly<Record<string, 'push' | 'choke' | 'li
   lightningStream: 'lightning',
   forceThrow: 'throw',
 };
+
+/**
+ * The area applications (m9-playtest8b ruling 7b, Jared): in a fight with more than one engaged foe they reach every engaged foe, each
+ * rolling its own resistance or dodge against the user's roll. A Push-family wave throws each foe it beats (an impact of this severity,
+ * a body slammed down, on top of the opening the Push gives on the current target); Chain Lightning strikes each foe it beats with the
+ * Lightning's own damage. In a duel (one foe) they act on that foe as before. The severities are invented, to tune.
+ */
+export const AREA_APPLICATIONS: Readonly<Record<string, { effect: 'thrown'; severity: 1 | 2 } | { effect: 'lightning' }>> = {
+  forceWave: { effect: 'thrown', severity: 1 },
+  forceBlast: { effect: 'thrown', severity: 1 },
+  forceBurst: { effect: 'thrown', severity: 1 },
+  forceWind: { effect: 'thrown', severity: 1 },
+  forceBellow: { effect: 'thrown', severity: 1 },
+  forceShockwave: { effect: 'thrown', severity: 1 },
+  forceScream: { effect: 'thrown', severity: 1 },
+  forceRepulse: { effect: 'thrown', severity: 2 },
+  forceDestruction: { effect: 'thrown', severity: 2 },
+  chainLightning: { effect: 'lightning' },
+};
+/**
+ * An area application's Force cost (ruling 7b; invented, to tune): the action's load x (1 + perFoe x each engaged foe past the first),
+ * counted to at most maxFoes. Six foes cost 2.5x a single-target use.
+ */
+export const AREA_COST = { perFoe: 0.3, maxFoes: 6 } as const;
 
 // ---------------------------------------------------------------- the curriculum (section E)
 

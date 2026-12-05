@@ -120,7 +120,7 @@ describe('the narrator block and the fallback (D-197)', () => {
   it('the block marks every exchange HIT or NO HIT, every step, the weapons, and what did not happen', () => {
     const block = describeCombat(c).join('\n');
     expect(block).toMatch(/#3 Kael Voss strikes at B1 battle droid 1: NO HIT/);
-    expect(block).toMatch(/#4 Kael Voss hits B1 battle droid 2: HIT \(B1 battle droid 2, left arm, moderate wound\)/);
+    expect(block).toMatch(/#4 Kael Voss hits B1 battle droid 2: HIT \(B1 battle droid 2, left arm, moderate wound \(-10 vitality\)\)/);
     expect(block).toMatch(/Weapons \(the only ones in this fight\): Kael Voss: a lightsaber \(Soresu\); B1 battle droid 1: a blaster rifle/);
     expect(block).toMatch(/step 3 Force push: NOT REACHED \(past the sequence cap of 3\)/);
     expect(block).toMatch(/Did not happen \(never describe these as happening\): .*strike at B1 battle droid 1 did not land.*step 3 \(Force push\) was NOT REACHED/);

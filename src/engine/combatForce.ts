@@ -22,12 +22,13 @@ import {
   type ForceTrait,
 } from '../data/forceResistance.config';
 import { OBJECT_SIZE_RULES, type ObjectSize } from '../data/terrain';
+import { APPLICATION_BY_ID, AREA_APPLICATIONS, AREA_COST } from '../data/forceTechniques';
 import { traitHazardFactor } from '../data/speciesTraits';
 import { applyDamage, damageOf, hazardDamage, rollLocation, severityOf } from './damage';
 import { applyForceLoad, forceLoadPerUse, rollCollapse } from './forceMeter';
 import { basicRoll, dcForRating, rollLine, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
-import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, isRanged, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
+import { cannotDuel, currentTarget, damageFighter, resolveExchange, minionHitNote, engaged, fighterAgility, fighterEffectiveLevel, fighterLevelTerms, hasSaber, isRanged, settleEnd, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type SideId } from './duel';
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
@@ -211,12 +212,12 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   let resist: BasicRoll;
   if (i.group === 'mind') {
     const fr = t.forceResistance > 0 ? [{ source: 'Force resistance', value: (t.forceResistance * MIND_FORCE_RESIST_SHARE) / 10 }] : [];
-    [resist, rng] = basicRoll(rng, t.willpower, [...fr, ...defense, ...aura]);
+    [resist, rng] = basicRoll(rng, t.willpower, [...fr, ...defense, ...aura], named('Willpower', t.willpower));
     return done(user.total >= resist.total ? 'success' : 'willResisted', resist, 'willpower');
   }
   if (i.group === 'grip') {
     if (t.forceResistance <= 0) return done('success', null, null);
-    [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura]);
+    [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura], named('Force Control', t.forceResistance));
     return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
   }
   // Avoidable: cover blocks lightning and thrown objects; a saber catches lightning; a Force user counters; else a dodge.
@@ -242,17 +243,20 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
     return [{ ...r0, catchRoll: c }, r1];
   }
   if (i.kind === 'lightning' && t.saberLevel > 0 && t.canReact) {
-    [resist, rng] = basicRoll(rng, t.saberLevel, defense);
+    [resist, rng] = basicRoll(rng, t.saberLevel, defense, t.saberTerms ?? named('lightsaber form', t.saberLevel));
     return done(user.total >= resist.total ? 'success' : 'deflected', resist, 'saber');
   }
   if (t.forceResistance > 0) {
-    [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura]);
+    [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura], named('Force Control', t.forceResistance));
     return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
   }
   if (!t.canReact) return done('success', null, null);
-  [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense]);
+  [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense], named('Agility', t.agility));
   return done(user.total >= resist.total ? 'success' : 'dodged', resist, 'dodge');
 }
+
+/** A resisting level as one named term (m9-playtest8b item 1): the stat it is, never a bare "level". */
+const named = (source: string, level: number): Modifier[] => [{ source, value: level / 10 }];
 
 /** A thrown-object defence's failure outcome for the user (D-717). */
 const THROWN_OUTCOME: Readonly<Record<ThrownDefenseKind, ForceOutcome>> = { catch: 'caught', cut: 'cut', dodge: 'dodged' };
@@ -366,7 +370,8 @@ export interface ForceActionRecord {
   load: number;
   backlashMental: number;
   collapse: boolean;
-  damage: { D: number; W: number; part: string; severity: string | null } | null;
+  /** vitalityLost: what the hit took off Vitality (m9-playtest8b item 5: the hit line says it; absent on older records). */
+  damage: { D: number; W: number; part: string; severity: string | null; vitalityLost?: number } | null;
   ci: CombatIntegration;
   seconds: number;
   /** Effective levels of user and target (combat XP gap). */
@@ -379,6 +384,40 @@ export interface ForceActionRecord {
   stoodDown?: boolean;
   /** The target's Force barrier or bubble against it (D-716): its rolls and result. */
   defense?: DefenseEvent[];
+  /** An area application's reach (ruling 7b): each engaged foe's own roll and what it took; absent for a single target. */
+  areaHits?: AreaHit[];
+}
+
+/** One foe an area application reached (ruling 7b): its resistance or dodge (null for the current target, rolled above), and the harm. */
+export interface AreaHit {
+  targetId: string;
+  roll: BasicRoll | null;
+  success: boolean;
+  outcome: ForceOutcome;
+  damage: ForceActionRecord['damage'];
+}
+
+/**
+ * A foe harmed by the Force (ruling 7b): D off Vitality with `bypass` of it to a wound, as a thrown object's or Lightning's hit on the
+ * target (the same rules: the power bar, a minion out when Spent or badly wounded).
+ */
+function harmByForce(victim: Fighter, D: number, bypass: number, rng0: RngState, day: number, abilityId: string): { f: Fighter; damage: NonNullable<ForceActionRecord['damage']>; rng: RngState } {
+  const [part, rng] = rollLocation(rng0, LOCATION_WEIGHTS);
+  const dmg = applyDamage(victim.vitality, D, bypass);
+  const sev = severityOf(dmg.W);
+  let f: Fighter = { ...victim, vitality: dmg.vitality, out: victim.out || (victim.minion && dmg.vitality <= 0) };
+  let W = dmg.W;
+  let severity: string | null = sev;
+  if (sev) {
+    const w: Wound = { id: `${victim.id}:w${victim.wounds.length + 1}`, part, severity: sev, W: dmg.W, stabilized: false, healProgress: 0, day, source: `force:${abilityId}` };
+    const held = victim.aboveBar ? barWound(victim, w) : { wound: w, breaksOff: false };
+    if (held.wound) f = { ...f, wounds: [...victim.wounds, held.wound], dead: victim.dead || killsWhileDying(victim.wounds, held.wound), out: f.out || (victim.minion && takesMinionOut(sev)) };
+    if (held.breaksOff) f = breakOff(f);
+    W = held.wound?.W ?? 0;
+    severity = held.wound?.severity ?? null;
+  }
+  if (isDying(f.wounds) || isIncapacitated(f.wounds) || cannotDuel(f)) f = { ...f, out: true };
+  return { f, damage: { D, W, part, severity, vitalityLost: victim.vitality - dmg.vitality }, rng };
 }
 
 /** The plain reason line for a Force record (the narrator explains a failure only with this; D-192). */
@@ -477,8 +516,13 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   const shieldKind = isShieldAction(input.kind);
   const baseLoad =
     shieldKind ? (SHIELD_RAISE_LOAD[input.kind] ?? 0.2) : input.kind === 'throw' && input.objectSize ? OBJECT_SIZE_RULES[input.objectSize].forceLoad : input.kind === 'saberThrow' ? SABER_THROW.baseLoad : input.kind === 'recall' ? SABER_THROW.recallLoad : input.kind === 'mindTrick' ? MIND_TRICK_COMBAT.baseLoad : (FORCE_BASE_LOAD[abilityId] ?? 0.2);
+  // An area application against more than one engaged foe (ruling 7b): it reaches them all, and its cost grows with them.
+  const areaRule = input.side === 'A' && input.appId ? AREA_APPLICATIONS[input.appId] : undefined;
+  const areaFoes = areaRule && !ctx.forceNegated ? engaged(s) : [];
+  const area = areaRule && areaFoes.length > 1 ? { rule: areaRule, foes: areaFoes } : null;
+  const areaMult = area ? 1 + AREA_COST.perFoe * (Math.min(AREA_COST.maxFoes, area.foes.length) - 1) : 1;
   // No Force flows inside a Force-null bubble: no load, no roll (D-192).
-  const load = ctx.forceNegated ? 0 : forceLoadPerUse(baseLoad, input.effort, input.level, ci.strainMult);
+  const load = ctx.forceNegated ? 0 : forceLoadPerUse(baseLoad, input.effort, input.level, ci.strainMult) * areaMult;
   const fl = applyForceLoad({ p: user.meters.p, m: user.meters.m ?? 0, f: user.meters.f }, user.caps.f, load, input.angerChanneling ?? false);
   const [collapse, rngAfterCollapse] = rollCollapse(s.rng, fl.overLimit);
   let rng = rngAfterCollapse;
@@ -648,8 +692,50 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
         const held = target.aboveBar ? barWound(target, w) : { wound: w, breaksOff: false };
         if (held.wound) updatedTarget = { ...updatedTarget, wounds: [...target.wounds, held.wound], dead: target.dead || killsWhileDying(target.wounds, held.wound), out: updatedTarget.out || (target.minion && takesMinionOut(sev)) };
         if (held.breaksOff) updatedTarget = breakOff(updatedTarget);
-        damage = { D, W: held.wound?.W ?? 0, part, severity: held.wound?.severity ?? null };
-      } else damage = { D, W: dmg.W, part, severity: sev };
+        damage = { D, W: held.wound?.W ?? 0, part, severity: held.wound?.severity ?? null, vitalityLost: target.vitality - dmg.vitality };
+      } else damage = { D, W: dmg.W, part, severity: sev, vitalityLost: target.vitality - dmg.vitality };
+    }
+  }
+  // An area application (ruling 7b): every other engaged foe rolls its own resistance or dodge; each it beats is thrown or struck, and
+  // the current target, beaten, is thrown as well (a wave's impact on top of the Push's opening). Only with more than one foe engaged.
+  const areaHits: AreaHit[] = [];
+  if (area && !misfire && !collapse && contest.outcome !== 'negated') {
+    const areaD = (victim: Fighter): { D: number; bypass: number } => {
+      if (area.rule.effect === 'lightning') return { D: damageOf({ weapon: 'blasterPistol', quality: 'solid', armor: 'none', saberResistant: false, base: LIGHTNING_PER_OUTPUT * input.forceOutput * FORCE_EFFORT[input.effort] }), bypass: 0 };
+      const h = hazardDamage('impact', area.rule.severity);
+      return { D: h.D * (victim.speciesId ? traitHazardFactor(victim.speciesId, 'impact') : 1), bypass: h.bypass };
+    };
+    if (success && area.rule.effect === 'thrown' && !updatedTarget.out) {
+      const { D, bypass } = areaD(updatedTarget);
+      const h = harmByForce(updatedTarget, D * tornShare, bypass, rng, day, abilityId);
+      rng = h.rng;
+      updatedTarget = h.f;
+      areaHits.push({ targetId: target.id, roll: null, success: true, outcome: 'success', damage: h.damage });
+    }
+    for (const foe of area.foes) {
+      if (foe.id === target.id) continue;
+      const cur = s.opponents.find((o) => o.id === foe.id)!;
+      let c: ForceContestResult;
+      [c, rng] = forceContest(rng, {
+        kind: input.kind,
+        group,
+        level: ci.effectiveLevel,
+        levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
+        modifiers: input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : [],
+        target: forceTargetOf(cur, s, ctx, input.side),
+        negated: false,
+      });
+      let after = cur;
+      let dmg: ForceActionRecord['damage'] = null;
+      if (c.success) {
+        const { D, bypass } = areaD(cur);
+        const h = harmByForce(cur, D, bypass, rng, day, abilityId);
+        rng = h.rng;
+        after = h.f;
+        dmg = h.damage;
+      }
+      areaHits.push({ targetId: cur.id, roll: c.resist, success: c.success, outcome: c.outcome, damage: dmg });
+      s = { ...s, opponents: s.opponents.map((o) => (o.id === after.id ? after : o)) };
     }
   }
   if (isDying(updatedTarget.wounds) || isIncapacitated(updatedTarget.wounds) || cannotDuel(updatedTarget)) updatedTarget = { ...updatedTarget, out: true };
@@ -691,8 +777,11 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     ...(input.kind === 'saberThrow' ? { saberDropped } : {}),
     ...(stoodDown ? { stoodDown } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
+    ...(areaHits.length ? { areaHits } : {}),
   };
   const name = input.side === 'A' ? s0.a.name : user.name;
+  const nameOf = (id: string): string => s.opponents.find((o) => o.id === id)?.name ?? id;
+  const areaLine = areaHits.length ? `; ${APPLICATION_BY_ID.get(input.appId!)?.name ?? 'the area power'} reaches ${area!.foes.length} foes (Force cost x${areaMult.toFixed(1)}): ${areaHits.map((h) => `${nameOf(h.targetId)} ${h.success ? (h.damage ? (h.damage.severity ? woundHitText(h.damage.severity, h.damage.part, h.damage.vitalityLost) : windedText(h.damage.vitalityLost)) : 'hit') : `resists (${h.roll ? rollLine(h.roll) : h.outcome})`}`).join('; ')}` : '';
   const rec: ExchangeRecord = {
     n: s.exchange + 1,
     kind: 'force',
@@ -708,7 +797,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),

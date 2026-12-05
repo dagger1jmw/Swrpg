@@ -41,7 +41,7 @@ import { renderHealthCard } from './healthCard';
 import { renderMissionCard } from './missionCard';
 import { selectTraitRows, selectTraitsEmptyNote } from '../features/traits/selectors';
 import { KNIGHT_TRIAL_IDS, TRIALS, type TrialId } from '../data/ranks.config';
-import { selectMayTakePadawan, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
+import { selectMayTakePadawan, selectSide, selectStanding, selectTrialBlock } from '../features/ranks/selectors';
 import { el } from './dom';
 import { forceDisciplinesCard, techniquePracticeRows } from './forceCard';
 import { renderPossessions } from './possessionsTab';
@@ -154,6 +154,18 @@ function skillRow(v: SkillView, s?: GameState): HTMLElement {
   const perf = v.category === 'physical' && Math.abs(v.performance - v.levelExact) > 0.05 ? ` · performance ${v.performance.toFixed(1)}` : '';
   // The Temple basics floor (D-615), shown plainly when it is above the trained level.
   const basics = v.basics > v.levelExact ? ` · Temple basics: ${Math.floor(v.basics + 1e-9)}` : '';
+  // A floor stat below its floor (D-712; m9-playtest8b item 2): the level its own XP gives beside the floor, and that XP against
+  // the floor's, so training below the floor shows.
+  if (v.trained !== undefined) {
+    const floorXp = Math.max(1e-9, v.xpTotal);
+    const own = Math.max(0, v.xp);
+    return el('div', { class: 'skill-row' }, [
+      el('span', { class: 'skill-name', text: v.name }),
+      el('span', { class: 'skill-level', text: floorLevelText(v) }),
+      el('div', { class: 'meter thin', attrs: { title: `${num(own)} / ${num(floorXp)} XP` } }, [el('div', { class: 'meter-fill', attrs: { style: `width:${Math.round(Math.min(1, own / floorXp) * 100)}%` } })]),
+      el('span', { class: 'skill-tier hint', text: `trained XP ${num(own)} / ${num(floorXp)} to pass the floor · ${v.tier} · rust ${(v.rust * 100).toFixed(1)}%` }),
+    ]);
+  }
   return el('div', { class: 'skill-row' }, [
     el('span', { class: 'skill-name', text: v.name }),
     el('span', { class: 'skill-level', text: String(v.level) }),
@@ -161,6 +173,15 @@ function skillRow(v: SkillView, s?: GameState): HTMLElement {
     el('span', { class: 'skill-tier hint', text: `XP ${num(v.xpTotal)} / ${num(v.nextXp)} · ${v.tier} · rust ${(v.rust * 100).toFixed(1)}%${perf}${basics}` }),
   ]);
 }
+
+/** The order card's title (m9-playtest8b item 3): the character's own order or faction, never "The Order" for a Sith. */
+export function orderCardTitle(side: string | null, path: string): string {
+  const named: Readonly<Record<string, string>> = { jediOrder: 'The Jedi Order', sithEmpire: 'The Sith Empire', sith: 'The Sith' };
+  return (side && named[side]) ?? (path === 'sith' ? 'The Sith' : 'The Jedi Order');
+}
+
+/** A floor stat's level below its floor (m9-playtest8b item 2): "30 (floor; trained 18.4)". */
+export const floorLevelText = (v: Pick<SkillView, 'level' | 'trained'>): string => (v.trained === undefined ? String(v.level) : `${v.level} (floor; trained ${v.trained.toFixed(1)})`);
 
 /** Primary choices an activity offers (null = fixed primary). */
 function primaryChoices(a: ActivityDef, known: (id: string) => boolean): string[] | null {
@@ -317,7 +338,7 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
   };
   return [
     el('div', { class: 'card' }, [
-      el('div', { class: 'card-title' }, [el('strong', { text: 'The Order' }), el('span', { class: 'rel', text: selectRankName(s) })]),
+      el('div', { class: 'card-title' }, [el('strong', { text: orderCardTitle(selectSide(s), path) }), el('span', { class: 'rel', text: selectRankName(s) })]),
       kv('Standing', selectStanding(s).toFixed(0)),
       // Held (m9-playtest6 item 5).
       kv('Held', selectPrisonerLine(s)),

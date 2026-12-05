@@ -7,7 +7,7 @@ import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
 import { selectCI, selectLevelExact } from '../../src/features/progression/selectors';
-import { devCharacter, isWounded, PATTERNS, runFight, type FightResult, type FightSpec } from '../support/fightHarness';
+import { devCharacter, isWounded, PATTERNS, runFight, type FightResult, type FightSpec, type Pattern } from '../support/fightHarness';
 import { CLONE_WARS_DATE, TEST_YEAR } from '../support/dates';
 import { minionKindInEra } from '../../src/data/npcGen.config';
 import { createMemoryStorage } from '../../src/persist/storage';
@@ -69,7 +69,17 @@ function tallyDefences(f: FightResult, into: Tally): void {
 }
 const tallyLines = (t: Tally): string[] => Object.entries(t).sort().map(([k, v]) => `  ${k.padEnd(52)} ${String(v.n).padStart(7)}  stopped ${((100 * v.stopped) / Math.max(1, v.n)).toFixed(1).padStart(5)}%`);
 
-const eraBase = async (rank: Parameters<typeof devCharacter>[0], age: number, kind: string | null): Promise<GameState> => devCharacter(rank, age, kind && !minionKindInEra(kind, TEST_YEAR) ? CLONE_WARS_DATE : undefined);
+/**
+ * The Padawan fights alone (m9-playtest8b ruling 7a, Jared): the test start's master is put away (on another world), so the master's help
+ * (+2 an ally) stays out of the Padawan's rows; one extra row ("duel padawan16+master") keeps the master present to show the help apart.
+ */
+const masterAway = (s: GameState): GameState => {
+  const id = s.ranks.masterId;
+  const m = id ? s.npcs.byId[id] : undefined;
+  return m ? { ...s, npcs: { ...s.npcs, byId: { ...s.npcs.byId, [m.id]: { ...m, whereabouts: { world: 'Ossus', place: null, why: 'away (the sweep measures a Padawan alone)', untilDay: null } } } } } : s;
+};
+const solo = (rank: string, s: GameState): GameState => (rank === 'padawan' ? masterAway(s) : s);
+const eraBase = async (rank: Parameters<typeof devCharacter>[0], age: number, kind: string | null): Promise<GameState> => solo(rank, await devCharacter(rank, age, kind && !minionKindInEra(kind, TEST_YEAR) ? CLONE_WARS_DATE : undefined));
 
 const TERRAINS: Readonly<Record<string, string[]>> = { flatFloor: ['flatFloor'], forest: ['fallenTimber', 'unevenGround'], ice: ['slippery', 'iceChunks'], ruins: ['debris', 'looseRock', 'unevenGround', 'cover'], hangar: ['flatFloor', 'crates', 'machinery'] };
 const MINIONS: Readonly<Record<string, { kind: string; count: number }>> = {
@@ -189,9 +199,10 @@ describe('combat sweep', () => {
             }
           }
     }
-    // Named duelists (the gap is measured on the fighting levels).
-    for (const [rank, age] of RANKS) {
-      const base0 = await devCharacter(rank, age);
+    // Named duelists (the gap is measured on the fighting levels). The Padawan alone, then once more with the master present (7a).
+    for (const [rank, age, withMaster] of [...RANKS.map(([r, a]) => [r, a, false] as const), ['padawan', 16, true] as const]) {
+      const base0 = withMaster ? await devCharacter(rank, age) : solo(rank, await devCharacter(rank, age));
+      const rowName = `${rank}${age}${withMaster ? '+master' : ''}`;
       for (const [role, ages] of [['sithAcolyte', [16, 25]], ['sithLord', [30, 40, 55, 70]], ['jediKnight', [25, 35, 50]]] as const)
         for (const ageApprox of ages) {
           const name = `Duelist ${role} ${ageApprox}`;
@@ -203,8 +214,8 @@ describe('combat sweep', () => {
               const f = runFight(st, { opponentRefs: [id], terrainTags: ['flatFloor'], stakes: 'lethal' }, pat, seed);
               fights++;
               const gap = f.finalDuel ? Math.round((f.finalDuel.opponents[0]!.level - f.finalDuel.a.level) / 10) * 10 : 0;
-              sw.check(f, st, seed, `${rank}${age} vs ${role}${ageApprox} ${pk}`, pk);
-              sw.record(`duel ${rank}${age} | gap ${gap >= 0 ? '+' : ''}${gap} (${role} ${ageApprox}) | ${pk}`, f);
+              sw.check(f, st, seed, `${rowName} vs ${role}${ageApprox} ${pk}`, pk);
+              sw.record(`duel ${rowName} | gap ${gap >= 0 ? '+' : ''}${gap} (${role} ${ageApprox}) | ${pk}`, f);
             }
         }
     }
@@ -230,6 +241,23 @@ describe('combat sweep', () => {
       const consular = await consularBase(age);
       for (const k of ['10 B1', '6 troopers', '6 elites', '6 B2', '4 Mandalorians']) for (let i = 0; i < N_RATE; i++) sw.record(`rates consular${age} | ${k} | balanced`, runFight(consular, { minionGroups: [MINIONS[k]!], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, `cons${age}:${k}:${i}`));
     }
+    // Area applications (m9-playtest8b ruling 7b): Force Wave every other turn against the D-158 groups, the Knight at 50 and the Consulars,
+    // against the same cadence with a plain Push (the D-719 reading of a Force Wave: a Push on the target), on the same seeds.
+    const AREA_PATTERNS: Readonly<Record<string, Pattern>> = {
+      wavePush: (t, d) => (d.a.saberLost ? { action: 'force', force: { kind: 'recall' } } : t % 2 === 0 ? { action: 'sequence', steps: [{ kind: 'forceAction', action: 'push' }] } : { action: 'continue' }),
+      wave: (t, d) => (d.a.saberLost ? { action: 'force', force: { kind: 'recall' } } : t % 2 === 0 ? { action: 'sequence', steps: [{ kind: 'forceAction', action: 'push', appId: 'forceWave' }] } : { action: 'continue' }),
+    };
+    const consular30 = await consularBase(30);
+    const consular50 = await consularBase(50);
+    const areaBases: [string, (k: string) => GameState][] = [['knight50', knightFor], ['consular30', () => consular30], ['consular50', () => consular50]];
+    for (const [who, baseFor] of areaBases)
+      for (const k of ['10 B1', '10 militia', '6 troopers', '6 elites', '4 Mandalorians', '6 B2', '4 droidekas'])
+        for (const [pk, pat] of Object.entries(AREA_PATTERNS))
+          for (let i = 0; i < N_RATE; i++) {
+            const f = runFight(baseFor(MINIONS[k]!.kind), { minionGroups: [MINIONS[k]!], terrainTags: ['flatFloor'] }, pat, `area:${who}:${k}:${i}`);
+            if (pk === 'wave') for (const r of (f.finalDuel?.log ?? []) as ExchangeRecord[]) if (r.force?.side === 'A' && r.force.appId === 'forceWave') sw.bump(r.force.areaHits ? `area: Force Wave reached a group (${who})` : `area: Force Wave on one (${who}; ${r.force.outcome})`);
+            sw.record(`rates ${who} | ${k} | ${pk} | area`, f);
+          }
     // Cover (D-243): troopers in ruins with cover, against a Knight at 50 and a smuggler at 30 (a shooter: both in cover).
     for (const pk of ['balanced', 'mixed']) for (let i = 0; i < N_RATE; i++) sw.record(`rates knight50 | 6 troopers | ${pk} | cover`, runFight(knightFor('trooper'), { minionGroups: [MINIONS['6 troopers']!], terrainTags: ['cover', 'debris'] }, PATTERNS[pk]!, `cover:${pk}:${i}`));
     const smuggler = await smugglerBase();

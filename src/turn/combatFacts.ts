@@ -1,7 +1,7 @@
 // The explicit outcome list for a combat narration (D-197): what the narrator's block states and what the
 // post-narration check reads. Per exchange: HIT (target, location, severity) or NO HIT. Per step: DONE, FAILED or NOT
 // REACHED. Built only from the engine's records; pure.
-import { CARD_ONLY_NOTE, defendNote, partText, redirectNote, windedText } from '../engine/duel';
+import { CARD_ONLY_NOTE, defendNote, partText, redirectNote, windedText, woundHitText } from '../engine/duel';
 import { forceReason } from '../engine/combatForce';
 import { BUILD_UP, NARRATION_LENGTH, SUBDUE_TEXT } from '../data/combat.config';
 import { RANGED_WEAPONS } from '../data/weapons';
@@ -179,7 +179,7 @@ export function combatFacts(c: CombatDraft): CombatFacts {
           lines.push(`${head} ${user} ${what}: DONE. NO HIT that harms: ${on} is struck but unharmed (no damage, no Vitality lost).${onlyOne}`);
         } else if (f.damage) {
           hits.push({ n: r.n, byPlayer: f.side === 'A', targetId: f.side === 'A' ? r.targetId : 'pc', targetName: on, part: f.damage.part, severity: f.damage.severity, severed: false });
-          lines.push(`${head} ${user} ${what}: DONE. HIT (${on}, ${partText(f.damage.part)}, ${f.damage.severity ? `${f.damage.severity} wound` : windedText(f.damage.D)}).${onlyOne}`);
+          lines.push(`${head} ${user} ${what}: DONE. HIT (${on}, ${partText(f.damage.part)}, ${f.damage.severity ? woundHitText(f.damage.severity, f.damage.part, f.damage.vitalityLost).replace(/ to the [a-z ]+(?= \(|$)/, '') : windedText(f.damage.vitalityLost ?? f.damage.D)}).${onlyOne}`);
         } else if (f.kind === 'saberThrow') lines.push(`${head} ${user} ${what}: DONE (the control holds; its strikes are the next lines; the saber returns to hand).`);
         else if (f.kind === 'recall') lines.push(`${head} ${user} ${what}: DONE (the saber is back in hand).`);
         else if (f.stoodDown) lines.push(`${head} ${user} ${what}: DONE. NO HIT, no injury: ${on} stands down and leaves the fight.${onlyOne}`);
@@ -221,7 +221,7 @@ export function combatFacts(c: CombatDraft): CombatFacts {
         lines.push(`${head} ${striker} ${stun} ${victim}: HIT (${victim}, no wound and no place on the body: it drains their stamina toward capture).${toldNotes(r)}`);
         continue;
       }
-      const result = hit.severed ? `the ${partText(hit.part)} is SEVERED` : hit.severity ? `${hit.severity} wound` : hit.prosthetic ? `the prosthetic limb takes it: ${windedText(hit.vitalityLost)}` : windedText(hit.vitalityLost);
+      const result = hit.severed ? `the ${partText(hit.part)} is SEVERED` : hit.severity ? woundHitText(hit.severity, hit.part, hit.vitalityLost).replace(/ to the [a-z ]+(?= \(|$)/, '') : hit.prosthetic ? `the prosthetic limb takes it: ${windedText(hit.vitalityLost)}` : windedText(hit.vitalityLost);
       const how = hit.redirected ? `${striker} redirects the blaster bolt back into the shooter` : `${striker} hits ${victim}`;
       lines.push(`${head} ${how}: HIT (${victim}, ${partText(hit.part)}, ${result}).${toldNotes(r)}`);
       continue;

@@ -746,7 +746,7 @@ export function disengageContest(d: DuelState): { ok: boolean; mine: BasicRoll; 
   const mods = [...(d.a.position ? [{ source: 'position', value: d.a.position }] : []), ...(behind ? [{ source: 'losing ground', value: -behind }] : [])];
   const lame = lastingPenalty(d.a.lasting, 'agility');
   const [mine, r1] = basicRoll(d.rng, fighterAgility(d.a), mods, levelTermsOf(d.a.agility, [{ source: 'lasting injuries', factor: 1 - lame }], 'agility'));
-  const [theirs, r2] = basicRoll(r1, target.level, []);
+  const [theirs, r2] = basicRoll(r1, target.level, [], [{ source: `${target.name}'s level`, value: target.level / 10 }]);
   return { ok: mine.total > theirs.total, mine, theirs, duel: { ...d, rng: r2 } };
 }
 
@@ -1638,7 +1638,17 @@ export const partText = (part: string): string => PART_TEXT[part] ?? part;
 export function hitText(hit: Pick<Hit, 'severity' | 'part' | 'severed' | 'stun'> & { vitalityLost?: number }, target: string): string {
   if (hit.stun) return `${SUBDUE_TEXT[hit.stun].verb} ${target}: ${windedText(hit.vitalityLost)}`;
   if (hit.severed) return `hits ${target}: the ${partText(hit.part)} is severed`;
-  return hit.severity ? `hits ${target}: ${hit.severity} wound to the ${partText(hit.part)}` : `hits ${target}: ${windedText(hit.vitalityLost)}`;
+  return hit.severity ? `hits ${target}: ${woundHitText(hit.severity, hit.part, hit.vitalityLost)}` : `hits ${target}: ${windedText(hit.vitalityLost)}`;
+}
+
+/**
+ * A wounding hit in words with the Vitality it cost (m9-playtest8b item 5: a critical wound left Vitality 70/76 and a severe one cost 5,
+ * with nothing saying so): "severe wound to the left arm (-5 vitality)". Wounds and Vitality are apart by design (health.md section 3:
+ * only the part of D not bypassed comes off Vitality), so the line says both. The one source for the card, the log and the narrator.
+ */
+export function woundHitText(severity: string, part: string, vitalityLost?: number): string {
+  const v = vitalityLost === undefined ? '' : vitalityLost >= 0.5 ? ` (-${Math.round(vitalityLost)} vitality)` : ' (Vitality untouched)';
+  return `${severity} wound to the ${partText(part)}${v}`;
 }
 
 /** A hit that leaves no wound, with the Vitality it cost (m9-playtest8 item 5): "no wound (winded, -20 vitality)". */

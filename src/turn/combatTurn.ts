@@ -138,6 +138,26 @@ export function forceActionIn(raw: string): string | null {
   return null;
 }
 
+/** Words that open a clause without being its subject ("as the Sith hurls ...", "when he lunges ..."). */
+const SUBORDINATE = /^\s*(?:as|when|while|whilst|after|once|if|because|since|just as|even as|so)\s+/;
+/** A third-person subject ("the Sith", "he", "Varn" read as a name by the caller's opponents is not needed: a determiner or pronoun). */
+const THIRD_SUBJECT = /^\s*(?:he|she|they|it|his|her|their|its|the|a|an|this|that|one|another|both|each|every|all|some|my opponent|my enemy|my foe|my master|the master|master [a-z'-]+|darth [a-z'-]+|lord [a-z'-]+)\b/;
+/**
+ * A clause that tells someone else's action (m9-playtest8b item 5): a third-person subject first (after "as", "when" and the like) and no
+ * "I" in it ("the sith hurls a force push at me"). "I push him back", "push him back" and "my blade sweeps low" are the player's.
+ */
+export function othersClause(clause: string): boolean {
+  const c = ` ${clause.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ').trim()} `;
+  if (/ (?:i|i'm|i'll|i've|i'd|let me|myself) /.test(c)) return false;
+  const body = c.replace(SUBORDINATE, ' ');
+  if (/^\s*my (?:blade|saber|lightsaber|hand|hands|fist|fists|foot|strike|power|push|grip)\b/.test(body)) return false;
+  // Aimed at the player ("... at me", "... into me") is someone else's whatever the subject.
+  if (/ (?:at|into|toward|towards|against|on) me /.test(c)) return true;
+  // The player's own power told as the subject ("the Force slams him back", "a wave of force hurls them") is the player's.
+  if (/^\s*(?:the|a|an) (?:force|wave|surge|blast|burst|pulse|wall|shockwave|current|push)\b/.test(body)) return false;
+  return THIRD_SUBJECT.test(body);
+}
+
 /** Each combat application's name in lower case, longest first ("force shockwave" before "force shock"). */
 const APP_NAMES: readonly { name: string; appId: string; action: string }[] = Object.entries(COMBAT_APPLICATIONS)
   .map(([appId, action]) => ({ name: (APPLICATION_BY_ID.get(appId)?.name ?? appId).toLowerCase(), appId, action }))
@@ -167,8 +187,20 @@ export function reconcileSteps(text: string, steps0: readonly StepLike[], max: n
   // A stance the intent added that the words never asked for is dropped (D-242; pass 3: "dive behind a stack of
   // crates" and "keep low" became defensive stance steps, which then stayed set). The word groups' stances stay.
   const askedStance = STANCE_NAMED.test(text) || combatWordsAction(text)?.['stance'] !== undefined;
-  const steps = askedStance ? steps0 : steps0.filter((x) => x.kind !== 'stance');
-  const raw = clausesOf(text).map((c) => {
+  const all = clausesOf(text);
+  // The opponent's actions the words describe (m9-playtest8b item 5: "The Sith ... hurls a Force Push at me" was resolved as the player's
+  // own Push): never the player's steps. An intent Force step that only such a clause names is dropped.
+  const theirs = all.filter(othersClause);
+  const mine = all.filter((c) => !othersClause(c));
+  const theirForce = theirs.map((c) => forceActionIn(c)).filter((x): x is string => x !== null);
+  const myForce = mine.map((c) => forceActionIn(c)).filter((x): x is string => x !== null);
+  let extra = steps0.filter((x) => x.kind === 'forceAction').length - myForce.length;
+  const steps = (askedStance ? steps0 : steps0.filter((x) => x.kind !== 'stance')).filter((x) => {
+    if (extra <= 0 || x.kind !== 'forceAction' || !theirForce.includes(String(x.action)) || myForce.includes(String(x.action))) return true;
+    extra--;
+    return false;
+  });
+  const raw = mine.map((c) => {
     const redirect = isRedirectClause(c);
     const force = redirect ? null : forceActionIn(c);
     const strike = !redirect && isStrikeClause(c);

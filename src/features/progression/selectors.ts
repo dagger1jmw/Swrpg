@@ -2,8 +2,8 @@
 // stored (architecture §2 "Derived, never stored").
 import { styleNow } from '../../engine/martialStyles';
 import { SKILLS, SKILL_BY_ID, type PhysicalStat } from '../../data/skills';
-import { tierOf, xpForLevel } from '../../engine/curve';
-import { skillLevel, skillTotalXp } from '../../engine/statFloor';
+import { levelExact, tierOf, xpForLevel } from '../../engine/curve';
+import { isFloorStat, skillLevel, skillTotalXp } from '../../engine/statFloor';
 import { drillCeiling } from '../../engine/appliedExperience';
 import { capacities, type Capacities } from '../../engine/fatigue';
 import { lastingPenalty, type LastingInjury } from '../../engine/lasting';
@@ -139,6 +139,11 @@ export interface SkillView {
   tier: TierName;
   /** The Temple basics floor (D-615), 0 when none; the sheet shows it when it is above the trained level. */
   basics: number;
+  /**
+   * A floor stat below its floor (D-712; m9-playtest8b item 2): the exact level its own XP gives, so training below the floor shows.
+   * Absent when the XP is at or above the floor (the level is the trained level) and for every other skill.
+   */
+  trained?: number;
 }
 
 /** Every skill the character has (trained XP or a natural baseline), for the sheet and the prompt. */
@@ -160,7 +165,8 @@ export function selectSkillViews(s: GameState): SkillView[] {
     const exact = skillLevel(sk.id, xp, natural);
     const level = Math.floor(exact + 1e-9);
     const xpTotal = skillTotalXp(sk.id, xp, natural);
-    out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp, xpTotal, levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural, performance: selectPerformance(s, sk.id), rust: selectRust(s, sk.id), tier: tierOf(level), basics });
+    const trained = isFloorStat(sk.id) && levelExact(Math.max(0, xp)) < natural ? levelExact(Math.max(0, xp)) : undefined;
+    out.push({ id: sk.id, name: sk.name, category: sk.category, kind: sk.kind, xp, xpTotal, levelXp: xpForLevel(level), nextXp: xpForLevel(level + 1), level, levelExact: exact, natural, performance: selectPerformance(s, sk.id), rust: selectRust(s, sk.id), tier: tierOf(level), basics, ...(trained !== undefined ? { trained } : {}) });
   }
   return out;
 }

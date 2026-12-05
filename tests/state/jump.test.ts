@@ -67,8 +67,10 @@ describe('thread deadlines (D-135)', () => {
   });
 
   it('a story-turn span crossing the deadline is not stopped', () => {
-    const s0 = ai(knight(), [{ type: 'threadOpened', key: 'tmp:t', title: 'The envoy', stakes: 'peace', deadlineHint: 'today', entityRefs: [] }]).state;
-    const id = Object.keys(s0.threads.byId)[0]!;
+    // A live thread (progressed once): an ignored minor one lapses quietly instead (m9-playtest8b item 5).
+    const s1 = ai(knight(), [{ type: 'threadOpened', key: 'tmp:t', title: 'The envoy', stakes: 'peace', deadlineHint: 'today', entityRefs: [] }]).state;
+    const id = Object.keys(s1.threads.byId)[0]!;
+    const s0 = ai(s1, [{ type: 'threadProgressed', threadRef: id, note: 'the envoy waits' }]).state;
     const r = advanceTime(REGISTRY, s0, { seconds: 20 * 3600, reason: 'a long day', source: 'turnDraft' });
     expect(r.interrupted).toBeUndefined();
     expect(r.secondsAdvanced).toBe(20 * 3600);

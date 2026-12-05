@@ -192,6 +192,9 @@ function hitFrom(weapon: DroidWeapon, u: number, s: GameState): DroidHit {
 function handleDroidWords(slice: DroidsSlice, e: GameEvent, ctx: ApplyCtx<GameState>): R {
   const what = String(e['what']);
   const p = parseDroidWhat(ctx.state, what);
+  // Words about a droid that is not the player's (m9-playtest8b item 5: "rejected: say plainly what happened to the droid" with no droid
+  // in the scene): with none owned and nothing acquired, an enemy's or a stranger's droid; nothing to record and nothing to correct.
+  if (selectDroids(ctx.state).length === 0 && ('reject' in p || p.act !== 'acquire')) return { slice, notes: [`droid words with no droid of the player's: nothing recorded ("${what.slice(0, 60)}")`] };
   if ('reject' in p) return p;
   return handleDroid(slice, { type: 'droidAct', act: p.act, what, shop: p.shop, ...(p.ref ? { ref: p.ref } : {}) }, ctx);
 }

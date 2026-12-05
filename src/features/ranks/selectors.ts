@@ -84,17 +84,24 @@ const POP_CACHE = new Map<string, { members: PopulationMember[]; comp: number[] 
  * in the character's own era (opt-2 B; audit D-dates): born `age` years before `today`, so the closed form reads the curriculum
  * and the forms of that year (D-459, D-463), not 1 ABY's.
  */
-export function initiatePopulation(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0): number[] {
-  initiatePopulationDetail(seed, age, size, rank, today);
-  return POP_CACHE.get(popKey(seed, age, size, rank, today))!.comp;
+export function initiatePopulation(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0, archetype = 'jediGuardian'): number[] {
+  initiatePopulationDetail(seed, age, size, rank, today, archetype);
+  return POP_CACHE.get(popKey(seed, age, size, rank, today, archetype))!.comp;
 }
 
-const popKey = (seed: string, age: number, size: number, rank: string, today: number): string => `${seed}:${Math.round(age * 12)}:${size}:${rank}:${dateFromAbsDay(today).year}`;
+const popKey = (seed: string, age: number, size: number, rank: string, today: number, archetype: string): string => `${seed}:${Math.round(age * 12)}:${size}:${rank}:${dateFromAbsDay(today).year}${archetype === 'jediGuardian' ? '' : `:${archetype}`}`;
+
+/**
+ * The archetype a character's rank is measured among (m9-playtest8b item 5: a created Consular Knight's standing read 0, measured
+ * against Guardians, whose forms are higher): a Knight or Master among their own archetype; everyone else among Guardians as before
+ * (an Initiate's selection and a Padawan's record are tuned on that population).
+ */
+const populationArchetype = (s: GameState, rank: string): string => (s.character.path === 'jedi' && (rank === 'knight' || rank === 'master') && s.character.archetype.startsWith('jedi') ? s.character.archetype : 'jediGuardian');
 
 /** The same population with each member's form and Force parts (m9-padawan-tune D-609: strength by a master's field level). */
-export function initiatePopulationDetail(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0): PopulationMember[] {
+export function initiatePopulationDetail(seed: string, age: number, size: number = SELECTION.population, rank = 'initiate', today = 0, archetype = 'jediGuardian'): PopulationMember[] {
   const draw = `${seed}:${Math.round(age * 12)}:${size}:${rank}`;
-  const key = popKey(seed, age, size, rank, today);
+  const key = popKey(seed, age, size, rank, today, archetype);
   const hit = POP_CACHE.get(key);
   if (hit) return hit.members;
   let rng = seedRng(`initiates:${draw}`);
@@ -117,7 +124,7 @@ export function initiatePopulationDetail(seed: string, age: number, size: number
         x -= w;
       }
     }
-    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype: 'jediGuardian', rank, trainingStartAge: Math.min(start, age - 0.01), talents, forceCount: npcForceCount(`initiates:${draw}:${i}`, 'order'), dominantHand: 'right', npc: true, ignoreTalentLimit: true, noForceKit: true } as Parameters<typeof computeCreation>[0]);
+    const r = computeCreation({ name: 'i', birthDay: today - Math.round(age * 368), startDay: today, speciesId: 'human', path: 'jedi', archetype, rank, trainingStartAge: Math.min(start, age - 0.01), talents, forceCount: npcForceCount(`initiates:${draw}:${i}`, 'order'), dominantHand: 'right', npc: true, ignoreTalentLimit: true, noForceKit: true } as Parameters<typeof computeCreation>[0]);
     const l = r.levels as Record<string, number>;
     const form = Math.max(0, ...FORM_IDS.map((f) => l[f] ?? 0));
     const force = ((l['forceControl'] ?? 0) + (l['forceSense'] ?? 0)) / 2;
@@ -137,7 +144,7 @@ export function selectRecordPercentiles(s: GameState, size: number = SELECTION.p
   const fc = selectLevelExact(s, 'forceControl');
   const fs = selectLevelExact(s, 'forceSense');
   const rank = s.ranks.rank === 'padawan' || s.ranks.rank === 'knight' || s.ranks.rank === 'master' ? s.ranks.rank : 'initiate';
-  const pop = initiatePopulationDetail(s.meta.campaignId, selectTrainingAge(s), size, rank, s.clock.now.day);
+  const pop = initiatePopulationDetail(s.meta.campaignId, selectTrainingAge(s), size, rank, s.clock.now.day, populationArchetype(s, rank));
   return { comp: percentileOf((form + fc + fs) / 3, pop.map((m) => m.comp)), form: percentileOf(form, pop.map((m) => m.form)), force: percentileOf((fc + fs) / 2, pop.map((m) => m.force)) };
 }
 
@@ -146,7 +153,7 @@ export function selectSkillPercentile(s: GameState, size: number = SELECTION.pop
   const composite = (selectHighestForm(s) + selectLevelExact(s, 'forceControl') + selectLevelExact(s, 'forceSense')) / 3;
   // Against NPCs of the same age and rank (an Initiate among Initiates, a Padawan among Padawans; D-430).
   const rank = s.ranks.rank === 'padawan' || s.ranks.rank === 'knight' || s.ranks.rank === 'master' ? s.ranks.rank : 'initiate';
-  return percentileOf(composite, initiatePopulation(s.meta.campaignId, selectTrainingAge(s), size, rank, s.clock.now.day));
+  return percentileOf(composite, initiatePopulation(s.meta.campaignId, selectTrainingAge(s), size, rank, s.clock.now.day, populationArchetype(s, rank)));
 }
 
 /** Standing points per step of the formative quiz's Order standing (invented; spec/traits.md section 9). */

@@ -18,6 +18,8 @@ import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent, HandleResult } from '../../state/types';
 import { selectNow, selectTurnInPlay } from '../clock/selectors';
 import { selectPerformance } from '../progression/selectors';
+import { RANGED_WEAPONS } from '../../data/weapons';
+import type { DuelState } from '../../engine/duel';
 import { selectCaptivity, selectFightSecurity } from '../world/selectors';
 import { selectNpc, selectNpcOutOfFight } from '../npcs/selectors';
 import { selectKnownTactics, selectRecognisedTactics, selectSeenTactics } from '../tactics/selectors';
@@ -35,7 +37,7 @@ import { commanderCondition, selectBattleLines } from './selectors';
 import { blockadeById, opposite, SHIP_FIGHT_MAX, parseProposal, playerFaction, setupFromBlockade, setupFromProposal, troopsFor, yearOf, type Proposal } from './setup';
 import { CONTINGENCY_ACTIONS, CONTINGENCY_TRIGGERS, GROUND_BATTLE_MORALE, GROUND_MAJOR_UNITS, GROUND_SIZE_BY_UNITS, MEN_PER_UNIT } from '../../data/groundCommand.config';
 import { beginGround, commandingGround, drawMap, foughtThisPhase, GROUND_END_WORDS, groundFightFought, groundHelpReaches, handedNow, handGroundCommand, lossShare, objectivesHeld, playOutGround, scout, stepGround, tacticOfPlan, type GroundCtx, type GroundOrders, type GroundPlan, type GroundPlanning, type GroundState, type GroundStep } from './ground';
-import { planningFromProposal, playerCombat, proposalFromFields, scoutLevel, type GroundFields } from './groundSetup';
+import { planningFromProposal, playerCombatSkill, proposalFromFields, scoutLevel, type GroundFields } from './groundSetup';
 
 type R = HandleResult<BattlesSlice>;
 
@@ -346,7 +348,7 @@ function groundCtx(s: GameState, g: GroundState): GroundCtx {
   // The wound's penalty on the player's own command (D-527's rule; opt-2: it was stated, not applied), eased by pain suppression
   // (health §8, opt-2 E1): a dying commander who stays at the post commands at their wounded level unless a power holds the pain.
   const player = p.role === 'commander' ? (handed ? handed.tactics : selectPerformance(s, 'tactics') * (1 - selectWoundPenalty(s, 'tactics'))) : npcTactics(p.ours.commander);
-  return { playerCombat: playerCombat(s), playerOut: outOfFight(cond), commanderTactics: { player, enemy: npcTactics(p.enemy.commander) } };
+  return { playerCombat: selectPerformance(s, playerCombatSkill(s, g.fightSkill)), playerOut: outOfFight(cond), commanderTactics: { player, enemy: npcTactics(p.enemy.commander) } };
 }
 
 /**
@@ -430,7 +432,7 @@ function concludeGround(slice: BattlesSlice, s: GameState, g: GroundState, step:
   if (p.role === 'commander') emit.push({ type: 'playXpEarned', source: 'command', stakes, outcome, size, why: 'planning and commanding a ground battle' });
   else if (p.role === 'leader' && g.playerSector !== null) emit.push({ type: 'playXpEarned', source: 'command', stakes, outcome, size: 'company', why: 'leading a sector' });
   // Field XP for the player's own fighting at the front.
-  if (g.xp.gaps.length) emit.push({ type: 'playXpEarned', source: 'fieldFight', gaps: g.xp.gaps.slice(-500), stakes, outcome, why: 'fighting at the front' });
+  if (g.xp.gaps.length) emit.push({ type: 'playXpEarned', source: 'fieldFight', skillId: playerCombatSkill(s, g.fightSkill), gaps: g.xp.gaps.slice(-500), stakes, outcome, why: 'fighting at the front' });
   // Where the player ends up (m8-fixes C4): a battle lost or withdrawn from takes them back to the base they planned from; a field
   // won or held keeps them on it.
   if (outcome === 'lost' || g.end?.reason === 'withdrawn') emit.push(...backTo(s, p.placeId));
@@ -640,7 +642,8 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
         ours: z.string().max(200).optional(),
         defending: z.boolean().optional(),
         terrain: z.string().max(120).optional(),
-        weather: z.string().max(20).optional(),
+        // Plain words, as long as the terrain's (m9-playtest8b item 5: "rejected: schema: weather: Too big" refused the whole battle at 20).
+        weather: z.string().max(120).optional(),
         commander: z.string().max(60).optional(),
         meditator: z.string().max(60).optional(),
         enemyMeditator: z.string().max(60).optional(),
@@ -761,10 +764,13 @@ export const battlesFeature: FeatureModule<BattlesSlice, GameState> = {
     groundFightFought: {
       schema: z.object({ type: z.literal('groundFightFought'), won: z.boolean() }),
       sources: ['engine'],
-      handle: (slice, e) => {
+      handle: (slice, e, ctx) => {
         const g = slice.ground as GroundState | null;
         if (!g?.fight?.fightId) return { reject: 'no fight is waiting in the ground battle' };
-        const next = groundFightFought(g, e['won'] === true);
+        // The skill the fight was fought with (m9-playtest8b item 5): its form, or the weapon's skill.
+        const duel = (ctx.state.combat.active?.duel ?? (ctx.state.combat.last as { duel?: DuelState } | null)?.duel) as DuelState | undefined;
+        const skill = duel ? (duel.a.form ?? (duel.a.weapon === 'melee' ? 'melee' : RANGED_WEAPONS.includes(duel.a.weapon) ? 'blaster' : undefined)) : undefined;
+        const next = groundFightFought(g, e['won'] === true, skill ?? undefined);
         const line = e['won'] === true ? 'Your fight is won; your sector takes heart.' : 'Your fight goes badly; your sector wavers.';
         return { slice: { ...slice, ground: { ...next, map: drawMap(next.planning, next, `BATTLE · ${next.planning.site} · phase ${next.battle.phase}`) }, step: { lines: [line], big: [], wrap: null, seconds: 0 } }, notes: [line] };
       },

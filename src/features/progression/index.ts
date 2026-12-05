@@ -594,7 +594,9 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
             const st = combatStakes(e['stakes']);
             const out = String(e['outcome'] ?? 'drawn') as CommandOutcome;
             if (!st || !(out in COMMAND.outcome)) return { reject: 'field fighting needs the stakes and the outcome of the battle' };
-            const skill = ['blaster', 'melee', ...FORM_IDS].reduce((best, k) => (selectLevelExact(ctx.state, k) > selectLevelExact(ctx.state, best) ? k : best), 'blaster');
+            // The skill the battle says the player fought with (m9-playtest8b item 5: the form used, not the best form); else the best.
+            const told = typeof e['skillId'] === 'string' && ['blaster', 'melee', ...FORM_IDS].includes(e['skillId']) ? e['skillId'] : null;
+            const skill = told ?? ['blaster', 'melee', ...FORM_IDS].reduce((best, k) => (selectLevelExact(ctx.state, k) > selectLevelExact(ctx.state, best) ? k : best), 'blaster');
             raw = fieldFightXp((e['gaps'] as number[] | undefined) ?? [], st, out, skill);
             capped = true;
             break;

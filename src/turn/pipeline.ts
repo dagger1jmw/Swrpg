@@ -48,6 +48,7 @@ import type { GameEvent, NarrativeTurnInfo, Registry } from '../state/types';
 import { activeParts } from '../ai/schemas/parts';
 import { buildIntentRequest, buildNarrativeRequest, buildSummaryRequest, lastingStates, playerTextOf, worldOf, selectCaptors, type BuiltRequest, type ContextReport } from './context';
 import { MINION_KINDS } from '../data/npcGen.config';
+import { enemyWeaponFromWords } from '../data/combatWords';
 import { expandChoice } from './expandChoice';
 import type { CallRecord, TurnInput, TurnRecord } from './record';
 import { typedShortcut } from './shortcuts';
@@ -709,8 +710,10 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   const rejected: RejectedEvent[] = [...notLegal, ...result.rejected];
   const appliedAll: AppliedEvent[] = [...result.applied];
 
-  // Engine follow-ups: unknown names to the review queue, canon links for new NPCs.
-  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state)];
+  // Engine follow-ups: unknown names to the review queue, canon links for new NPCs, and the weapon the player's words gave the enemies
+  // of a fight the narrator opened this turn (m9-playtest8b item 5).
+  const named = resolved.combat.pending === null && result.state.combat.pending?.minionGroups.length ? enemyWeaponFromWords(playerTextOf(pending.input)) : null;
+  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state), ...(named ? [{ type: 'pendingMinionsArmed', weapon: named }] : [])];
   let state: GameState = result.state;
   if (followUps.length) {
     const f = applyEvents(deps.registry, state, followUps, { source: 'engine' });

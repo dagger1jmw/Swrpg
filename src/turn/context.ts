@@ -34,7 +34,7 @@ import { describeHold, duelPace, holdLine, pursuitLine } from './holdFacts';
 import { combatFacts, fightHighlights, narrationParagraphs, toldExchanges, weaponText } from './combatFacts';
 import { partText } from '../engine/duel';
 import { lastingState, type LastingInjury, type LastingState } from '../engine/lasting';
-import type { Wound } from '../engine/wounds';
+import { woundLabel, type Wound } from '../engine/wounds';
 import { rollLine, type CheckCard } from '../engine/rolls';
 import { ACTIVITIES } from '../data/activities';
 import { archetypeDef } from '../data/archetypes';
@@ -233,7 +233,7 @@ function conditionLine(state: GameState): string {
 function healthLine(state: GameState): string {
   if (state.health.death) return `Health: DEAD (${state.health.death.cause}). The story of this character has ended.`;
   const wounds = selectWounds(state);
-  const parts = wounds.map((w) => `${w.stabilized && w.severity === 'mortal' ? 'stabilized critical' : w.severity} ${w.part}`);
+  const parts = wounds.map((w) => `${woundLabel(w)} ${w.part}`);
   const lasting = selectLasting(state).map((l) => `${l.kind} (${Math.round(l.adaptation * 100)}% adapted)`);
   const dying = selectIsDying(state) ? '; DYING unless stabilized' : '';
   return `Health: ${selectStatusLabel(state)}${selectIsSpent(state) ? ', spent' : ''}${parts.length ? `; wounds: ${parts.join(', ')}` : ''}${lasting.length ? `; lasting injuries: ${lasting.join(', ')}` : ''}${dying}`;

@@ -46,7 +46,8 @@ const PLAYER_LANDS: readonly RegExp[] = [
 ];
 /** The player being hit. */
 const PLAYER_IS_HIT: readonly RegExp[] = [
-  /\b(catches|catching|hits|hitting|strikes|striking|sears|searing|burns|burning|grazes|grazing|clips|clipping|slams into|punches into|tears into|cuts into|slices into|bites into|scorches|gashes|wounds)\s+(?:\w+ ){0,2}(you\b(?! (off|by|un|flat))|your (arm|leg|shoulder|side|ribs|chest|back|thigh|torso|flank|hand|head|face|forearm|hip|knee)\b)/i,
+  // Not a noun aimed at you (m9-playtest8b item 4: "a flurry of strikes toward your torso and head" is an attack coming, not a hit).
+  /(?<!\b(?:of|a|the|his|her|its|their|more|some|two|three|several|quick|rapid|fresh|new)\s)\b(catches|catching|hits|hitting|strikes|striking|sears|searing|burns|burning|grazes|grazing|clips|clipping|slams into|punches into|tears into|cuts into|slices into|bites into|scorches|gashes|wounds)\s+(?:(?!toward\b|towards\b|at\b|for\b)\w+ ){0,2}(you\b(?! (off|by|un|flat))|your (arm|leg|shoulder|side|ribs|chest|back|thigh|torso|flank|hand|head|face|forearm|hip|knee)\b)/i,
   /\byou (?:are|take|suffer)\s+(?:\w+ ){0,3}(hit|struck|wounded|wound|gash|burn|graze)\b/i,
   // "taking a light blow to your own ribs" (D-242; pass 3, with no hit on the player in the block).
   /\b(?:tak(?:e|es|ing)|took|suffer\w*|absorb\w*) (?:\w+[ ,]+){0,3}(?:blow|hit|cut|graze|strike|bolt|shot|impact|slash)s? (?:to|on|into|across|against) your\b/i,
@@ -88,8 +89,9 @@ const NEGATED = /\b(no|not|never|nor|without|neither|doesn't|does not|didn't|did
  * feet, the balance or the grip; "your focus slips", "the moment slips away" and "slips past his guard" are not.
  */
 const FOOTING: readonly RegExp[] = [
-  /\b(?:footing|footwork|balance|feet|foot|grip) (?:\w+ ){0,2}?(?:falter\w*|slip\w*|giv\w+ way|gave way|betray\w*|fail\w*|skid\w*)\b/i,
-  /\blos(?:e|es|ing|t) (?:\w+ ){0,2}?(?:footing|balance|grip)\b/i,
+  // A grip on the Force, a barrier or the focus is not the hand's (m9-playtest8b item 4: "your grip on it faltering" of a held wall).
+  /\b(?:footing|footwork|balance|feet|foot|grip(?! on (?:the |your |its |that |this )?(?:force|barrier|wall|shield|bubble|it|power|connection|focus|concentration|current|flow)\b)) (?:\w+ ){0,2}?(?:falter\w*|slip\w*|giv\w+ way|gave way|betray\w*|fail\w*|skid\w*)\b/i,
+  /\blos(?:e|es|ing|t) (?:\w+ ){0,2}?(?:footing|balance|grip(?! on (?:the |your |its |that |this )?(?:force|barrier|wall|shield|bubble|power|connection|focus|concentration|current|flow)\b))\b/i,
   /\b(?:falter\w*|unsteady) (?:\w+ )?(?:footing|footwork)\b/i,
   /\bslip(?:s|ped|ping)? (?:(?!past|through|under|inside|between|beneath|behind|around|away|free|into|out|by)\w+ ){0,3}?on (?:the|a|an|some|loose|wet|slick|uneven|broken|his|her|its|their|your)\b/i,
   /\btrip(?:s|ped|ping)?\b/i,
@@ -119,6 +121,11 @@ interface SlipCauses {
 
 /** The words a fumble may be told with (D-269): only the bare word, never a slip on something ("stumbles over the rocks"). */
 const FUMBLE_WORD = /^(?:mis-?step\w*|stumbl\w*|over-?extend\w*)$/i;
+/**
+ * Losing balance or footing (m9-playtest8b item 4: the master stumbling after his natural 1 was flagged): what a misstep does, so a natural 1
+ * explains it too. Never a slip, a trip or footing that falters or gives way on something: terrain the block lacks (D-269 stands).
+ */
+const FUMBLE_BALANCE = /^los(?:e|es|ing|t) (?:his |her |your |their |its )?(?:balance|footing)$/i;
 
 function slipCauses(c: CombatDraft, facts: CombatFacts): SlipCauses {
   const pcName = (c.fighters.find((f) => f.id === 'pc')?.name ?? '').toLowerCase();
@@ -128,6 +135,10 @@ function slipCauses(c: CombatDraft, facts: CombatFacts): SlipCauses {
   for (const r of c.narrate) {
     if (r.rollA?.natural === 'nat1') fumble.pc = true;
     if (r.rollB?.natural === 'nat1') fumble.opp = true;
+    // A Force roll's natural 1 is that side's fumble too.
+    if (r.force?.outcome === 'natural1') fumble[r.force.side === 'A' ? 'pc' : 'opp'] = true;
+    // A held barrier or bubble (m9-playtest8b item 4): the attacker it stopped may reel back from it ("he stumbles back from it").
+    for (const e of r.defense ?? []) if (e.held) reaction[e.side === 'A' ? 'opp' : 'pc'] = true;
   }
   for (const n of c.notes) {
     if (!n.startsWith('terrain: ')) continue;
@@ -171,8 +182,9 @@ function subjectAt(sentence: string, clause: string, index: number, oppNames: Re
 /** The slip in a clause that the block does not explain (rule 9), or null. */
 function unexplainedSlip(sentence: string, clause: string, causes: SlipCauses, oppNames: RegExp | null): string | null {
   if (NEGATED.test(clause)) return null;
-  // A fumble word on the fighter whose natural 1 is in the passage is the block's own mistake (D-269).
-  const fumbled = (m: RegExpExecArray, who: 'pc' | 'opp'): boolean => FUMBLE_WORD.test(m[0]) && causes.fumble[who];
+  // A natural 1 in the passage is the block's own mistake (D-269): that fighter may stumble, misstep, lose footing or balance
+  // (m9-playtest8b item 4: the master stumbling after his natural 1 was flagged), but never slip on something the block lacks.
+  const fumbled = (m: RegExpExecArray, who: 'pc' | 'opp'): boolean => causes.fumble[who] && (FUMBLE_WORD.test(m[0]) || FUMBLE_BALANCE.test(m[0]));
   for (const re of FOOTING) {
     const m = re.exec(clause);
     if (!m) continue;
@@ -251,7 +263,12 @@ export function mechanicalTerm(sentence: string): string | null {
   return null;
 }
 /** "Steel" as metal, not "nerves of steel" or "steel yourself" (rule 10b). */
-const STEEL_WORD = /\bsteel\b(?!y)(?! (?:yourself|himself|herself|themselves|itself)\b)(?<!\bof steel)/i;
+const STEEL_WORD = /\bsteel\b(?!y)(?! (?:yourself|himself|herself|themselves|itself)\b)(?<!\bof steel)(?! (?:wall|walls|door|doors|floor|deck|beam|beams|pillar|pillars|column|columns|bulkhead|bulkheads|railing|rail|girder|girders|frame|crate|crates|panel|panels|catwalk|grate|grating|plate|plating|shutter|hatch|cage|bars|chain|chains|post|stair|stairs|ladder|table|bench)\b)/i;
+/**
+ * "Steel" told of the blades (rule 10b; m9-playtest8b item 4): only in a sentence about the blades meeting, never a steel pillar or
+ * wall the fight goes near ("a telekinetic wave designed to throw Master Quen Darrow back against the steel ...").
+ */
+const STEEL_BLADES = /\b(?:blade|blades|saber|sabers|lightsaber|lightsabers|clash\w*|ring\w*|meet|meets|met|cross\w*|parr\w+|lock\w*|kiss\w*|scrap\w*|sing\w*|steel on|on steel)\b/i;
 const STEEL_TEXT = '"steel": two lightsabers are light and energy, not metal; they hiss and crackle, never ring as steel';
 /** The first outcome-list term in a sentence once the words `skip` matches are set aside, or null. */
 function mechanicalTermBesides(sentence: string, skip: RegExp): string | null {
@@ -404,7 +421,7 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
     if (!oppBlade && BLADES_LOCK.test(s) && !NEGATED.test(s)) add('gearNotInBlock', 'no opponent in this fight carries a blade: nobody locks or clashes blades with the player character (they shoot, or fight with what the block lists)', s);
     // 10b. Steel in a lightsaber duel (M5 final check: "as steel and light meet" between two lightsabers): a blade of
     // light is not metal. Reworded in code ("energy"), no retry.
-    if (sabersBothSides && STEEL_WORD.test(s)) add('mechanicalTerms', STEEL_TEXT, s);
+    if (sabersBothSides && STEEL_WORD.test(s) && STEEL_BLADES.test(s)) add('mechanicalTerms', STEEL_TEXT, s);
     // 10. Engine and outcome-list terms in the prose (D-205 R5, enforced D-211). "Outpace" only when the block gives no
     // "was outpaced" reason (M5 final check).
     const found = mechanicalTerm(s) ?? OUTPACE_WORD.exec(s)?.[0] ?? null;
@@ -996,14 +1013,23 @@ const SPAN_DAYS: Readonly<Record<string, readonly [number, number]>> = { day: [1
  */
 const SPAN = /\b(?:(?:over|for|during|across|throughout|through|in|after|within)\s+(?:the\s+|these\s+|those\s+)?(?:past\s+|last\s+|following\s+|next\s+|long\s+)?((?:a\s+)?(?:couple\s+of|few)|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|\d{1,3})?\s*(day|week|fortnight|month|season|year)(s?)\b|\b(?:the\s+)?(day|week|month|season|year)(s)\s+(?:pass(?:ed|es)?|went\s+by|go\s+by|slip(?:ped)?\s+(?:by|past)|of\s+(?:training|drills|lessons|practice|study)))/gi;
 
+/** A healing verb just before a span: the span is the wound's (it mends over weeks), not the skip's. */
+const HEALING_SPAN = /\b(?:mend\w*|heal\w*|knit\w*|recover\w*|recuperat\w*|convalesc\w*)\b[^.]{0,40}$/i;
+
 /**
  * A jump's narrated span that is far from the days it completed (m9-playtest2 item 9, D-643): "over the past month" for a one-day
  * montage. Day counts are A10's exact check (dayCountIssues); weeks, months, seasons and years are caught when more than twice or
  * under half the days done.
  */
 function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
-  const done = draft.jump?.report?.daysCompleted;
+  const report = draft.jump?.report;
+  const done = report?.daysCompleted;
   if (done === undefined || done < 1) return [];
+  // Every count the day check takes as right (m9-playtest8b item 4): the days done, the training and rest days, the days asked when the
+  // jump ran to its end, and the clock's span. A span is wrong only when it is wrong for all of them.
+  const asked = report?.requestedDays;
+  const jumped = draft.timeAdvanced ? draft.timeAdvanced.seconds / 86_400 : null;
+  const counts = [done, (report?.trainingDays ?? done) + (report?.restDays ?? 0), ...(asked !== undefined && (!report?.interrupted || done >= asked - 1) ? [asked] : []), ...(jumped !== null ? [jumped] : [])].filter((x) => x >= 1);
   const text = `the skip completed ${done} day${done === 1 ? '' : 's'}: tell a span of about that length (never "a month" or "weeks" for ${done === 1 ? 'one day' : `${done} days`})`;
   const out: NarrationIssue[] = [];
   for (const s of sentencesOf(narrative)) {
@@ -1011,6 +1037,8 @@ function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
       const unit = (m[2] ?? m[4] ?? '').toLowerCase();
       const plural = (m[3] ?? m[5] ?? '') !== '';
       if (!unit || unit === 'day') continue;
+      // A wound's own course (m9-playtest8b item 4: "letting your body mend slowly over the weeks"): healing runs on past the skip.
+      if (HEALING_SPAN.test(s.slice(Math.max(0, (m.index ?? 0) - 60), m.index))) continue;
       const w = (m[1] ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
       // A plural with no number reads as two or more (two to five); the range is wrong only when all of it is.
       // A plural with no number is vague (m9-playtest4 item 4: "over months of focused effort" for 438 days): a wide range.
@@ -1018,7 +1046,7 @@ function spanIssues(narrative: string, draft: TurnDraft): NarrationIssue[] {
       const per = SPAN_DAYS[unit]!;
       const lo = n[0] * per[0];
       const hi = n[1] * per[1];
-      if (lo > done * 2 + 1 || hi * 2 < done - 1) {
+      if (counts.every((d) => lo > d * 2 + 1 || hi * 2 < d - 1)) {
         out.push({ kind: 'spanWrong', text, sentence: s });
         break;
       }

@@ -23,7 +23,8 @@ import type { DuelState } from '../engine/duel';
 import { combatActionFromBeat, combatActionFromIntent, combatDraft, combatWordsAction, reconcileCombatPayload, saysSpeech, targetFromText, type CombatDraft } from './combatTurn';
 import { SPEECH_LINE } from '../data/combatWords';
 import { SEQUENCE_SCHEMA_MAX } from '../data/sequence.config';
-import { CONTINUE_WORDS, LEAVE_SCENE, SPAR_STRIKE_LINE, STOP_SPAR_WORDS } from '../data/combatWords';
+import { CONTINUE_WORDS, LEAVE_SCENE, placeInWords, SPAR_STRIKE_LINE, STOP_SPAR_WORDS } from '../data/combatWords';
+import { selectLocationChain } from '../features/locations/selectors';
 import type { CombatActionInput } from './record';
 import { selectPacingLevel } from '../features/pacing/selectors';
 import { selectPerformance, selectRust } from '../features/progression/selectors';
@@ -47,6 +48,7 @@ import { STRIKE_FOR_REAL } from '../data/allegiances';
 import { selectCheckTraitMod, selectNpcMindTrickResist } from '../features/traits/selectors';
 import { selectActiveBattle, selectBattleStep, selectBattleWaitsOnFight, selectGroundBattle, selectGroundWaitsOnFight, selectLastEndedBattle, selectLastGround } from '../features/battles/selectors';
 import type { GroundInput } from './record';
+import { selectDaysUntilTrialsOpen } from '../features/ranks/selectors';
 
 /** A battle turn for the narrator (Jared's brief E): quiet when nothing big happened (the code's line or two, no AI call). */
 export interface BattleDraft {
@@ -100,6 +102,28 @@ export function travelDestination(text: string): string | null {
   }
   const name = kept.length ? kept.join('').trim() : null;
   return name && /^[A-Z]/.test(name) && !/^(?:The|A|An|My|Your|Our)$/.test(name) ? name : null;
+}
+
+/**
+ * The move to a place the player's words name (m9-playtest8b item 5): a room under the nearest building, station or ship; anything else
+ * under the nearest city, world or station, on the current place's region. An existing place of that name is moved to, not made again.
+ */
+export function movedByWords(s: GameState, place: { name: string; kind: string }): unknown[] {
+  const chain = selectLocationChain(s, s.locations.currentId);
+  const above = place.kind === 'room' ? ['building', 'station', 'ship'] : ['city', 'planet', 'moon', 'station'];
+  const parent = chain.find((l) => above.includes(l.kind)) ?? null;
+  const here = chain[0];
+  if (here && here.name.toLowerCase() === place.name.toLowerCase()) return [];
+  return [{ type: 'locationIntroduced', name: place.name.slice(0, 60), kind: place.kind, region: (here?.region ?? '').slice(0, 60), ...(parent ? { parentRef: parent.id } : {}), description: '', moveHere: true }];
+}
+
+/**
+ * A skip to an event that has come (m9-playtest8b item 5): "Skip until the Trials open" once the Initiate Trials are open (or passed,
+ * or no longer this character's). Other skips have no event.
+ */
+export function untilReached(skipName: string | null, s: GameState): boolean {
+  if (!skipName || !/\buntil the trials open\b/i.test(skipName)) return false;
+  return selectDaysUntilTrialsOpen(s) === null;
 }
 
 /** A skip's name for "Resume the skip" (item 6): a short summary of the player's words, never the whole sentence. */
@@ -432,6 +456,10 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     report.push(...apply([{ type: 'combatAction', action: 'stopSession' }], 'player').flatMap((a) => a.notes));
     report.push('the spar is closed: the player leaves the scene (m9-playtest8 item 2)');
   }
+  // The player's own words move them to a local place (m9-playtest8b item 5: the header stayed "Jedi Temple" through a lower-levels fight
+  // and capture): before any fight starts, so the fight is fought there and its place reads right.
+  const goingTo = !opts.beat && !state.combat.active && !state.combat.hold && intent !== null && intent.actionType !== 'travel' && opts.text !== undefined ? placeInWords(opts.text) : null;
+  if (goingTo) apply(movedByWords(state, goingTo));
   let started = false;
   // The fight's start notes (terrain accidents of the first bout, D-184) reach the narration with the exchanges.
   const startNotes: string[] = [];
@@ -728,15 +756,18 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       state = j.run.state;
       applied.push(...j.run.applied);
       rejected.push(...j.run.rejected);
-      // Where the skip was going (opt-2 D5): kept when it stopped early, for "Resume the skip"; cleared when it ran to its end.
-      const stoppedEarly = j.run.interrupted !== undefined && state.clock.now.day < target;
       // The skip's own name, kept for "Resume the skip" (A10, D-598): a named skip ("Skip ahead: the Trials"), never a resume label.
       const resumed = !!opts.text && /^resume the skip/i.test(opts.text.trim());
       const skipName = resumed ? priorName : opts.text && !/^skip ahead$/i.test(opts.text.trim()) ? shortSkipLabel(opts.text) : null;
+      // A skip to an event that got there (m9-playtest8b item 5: "Skip until the Trials open" stopped at the Trials, then offered to
+      // resume with "12 days left"): reached, not stopped early; its planned days past the event were only a margin.
+      const reached = j.run.interrupted !== undefined && untilReached(skipName, state);
+      // Where the skip was going (opt-2 D5): kept when it stopped early, for "Resume the skip"; cleared when it ran to its end.
+      const stoppedEarly = j.run.interrupted !== undefined && state.clock.now.day < target && !reached;
       // A fetch ends the skip (m9-playtest7 item 9): no "Resume the skip" set before the move.
       const fetched = state.duty.fetchedDay === state.clock.now.day;
       if ((stoppedEarly && !fetched) || state.duty.resume) apply([{ type: 'skipResumePoint', targetDay: stoppedEarly && !fetched ? target : null, ...(stoppedEarly && !fetched && skipName ? { label: skipName } : {}) }]);
-      jump = { level, report: j.report };
+      jump = { level, report: reached ? { ...j.report, reached: true } : j.report };
       narrationLevel = level;
       timeAdvanced = {
         seconds: j.run.secondsAdvanced,
@@ -748,7 +779,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       // After a jump the story resumes in the morning: at moment on an interruption (architecture §9),
       // else at scene, so the next turn's time is not read in jump-sized units.
       apply([{ type: 'pacingSet', level: j.run.interrupted ? 'moment' : 'scene' }]);
-      if (j.run.interrupted) report.push(`${level} interrupted on day ${j.report.daysCompleted} of ${j.days}: ${j.run.interrupted.reason}`);
+      if (reached) report.push(`${level} reached its goal on day ${j.report.daysCompleted}: ${j.run.interrupted!.reason}`);
+      else if (j.run.interrupted) report.push(`${level} interrupted on day ${j.report.daysCompleted} of ${j.days}: ${j.run.interrupted.reason}`);
       return finish();
     }
 

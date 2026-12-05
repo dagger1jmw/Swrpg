@@ -39,6 +39,8 @@ export interface MontageReport {
   captiveDays?: number;
   hoursTrained: number;
   interrupted: { reason: string; day: number; label: string } | null;
+  /** A skip to an event that got there (m9-playtest8b item 5): its stop is the event itself, not an early stop. */
+  reached?: boolean;
   skills: SkillChange[];
   breakthroughs: number;
   willpowerXp: number;

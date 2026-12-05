@@ -118,25 +118,59 @@ export function rollTerms(r: Pick<BasicRoll, 'd20' | 'naturalBonus' | 'levelBonu
 
 /** A term in words: "+ level 2.5", "- fatigue 0.2" (one decimal; whole numbers bare). */
 export function termText(m: Modifier, first = false): string {
-  const v = Math.abs(m.value);
-  const n = Number.isInteger(v) ? String(v) : v.toFixed(1);
-  return `${m.value < 0 ? (first ? '-' : '- ') : first ? '' : '+ '}${m.source} ${n}`;
+  if (m.value === 0 && !first) return `± ${m.source} 0`;
+  return `${m.value < 0 ? (first ? '-' : '- ') : first ? '' : '+ '}${m.source} ${termNumber(m.value)}`;
 }
 
 /** A roll line: every term with its source, then the total (m9-adaptation A1): "d20 9 + level 2.5 - fatigue 0.2 + aggressive stance 1 = 12.3". */
 export function rollLine(r: Pick<BasicRoll, 'd20' | 'naturalBonus' | 'levelBonus' | 'levelTerms' | 'modifiers' | 'total'>, merge = false): string {
   const terms = rollTerms(r);
-  const shown = merge ? mergeTerms(terms) : terms;
-  const t = r.total;
+  const shown = shownTerms(merge ? mergeTerms(terms) : terms, r.total);
+  const t = Math.round(r.total * 10) / 10;
   return `${shown.map((m, i) => termText(m, i === 0)).join(' ')} = ${Number.isInteger(t) ? t : t.toFixed(1)}`;
+}
+
+/**
+ * The terms as shown, to one decimal, adding up to the total as shown (m9-playtest8b item 1): each term is rounded to a tenth,
+ * then the tenths the rounding lost or gained go to the terms whose rounding moved them furthest (largest remainder), so the
+ * line never reads 9.5 = 9.6. The total itself is the true total to a tenth.
+ */
+export function shownTerms(terms: readonly Modifier[], total: number): Modifier[] {
+  const tenths = terms.map((m) => Math.round(m.value * 10));
+  let drift = Math.round(total * 10) - tenths.reduce((a, b) => a + b, 0);
+  const order = terms.map((m, i) => ({ i, rem: m.value * 10 - tenths[i]! })).filter((x) => Math.abs(x.rem) > 1e-9);
+  // Short by tenths: raise the terms rounded down the most; over: lower the terms rounded up the most.
+  order.sort((a, b) => (drift > 0 ? b.rem - a.rem : a.rem - b.rem));
+  for (const x of order) {
+    if (drift === 0) break;
+    const step = drift > 0 ? 1 : -1;
+    tenths[x.i]! += step;
+    drift -= step;
+  }
+  return terms.map((m, i) => ({ source: m.source, value: tenths[i]! / 10 }));
 }
 
 /** The same source summed into one term, zero terms left out (a stance's attack and defense on a build-up roll, net 0). */
 export function mergeTerms(terms: readonly Modifier[]): Modifier[] {
-  const by = new Map<string, number>();
-  for (const m of terms) by.set(m.source, (by.get(m.source) ?? 0) + m.value);
-  return [...by].filter(([k, v]) => k === 'd20' || Math.abs(v) > 1e-9).map(([source, value]) => ({ source, value }));
+  const by = new Map<string, number[]>();
+  for (const m of terms) by.set(m.source, [...(by.get(m.source) ?? []), m.value]);
+  const out: Modifier[] = [];
+  for (const [source, parts] of by) {
+    const value = parts.reduce((a, b) => a + b, 0);
+    const live = parts.filter((p) => Math.abs(p) > 1e-9);
+    if (source === 'd20' || Math.abs(value) > 1e-9) out.push({ source, value });
+    // A term that applies but cancels (m9-playtest8b item 1: an aggressive stance's +1 attack and -1 defense on a build-up
+    // roll) is still shown, at 0 with its parts, so a stance the player chose never vanishes from the line.
+    else if (live.length > 1) out.push({ source: `${source} (${live.map((p) => termNumber(p, true)).join(' and ')} cancel)`, value: 0 });
+  }
+  return out;
 }
+
+/** A term's number with its sign: "+1", "-0.5". */
+const termNumber = (v: number, signed = false): string => {
+  const a = Math.round(Math.abs(v) * 10) / 10;
+  return `${signed ? (v < 0 ? '-' : '+') : ''}${Number.isInteger(a) ? a : a.toFixed(1)}`;
+};
 
 /** DC = 10 + difficulty rating / 10 (rating 40 -> 14; 80 -> 18). */
 export function dcForRating(rating: number): number {

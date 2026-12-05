@@ -3,6 +3,7 @@
 import { APPROACHES, LEADS, STAGE_RULES, type ApproachId } from '../../data/missions.config';
 import type { GameState } from '../../state/gameState';
 import type { Mission } from './duty';
+import { woundLabel } from '../../engine/wounds';
 import { selectWounds } from '../health/selectors';
 import { selectLocationChain } from '../locations/selectors';
 import { selectRelationship } from '../relationships/selectors';
@@ -62,7 +63,7 @@ export function selectFitnessLine(s: GameState): string {
   const wounds = selectWounds(s);
   const hands = allHandsNow(s);
   const block = injuryBlock(wounds, hands !== null);
-  if (block) return `Recovering: ${block.severity} wound to the ${PART[block.part] ?? block.part}, ${Math.round(block.healProgress * 100)}% healed; not fit for an assignment yet`;
+  if (block) return `Recovering: ${woundLabel(block)} wound to the ${PART[block.part] ?? block.part}, ${Math.round(block.healProgress * 100)}% healed; not fit for an assignment yet`;
   const minor = injuryBlock(wounds, false);
   if (minor) return `Recovering from a minor wound; fit for an assignment (all hands: ${hands})`;
   return hands ? `Fit for duty (all hands: ${hands})` : 'Fit for duty';

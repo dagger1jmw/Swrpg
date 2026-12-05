@@ -10,7 +10,7 @@ import { minionKindForYear } from '../data/npcGen.config';
 import { dateFromAbsDay } from '../engine/calendar';
 import { efficiency } from '../engine/fatigue';
 import { nextFloat, type RngState } from '../engine/rng';
-import { checkRating, type CheckCard } from '../engine/rolls';
+import { checkRating, rollLine, type CheckCard } from '../engine/rolls';
 import { warFrontWorld, allHandsNow, allHandsWorld, allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, pickMissionType, postingFor, selectCurrentWorld, selectDutySide, selectHomeBase, selectSideWar, stageFoeCount, woundVerdict, worldOpen, type Mission } from '../features/duty/selectors';
 import { selectFatigue, selectIsSpent, selectLastingPenalty, selectWoundPenalty, selectWounds } from '../features/health/selectors';
 import { selectLevelExact, selectPerformance, selectRust } from '../features/progression/selectors';
@@ -214,7 +214,7 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
   // stage's stakes as live play gives, whoever does the talking (a Padawan in the party earns it too).
   const social = socialStage(stage) ? (): void => void apply(socialDayXp(card)) : undefined;
   run.pass(hours, 'activity', `mission: ${stage.label}`, social);
-  run.out.report.push(`mission: ${stage.label}: ${a.label.toLowerCase()} rolled ${card.total.toFixed(1)} against DC ${card.dc.toFixed(1)} (${card.success ? 'success' : 'failure'}); ${hours} h`);
+  run.out.report.push(`mission: ${stage.label}: ${a.label.toLowerCase()} rolled ${rollLine(card)} against DC ${card.dc.toFixed(1)} (${card.success ? 'success' : 'failure'}); ${hours} h`);
   run.practice();
   return run.out;
 }

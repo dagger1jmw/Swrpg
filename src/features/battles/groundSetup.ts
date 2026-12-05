@@ -59,10 +59,28 @@ export interface GroundFields {
   jammed?: boolean;
 }
 
+/**
+ * The weather in the narrator's words (m9-playtest8b item 5): the first weather word in them ("heavy rain over the ridge" is rain; a
+ * thunderstorm a storm; mist or haze fog; darkness night). Invented word lists. Nothing read: clear, as before.
+ */
+const WEATHER_WORDS: readonly (readonly [RegExp, Weather])[] = [
+  [/\b(?:storm\w*|thunder\w*|lightning|gale\w*|tempest|blizzard|hurricane|sandstorm|dust ?storm|ion storm)\b/i, 'storm'],
+  [/\b(?:fog\w*|mist\w*|haze|hazy|smoke|smog)\b/i, 'fog'],
+  [/\b(?:snow\w*|sleet|ice storm|frost)\b/i, 'snow'],
+  [/\b(?:rain\w*|drizzl\w*|downpour|showers?|monsoon)\b/i, 'rain'],
+  [/\b(?:night\w*|dark\w*|moonless|midnight|dusk|pre-?dawn)\b/i, 'night'],
+  [/\b(?:clear|sunny|fair|bright|cloudless|calm)\b/i, 'clear'],
+];
+export function weatherFromWords(words: string): Weather | undefined {
+  const w = words.trim().toLowerCase();
+  if (w in WEATHER) return w as Weather;
+  return WEATHER_WORDS.find(([re]) => re.test(w))?.[1];
+}
+
 /** The planning scene's fields to a proposal. People are matched by their exact names among the NPCs met. */
 export function proposalFromFields(s: GameState, site: string, enemy: string, ours: string | undefined, f: GroundFields): GroundProposal {
   const npc = (name: string | undefined): string | undefined => (name?.trim() ? uniqueAliasMatch(selectNpcs(s), (n) => [n.name, ...n.aliases], name.trim())?.id : undefined);
-  const weather = f.weather?.trim().toLowerCase();
+  const weather = weatherFromWords(f.weather ?? '');
   const side = ENEMY_SIDE_WORDS.find(([re]) => re.test(enemy))?.[1];
   const mine = playerFaction(s);
   const terrain = f.terrain?.trim();
@@ -241,6 +259,16 @@ export function planningFromProposal(s: GameState, p: GroundProposal, id: string
 export const scoutLevel = (s: GameState, how: 'recon' | 'intelligence'): number => selectPerformance(s, how === 'recon' ? 'stealth' : 'intelligence');
 
 /** The better of the player's combat levels (their own fight at the front). */
-export const playerCombat = (s: GameState): number => Math.max(selectPerformance(s, 'blaster'), selectPerformance(s, 'melee'), ...FORM_IDS.map((f) => selectPerformance(s, f)));
+export const playerCombat = (s: GameState): number => selectPerformance(s, playerCombatSkill(s));
+
+/**
+ * The skill the player fights with at the front (m9-playtest8b item 5: "fieldFight: Soresu +3.91" after a fight fought in Makashi): the one
+ * their personal fight in this battle used, once there was one; before it, the best by performance. One source for the front's level
+ * and the field XP it earns.
+ */
+export function playerCombatSkill(s: GameState, fought?: string): string {
+  if (fought && (fought === 'blaster' || fought === 'melee' || (FORM_IDS as readonly string[]).includes(fought))) return fought;
+  return ['blaster', 'melee', ...FORM_IDS].reduce((best, k) => (selectPerformance(s, k) > selectPerformance(s, best) ? k : best), 'blaster');
+}
 
 

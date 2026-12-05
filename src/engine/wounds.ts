@@ -58,6 +58,12 @@ export interface Wound {
   operated?: boolean;
 }
 
+/**
+ * A wound's label, the one source for every screen and the narrator (m9-playtest8b item 5: the duty line read "mortal" while the wound
+ * list read "stabilized critical"): a stabilized mortal wound is "stabilized critical", every other its severity.
+ */
+export const woundLabel = (w: { severity: string; stabilized?: boolean }): string => (w.stabilized && w.severity === 'mortal' ? 'stabilized critical' : w.severity);
+
 /** A stabilized mortal counts as critical for load and status. */
 export const effectiveSeverity = (w: Wound): Severity => (w.stabilized && w.severity === 'mortal' ? 'critical' : w.severity);
 

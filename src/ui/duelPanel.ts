@@ -9,7 +9,7 @@ import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads'
 import { adaptationOf, patternText } from '../engine/sequence';
 import { READ } from '../data/adaptation.config';
 import { canThrowSaber, type ForceOutcome } from '../engine/combatForce';
-import { CARD_ONLY_NOTE, partText, windedText, type DuelState, type ExchangeRecord } from '../engine/duel';
+import { CARD_ONLY_NOTE, partText, windedText, woundHitText, type DuelState, type ExchangeRecord } from '../engine/duel';
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
 import { selectIsDying } from '../features/health/selectors';
 import { selectNpc } from '../features/npcs/selectors';
@@ -19,7 +19,7 @@ import type { CombatDraft } from '../turn/combatTurn';
 import type { CombatActionInput, TurnInput } from '../turn/record';
 import { redirectOptions } from '../engine/sequence';
 import { hasReflex } from '../engine/forceDefense';
-import { TRAP } from '../data/forceDefense.config';
+import { REFLEX, TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
 
 /** Short failure reasons on the roll card (D-192). */
@@ -141,7 +141,7 @@ export function breakOff(r: ExchangeRecord): string | null {
 function hitHeadline(r: ExchangeRecord, pc: string, t: string): string {
   const h = r.hit!;
   const victim = h.redirected ? (h.by === 'A' ? t : pc) : h.by === 'A' ? t : pc;
-  const what = h.severed ? `${partText(h.part)} severed` : h.severity ? `${h.severity} wound, ${partText(h.part)}` : h.prosthetic ? `${partText(h.part)} (prosthetic): no wound` : h.stun ? 'stunned: no wound' : windedText(h.vitalityLost);
+  const what = h.severed ? `${partText(h.part)} severed` : h.severity ? woundHitText(h.severity, h.part, h.vitalityLost) : h.prosthetic ? `${partText(h.part)} (prosthetic): no wound` : h.stun ? 'stunned: no wound' : windedText(h.vitalityLost);
   return `${h.quality} hit on ${victim} · ${what}`;
 }
 
@@ -300,6 +300,12 @@ const BOUT_RESULT: Readonly<Record<string, string>> = { A: 'won', B: 'lost' };
 const PART_LABEL: Readonly<Record<string, string>> = { head: 'head', torso: 'torso', rightArm: 'right arm', leftArm: 'left arm', rightLeg: 'right leg', leftLeg: 'left leg' };
 
 /** A toggle button: selected shows an accent outline, a check and a bold label, never a solid fill (D-183). */
+/** Why a Force user has no reflex barrier yet (m9-playtest8b item 3): the strength it is automatic from, and theirs. */
+export function reflexWhyNot(def: { barrier: number; bubble: number }): string {
+  if (def.barrier <= 0) return 'not yet: the Barrier application is not open';
+  return `not yet: automatic from barrier strength ${REFLEX.auto.barrier} (yours ${def.barrier.toFixed(1)}); until then, raise it on purpose`;
+}
+
 function toggle(label: string, selected: boolean, busy: boolean, onClick: () => void, title?: string): HTMLElement {
   return el('button', {
     class: `small toggle${selected ? ' selected' : ''}`,
@@ -417,6 +423,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
   });
   // The reflex (D-716): the toggle shows once the character has it; a raised shield shows its hits left and a drop button.
   const reflexHad = !!d.a.defense && (hasReflex('barrier', d.a.defense.barrier) || hasReflex('bubble', d.a.defense.bubble));
+  // Not yet automatic (m9-playtest8b item 3): a Force user's toggle is shown disabled with the strength it waits for, never hidden.
+  const reflexNot = d.a.defense && !reflexHad ? reflexWhyNot(d.a.defense) : null;
   const held = d.a.defense?.shield ?? null;
   const throwable = Object.entries(active.objects).filter(([, n]) => n > 0);
   const forceRisk = forceMeterView(d.a.meters.f, d.a.caps.f);
@@ -582,6 +590,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         // Push through (m9-tune2 addendum 3e): double the strain each exchange; good form pays more and builds stamina.
         toggle('Push through', d.a.pushing === true, p.busy, () => p.setPush(d.a.pushing !== true), 'Push through: every exchange costs double the strain; keeping good form while tired pays more and builds stamina (a setting: no exchange)'),
         reflexHad ? toggle('Reflex barrier', d.a.defense?.reflexOff !== true, p.busy, () => p.setReflex(d.a.defense?.reflexOff === true), 'Reflex barrier: when an attack lands, a barrier (or bubble) goes up by reflex if you react in time; each attempt costs Force, win or lose (a setting: no exchange)') : null,
+        reflexNot ? toggle('Reflex barrier', false, true, () => undefined, `Reflex barrier: ${reflexNot}`) : null,
+        reflexNot ? el('span', { class: 'hint', text: `Reflex barrier: ${reflexNot}` }) : null,
         d.a.defense && selectApplicationOpen(s, 'forceResistance') ? toggle('Resistance aura', d.a.defense.aura === true, p.busy, () => p.setAura(d.a.defense?.aura !== true), 'Force resistance aura: +3 against physical and mental powers aimed at you, 3 Force a round (a setting: no exchange)') : null,
       ]),
       held

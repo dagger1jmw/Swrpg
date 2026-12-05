@@ -196,6 +196,8 @@ export interface GroundState {
   playerSector: string | null;
   /** A personal fight in the player's sector (its fight id), and the result waiting for the next phase. */
   fight: { fightId: string | null; result: 'won' | 'lost' | null; offered: boolean } | null;
+  /** The skill the player's personal fight in this battle used (m9-playtest8b item 5): the front's fighting and its field XP read it. */
+  fightSkill?: string;
   xp: { gaps: number[] };
   contingencies: Contingency[];
   /** Named leaders who fell (NPC ids). */
@@ -1151,8 +1153,8 @@ export function playOutGround(g0: GroundState, ctx: GroundCtx, n = 3): GroundSte
 }
 
 /** The personal fight in the player's sector ended: its result counts for the sector next phase. */
-export function groundFightFought(g: GroundState, won: boolean): GroundState {
-  return { ...g, fight: { fightId: null, result: won ? 'won' : 'lost', offered: true } };
+export function groundFightFought(g: GroundState, won: boolean, skill?: string): GroundState {
+  return { ...g, fight: { fightId: null, result: won ? 'won' : 'lost', offered: true }, ...(skill ? { fightSkill: skill } : {}) };
 }
 
 /** The share of each side's strength lost (casualties by the units' sizes). */

@@ -54,6 +54,10 @@
   If the chosen rank's skill minimums are not met, the UI offers: raise focus on the needed
     skills, pick a later age, pick a lower rank, or keep it as a story exception (logged, for
     example a battlefield promotion).
+  Amended by D-720 (m9-playtest8b item 6): a Sith Inquisitor apprentice starts with Lightning known (its known step, 80 h)
+  when the count is at least the ordinary count (no Force talent) and Force Output at least an average apprentice's of the same
+  age (no talents, the default focus) and at least Lightning's opening (Output 20); otherwise it is as the curriculum left it.
+  Player characters only; generated NPCs keep their measured lines.
   Amended by D-719 (m9-playtest8 item 9): from the rank's typical age (Knight and Sith Lord 25,
     Master 40, Padawan and apprentice 12) the player's character meets the rank's minimums by
     default: it passed the trials, so a skill its archetype's paces leave under a minimum starts at

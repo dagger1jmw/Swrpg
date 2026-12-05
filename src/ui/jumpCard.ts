@@ -38,9 +38,9 @@ export function renderJumpPlayback(r: MontageReport, shown: number): HTMLElement
 export function renderJumpReport(r: MontageReport): HTMLElement {
   const name = (id: string): string => SKILL_BY_ID.get(id)?.name ?? id;
   const one = (x: number): string => x.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  return el('div', { class: `roll jump${r.interrupted ? ' failure' : ' success'}` }, [
+  return el('div', { class: `roll jump${r.interrupted && !r.reached ? ' failure' : ' success'}` }, [
     el('div', { class: 'card-title' }, [el('strong', { text: `${title(r)}: ${r.fromLabel} → ${r.toLabel}` }), el('span', { class: 'rel', text: r.until ? `${r.daysCompleted} days, ${r.until}` : `${r.daysCompleted} of ${r.requestedDays} days` })]),
-    r.interrupted ? el('div', { class: 'outcome interrupt', text: `Stopped early on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
+    r.interrupted ? el('div', { class: r.reached ? 'outcome' : 'outcome interrupt', text: r.reached ? `Reached on ${r.interrupted.label}: ${r.interrupted.reason}` : `Stopped early on ${r.interrupted.label}: ${r.interrupted.reason}` }) : null,
     el('div', { text: `${daysWords(r)}${r.hoursTrained ? `, ${one(r.hoursTrained)} hours of training` : ''}${r.breakthroughs ? `, ${r.breakthroughs} breakthroughs` : ''}` }),
     // Willpower once (m9-playtest2 item 14): its skill line is the all-sources total.
     ...r.skills.slice(0, 10).map((s) => el('div', { text: `${s.name} +${one(s.skillId === 'willpower' && r.willpowerXp ? r.willpowerXp : s.xp)} XP${s.skillId === 'willpower' ? ' (all sources)' : ''}${s.levelAfter !== s.levelBefore ? ` · level ${s.levelBefore} → ${s.levelAfter}` : ''}`, class: s.levelAfter !== s.levelBefore ? 'outcome' : '' })),

@@ -9,7 +9,7 @@ const hit = (by: 'A' | 'B', part: string, severity: string | null) => ({ by, qua
 
 describe('roll card headlines and numbers (issue 20)', () => {
   it('a build-up exchange that cuts a minion down is headed by the hit, with the wound in words', () => {
-    expect(outcomeText(rec({ margin: 9, advAfter: 0, advBefore: 2, hit: hit('A', 'leftArm', 'moderate') }), names)).toBe('solid hit on B1 battle droid 1 · moderate wound, left arm');
+    expect(outcomeText(rec({ margin: 9, advAfter: 0, advBefore: 2, hit: hit('A', 'leftArm', 'moderate') }), names)).toBe('solid hit on B1 battle droid 1 · moderate wound to the left arm (-10 vitality)');
   });
   it('the margin is from the player\'s side, never -0.0', () => {
     expect(marginLabel(rec({ kind: 'strike', striker: 'B', targetId: 'm1', margin: 10.4 }), 'Kael Voss')).toBe('Margin for Kael Voss -10.4');
@@ -25,7 +25,8 @@ describe('roll card headlines and numbers (issue 20)', () => {
   it('one entry per modifier source; "numbers" without its value repeated', () => {
     const roll = { d20: 12, natural: null, naturalBonus: 0, levelBonus: 5.4, modifiers: [{ source: 'aggressive stance', value: 1 }, { source: 'aggressive stance', value: -1 }, { source: 'numbers', value: 3 }], total: 20.4 } as never;
     // m9-adaptation A1: every term named, sign first ("+ level 5.4"); an old record with no level terms reads one "level" term.
-    expect(rollText('Kael Voss', roll)).toBe('Kael Voss: d20 12 + level 5.4 + numbers 3 = 20.4');
+    // A stance whose attack and defense cancel on a build-up roll is still shown, at 0 (m9-playtest8b item 1).
+    expect(rollText('Kael Voss', roll)).toBe('Kael Voss: d20 12 + level 5.4 ± aggressive stance (+1 and -1 cancel) 0 + numbers 3 = 20.4');
   });
 });
 

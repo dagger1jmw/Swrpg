@@ -132,6 +132,59 @@ export const STOP_SPAR_WORDS: readonly string[] = ['close the spar', 'close the 
  */
 export const LEAVE_SCENE = new RegExp(String.raw`\b(?:go|goes|going|went|head|heads|heading|headed|leave|leaves|leaving|left the|travel\w*|depart\w*|make (?:my|our) way|set (?:off|out))\b(?:[^.!?]{0,30}?)\b(?:to|for|into|out|down|up|off|away|from|back to|the (?:lower|upper) levels?)\b`, 'i');
 
+/**
+ * A local place the player's own words go to (m9-playtest8b item 5: "I go to the lower levels and fight gang enforcers" left the header at
+ * the Jedi Temple through the fight and the capture). Invented lists: the verbs of going somewhere, and the place nouns a place must end
+ * in, with the kind each gives ("the lower levels", "Dex's Diner"); "Level 1313" too. A person ("go to Master Vash") is never a place.
+ */
+export const PLACE_NOUN_KINDS: Readonly<Record<string, 'district' | 'building' | 'room' | 'wilderness'>> = {
+  levels: 'district', district: 'district', sector: 'district', quarter: 'district', undercity: 'district', underworld: 'district', slums: 'district', streets: 'district', alley: 'district', alleys: 'district', market: 'district', bazaar: 'district', plaza: 'district', docks: 'district', spaceport: 'district', 'landing platform': 'district', 'landing pad': 'district',
+  cantina: 'building', bar: 'building', club: 'building', diner: 'building', warehouse: 'building', factory: 'building', palace: 'building', hangar: 'building', 'medical center': 'building', medcenter: 'building', enclave: 'building', academy: 'building', barracks: 'building',
+  archives: 'room', library: 'room', salle: 'room', 'training hall': 'room', chamber: 'room', courtyard: 'room', gardens: 'room', refectory: 'room', 'meditation room': 'room',
+  forest: 'wilderness', jungle: 'wilderness', desert: 'wilderness', ruins: 'wilderness', caves: 'wilderness', hills: 'wilderness', canyon: 'wilderness', swamp: 'wilderness', plains: 'wilderness',
+};
+const PLACE_VERB = String.raw`(?:go|goes|going|went|head|heads|heading|headed|make (?:my|our) way|made (?:my|our) way|sneak|sneaks|sneaking|slip|slips|slipping|venture|ventures|venturing|descend|descends|descending|walk|walks|walking|hurry|hurries|hurrying)`;
+const PLACE_NOUN_LIST = Object.keys(PLACE_NOUN_KINDS).sort((a, b) => b.length - a.length);
+const PLACE_IN_WORDS = new RegExp(String.raw`\b${PLACE_VERB}\s+(?:back\s+|down\s+|out\s+|over\s+|off\s+|up\s+)?(?:to|into|down to|down into|out to|over to|up to|back to)\s+((?:the\s+)?(?:[\w'-]+\s+){0,3}?(?:${PLACE_NOUN_LIST.join('|')})|level\s+\d+)\b`, 'i');
+
+/** The place the words go to, with its kind, or null (m9-playtest8b item 5). */
+export function placeInWords(text: string): { name: string; kind: 'district' | 'building' | 'room' | 'wilderness' } | null {
+  const m = PLACE_IN_WORDS.exec(text);
+  if (!m) return null;
+  const name = m[1]!.replace(/\s+/g, ' ').trim();
+  if (/^(?:the\s+)?(?:master|knight|padawan|lord|darth)\b/i.test(name)) return null;
+  const noun = PLACE_NOUN_LIST.find((n) => new RegExp(String.raw`\b${n}$`, 'i').test(name));
+  return { name, kind: noun ? PLACE_NOUN_KINDS[noun]! : 'district' };
+}
+
+/**
+ * The weapon the player's words give the enemies they describe (m9-playtest8b item 5: "gang enforcers with blaster rifles" were fought as
+ * pistol thugs): "with", "armed with", "carrying" or "wielding" and the weapon, or "rifle-armed". Invented list, the most specific first.
+ */
+const ENEMY_WEAPON_WORDS: readonly (readonly [RegExp, 'blasterRifle' | 'blasterPistol' | 'heavy' | 'slugPistol' | 'slugRifle' | 'scatterGun' | 'melee' | 'unarmed'])[] = [
+  [/heavy (?:blasters?|repeaters?|repeating blasters?)|repeating blasters?|rotary blasters?|e-?web|missile launchers?|rocket launchers?/i, 'heavy'],
+  [/scatter ?guns?|shotguns?/i, 'scatterGun'],
+  [/slug ?rifles?|slugthrower rifles?|hunting rifles?/i, 'slugRifle'],
+  [/slug ?pistols?|slugthrowers?|revolvers?/i, 'slugPistol'],
+  [/(?:blaster )?rifles?|carbines?|blaster carbines?|sniper rifles?/i, 'blasterRifle'],
+  [/(?:blaster )?pistols?|hold-?out blasters?|sidearms?|blasters/i, 'blasterPistol'],
+  [/vibro-?(?:blades?|knives|knife|axes?|swords?|staffs?)|force pikes?|electrostaffs?|knives|knife|swords?|clubs?|batons?|staffs?|pipes?|machetes?/i, 'melee'],
+  [/bare (?:hands|fists)|their fists|no weapons|unarmed/i, 'unarmed'],
+];
+const ARMED_WITH = /\b(?:with|armed with|carrying|wielding|toting|bearing)\s+([\w' -]+?)(?=\s*(?:[,.;!?]|$|\s(?:and|to|who|that|in|at|on|from|as|while|before)\b))/gi;
+
+/** The enemies' weapon in the player's words, or null (m9-playtest8b item 5). The player's own ("with my pistol") is not theirs. */
+export function enemyWeaponFromWords(text: string): (typeof ENEMY_WEAPON_WORDS)[number][1] | null {
+  for (const m of text.matchAll(ARMED_WITH)) {
+    const phrase = m[1]!.trim();
+    if (/^(?:my|our|your|the force)\b/i.test(phrase)) continue;
+    for (const [re, w] of ENEMY_WEAPON_WORDS) if (new RegExp(String.raw`^(?:[\w-]+\s+){0,3}?(?:${re.source})\b`, 'i').test(phrase)) return w;
+  }
+  const armed = /\b(rifle|pistol|blaster|vibroblade|knife|blade)-armed\b/i.exec(text);
+  if (armed) return /rifle/i.test(armed[1]!) ? 'blasterRifle' : /pistol|blaster/i.test(armed[1]!) ? 'blasterPistol' : 'melee';
+  return null;
+}
+
 /** The quiet line while striking a sparring partner for real waits for confirmation (m9-playtest8 item 2). */
 export const SPAR_STRIKE_LINE = 'This is a spar with an ally. To strike for real, choose to attack them for real in the choices; any other action keeps it a spar.';
 

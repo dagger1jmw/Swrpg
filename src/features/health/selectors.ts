@@ -6,7 +6,7 @@ import { SKILL_BY_ID, SKILL_IDS } from '../../data/skills';
 import { SEVERITIES } from '../../data/health.config';
 import { aidCap, lastingAffects, lastingPenalty, type LastingInjury } from '../../engine/lasting';
 import { maxVitality, maxVitalityWithLasting } from '../../engine/vitality';
-import { isDying, isIncapacitated, locationPenalty, statusLabel, woundPenalty, type Wound } from '../../engine/wounds';
+import { isDying, isIncapacitated, locationPenalty, statusLabel, woundLabel, woundPenalty, type Wound } from '../../engine/wounds';
 import { selectBodyAbilityLevel, selectCapacities, selectLevelExact, selectPerformance } from '../progression/selectors';
 import type { HealthSlice } from './health';
 
@@ -55,7 +55,7 @@ export function selectWoundTag(s: GameState, partText: (part: string) => string 
   const ws = [...selectWounds(s)].sort((a, b) => SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity));
   const w = ws[0];
   if (!w) return null;
-  const sev = w.stabilized && w.severity === 'mortal' ? 'stabilized critical' : w.severity;
+  const sev = woundLabel(w);
   return `${sev} wound (${partText(w.part)})${ws.length > 1 ? ` +${ws.length - 1} more` : ''}`;
 }
 export const selectLasting = (s: GameState): readonly LastingInjury[] => s.health.lasting as readonly LastingInjury[];

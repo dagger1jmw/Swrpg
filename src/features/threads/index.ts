@@ -31,6 +31,15 @@ function coldThreads(slice: ThreadsSlice, day: number): ThreadsSlice {
   return next;
 }
 
+/** The note a lapsed thread closes with (m9-playtest8b item 5). */
+export const LAPSED_NOTE = 'lapsed: left alone past its deadline';
+
+/**
+ * A minor thread the player ignored (m9-playtest8b item 5; invented): a short fuse (a deadline of days at most, the "today" and
+ * "days" hints: a brawl, a passing threat) and never progressed since it opened (no note). Any progress keeps it a live thread.
+ */
+export const ignoredMinor = (t: Thread): boolean => t.deadlineDay !== null && t.deadlineDay - t.openedDay <= DEADLINE_DAYS.days && t.notes.length === 0;
+
 export const threadsFeature: FeatureModule<ThreadsSlice, GameState> = {
   id: 'threads',
   version: 1,
@@ -155,6 +164,12 @@ export const threadsFeature: FeatureModule<ThreadsSlice, GameState> = {
     for (const t of Object.values(slice.byId)) {
       if (t.status !== 'open' || t.deadlineDay === null) continue;
       const left = t.deadlineDay - day;
+      // A minor thread the player ignored lapses quietly at its deadline (m9-playtest8b item 5: an ignored street brawl stopped the
+      // Trials skip three times): closed, with no notice and no stop.
+      if (left <= 0 && ignoredMinor(t)) {
+        emit.push({ type: 'threadResolved', threadRef: t.id, outcome: 'failed', note: LAPSED_NOTE });
+        continue;
+      }
       const level = left <= -THREAD_ESCALATION.overdueDays ? 3 : left <= 0 ? 2 : left <= THREAD_ESCALATION.soonDays ? 1 : 0;
       if (level <= t.escalation) continue;
       emit.push({ type: 'threadEscalated', threadRef: t.id, level });

@@ -263,6 +263,20 @@ export function defaultFocus(a: ArchetypeDef): Record<string, number> {
   return poolWeights(focusShares(a.weights, a.main, mainShareOf(a)));
 }
 
+const INQUISITOR = 'sithInquisitor';
+
+/**
+ * Whether a Sith Inquisitor apprentice starts with Lightning known (m9-playtest8b item 6, Jared): the count at least the ordinary count (a
+ * creation with no Force talent: the anchor an average apprentice has), and Force Output at least what an average apprentice of the same
+ * age, species and archetype reaches (no talents, the default focus) and at least Lightning's opening (LIGHTNING_MIN_OUTPUT).
+ */
+export function inquisitorKnowsLightning(input: CreationInput, forceCount: number, output: number): boolean {
+  if (forceCount < countFromTier(undefined)) return false;
+  const { focus: _f, forceCount: _c, variance: _v, ...rest } = input;
+  const average = computeCreation({ ...rest, talents: {}, npc: true, noForceKit: true, ignoreTalentLimit: true }).levels['forceOutput'] ?? 0;
+  return output >= Math.max(average, LIGHTNING_MIN_OUTPUT) - 1e-9;
+}
+
 export function computeCreation(input: CreationInput): CreationResult {
   const errors: string[] = [];
   const a = ARCHETYPE_BY_ID.get(input.archetype);
@@ -548,6 +562,12 @@ export function computeCreation(input: CreationInput): CreationResult {
       for (const [id, hh] of Object.entries(block)) startingTechniques[id] = (startingTechniques[id] ?? 0) + hh;
       for (const [id, perDay] of Object.entries(drills)) if (known.includes(id)) startingTechniques[id] = (startingTechniques[id] ?? 0) + perDay * knightDays * KNOWN_PRACTICE_MULT;
     }
+  }
+  // Sith Inquisitors specialise in Lightning (m9-playtest8b item 6, Jared): an apprentice whose count and Force Output are at least an
+  // average apprentice's (and whose Output has opened Lightning) starts with it known; below either, it stays as the curriculum left it.
+  if (!input.npc && !input.noForceKit && insideForce && input.path === 'sith' && input.archetype === INQUISITOR && input.rank === 'apprentice') {
+    const knownAt = stepHours(TECHNIQUE_BY_ID.get('lightning')!.tier).known;
+    if ((startingTechniques['lightning'] ?? 0) < knownAt && inquisitorKnowsLightning(input, forceCount, levels['forceOutput'] ?? 0)) startingTechniques['lightning'] = knownAt;
   }
   // Each discipline once (the population selectors run creation for every generated peer, every day).
   const discs = disciplineLevels((stat) => levels[stat] ?? 0);

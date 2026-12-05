@@ -45,6 +45,8 @@ function offHomeForbidden(s: GameState, place: { name: string; kind: string; reg
   const sameRegion = !place.region || here.some((l) => sameNamed(l.region || '', place.region)) || (home.planet !== null && sameNamed(place.region, home.planet));
   const inside = ['room', 'building', 'other'].includes(place.kind) && place.parentId === null && sameRegion;
   if (inside) return null;
+  // A place whose region is the home world is on it (m9-playtest8b item 5: an Initiate's "the lower levels", region Coruscant, was refused).
+  if (home.planet !== null && place.region && sameNamed(place.region, home.planet)) return null;
   return `refused: a ${s.ranks.rank} lives at ${home.label} and is never sent away by the story (no missions, postings or departures at this rank); "${place.name}" is off the home base`;
 }
 
