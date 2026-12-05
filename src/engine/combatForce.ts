@@ -21,7 +21,7 @@ import {
   type ForceGroup,
   type ForceTrait,
 } from '../data/forceResistance.config';
-import { OBJECT_SIZE_RULES, type ObjectSize } from '../data/terrain';
+import { OBJECT_SIZE_RULES, type ObjectSize, type TerrainTag } from '../data/terrain';
 import { APPLICATION_BY_ID, AREA_APPLICATIONS, AREA_COST } from '../data/forceTechniques';
 import { traitHazardFactor } from '../data/speciesTraits';
 import { applyDamage, damageOf, hazardDamage, rollLocation, severityOf } from './damage';
@@ -32,8 +32,8 @@ import { cannotDuel, currentTarget, damageFighter, inCover, leavesPlace, resolve
 import { STRIKE_QUALITY, type HitQuality } from '../data/combat.config';
 import { barWound, breakOff } from './powerBar';
 import { isDying, isIncapacitated, killsWhileDying, takesMinionOut, type Wound } from './wounds';
-import { AREA_SEVERITY_AT, BAND_TEXT, type Band } from '../data/bands.config';
-import { areaFoes, bandIndex, forceBandMod, pushBands, stepBand } from './bands';
+import { AREA_SEVERITY_AT, BAND_TEXT, HEAVY_PUSH_IMPACT, PUSH_BANDS, type Band } from '../data/bands.config';
+import { areaFoes, bandIndex, forceBandMod, obstacleInPath, pushBands, stepBand } from './bands';
 import { auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 
@@ -584,6 +584,9 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   let updatedUser: Fighter = { ...user, meters: { ...user.meters, f: fl.meters.f, p: user.meters.p + EXERTION_PER_EXCHANGE, ...(user.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: user.out || collapse };
   let updatedTarget: Fighter = shieldedTarget ?? target;
   let damage: ForceActionRecord['damage'] = null;
+  // A strong Push's landing (D-722): knocked down, and the obstacle it struck, if any.
+  let landedHard = false;
+  let landedOn: TerrainTag | null = null;
   let advantage = s.advantage;
   const dir = input.side === 'A' ? 1 : -1;
   const extraRecords: ExchangeRecord[] = [];
@@ -679,7 +682,19 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
       // A Push throws the target a band away, a strong one two; a Pull drags it nearer (D-721). An area wave knocks down instead.
       if (input.side === 'A' && input.kind !== 'choke' && !area && updatedTarget.band !== undefined) {
         const by = pushBands(input.effort);
-        updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(updatedTarget.band, input.kind === 'push' ? by : -by) };
+        const fromBand = updatedTarget.band;
+        updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(fromBand, input.kind === 'push' ? by : -by) };
+        // A strong Push's foe lands hard (m9-distances2, D-722): knocked down, and an impact that grows with the user's strength, one
+        // severity worse into an obstacle in its path.
+        if (input.kind === 'push' && by >= PUSH_BANDS.strong) {
+          landedOn = obstacleInPath(ctx.bandTerrain, fromBand, updatedTarget.band!);
+          const h0 = hazardDamage('impact', landingSeverity(input.level, landedOn !== null));
+          const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
+          rng = h.rng;
+          damage = h.damage;
+          updatedTarget = h.f.out ? h.f : { ...h.f, knockedDown: true };
+          landedHard = true;
+        }
       }
     }
     else if (input.kind === 'mindTrick') {
@@ -807,6 +822,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
   const name = input.side === 'A' ? s0.a.name : user.name;
   const nameOf = (id: string): string => s.opponents.find((o) => o.id === id)?.name ?? id;
   const movedTo = updatedTarget.band !== undefined && target.band !== undefined && updatedTarget.band !== target.band && !updatedTarget.out ? `; ${target.name} is ${bandIndex(updatedTarget.band) > bandIndex(target.band) ? 'thrown back' : 'dragged in'} to ${updatedTarget.band === 'engaged' ? 'blade reach' : BAND_TEXT[updatedTarget.band]}` : '';
+  const landLine = landedHard ? `; ${target.name} lands hard${landedOn ? ` against the ${landedOn.label}` : ''}, ${damage?.severity ? woundHitText(damage.severity, damage.part, damage.vitalityLost) : windedText(damage?.vitalityLost ?? 0)}${updatedTarget.out ? '' : ', knocked down (loses the next attack)'}` : '';
   const coverLine = coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
   const downLine = areaHits.some((h) => h.success) && area?.rule.effect === 'thrown' ? `; knocked down (they lose their next attack): ${areaHits.filter((h) => h.success).map((h) => nameOf(h.targetId)).join(', ')}` : '';
   const areaLine = areaHits.length ? `; ${APPLICATION_BY_ID.get(input.appId!)?.name ?? 'the area power'} reaches ${area!.foes.length} foes (Force cost x${areaMult.toFixed(1)}): ${areaHits.map((h) => `${nameOf(h.targetId)} ${h.success ? (h.damage ? (h.damage.severity ? woundHitText(h.damage.severity, h.damage.part, h.damage.vitalityLost) : windedText(h.damage.vitalityLost)) : 'hit') : `resists (${h.roll ? rollLine(h.roll) : h.outcome})`}`).join('; ')}` : '';
@@ -825,7 +841,7 @@ function forceActionOnly(s0: DuelState, input: ForceActionInput, day: number, ct
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${coverLine}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${landLine}${coverLine}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
@@ -843,6 +859,9 @@ export function areaSeverity(own: 1 | 2 | 3, strength: number): 1 | 2 | 3 {
   const byStrength = AREA_SEVERITY_AT.find(([at]) => strength >= at)?.[1] ?? 1;
   return Math.max(own, byStrength) as 1 | 2 | 3;
 }
+
+/** A strong Push's landing impact (D-722): a wave's severity by strength, one more into an obstacle in the foe's path, at most 3. */
+export const landingSeverity = (strength: number, obstacle: boolean): 1 | 2 | 3 => Math.min(3, areaSeverity(HEAVY_PUSH_IMPACT.severity, strength) + (obstacle ? HEAVY_PUSH_IMPACT.obstacleExtra : 0)) as 1 | 2 | 3;
 
 /** The action's name on its line where it is not the ability skill's (D-193, D-716). */
 const ACTION_NAME: Partial<Record<ForceActionKind, string>> = { pull: 'Force pull', saberThrow: 'saber throw', recall: 'saber recall', barrier: 'Force barrier', bubble: 'protection bubble', holdBack: 'barrier on the foe', trap: 'bubble trap', ready: 'readied shield' };

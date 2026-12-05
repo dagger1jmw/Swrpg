@@ -53,6 +53,17 @@ export const positionAt = (t: BandTerrain | undefined, b: Band): 0 | 1 | 2 => Ma
 /** A height a band holds (high ground, ledges, a catwalk): the position a foe standing there holds without a maneuver, and a Jump's goal. */
 export const heightAt = (t: BandTerrain | undefined, b: Band): 0 | 1 | 2 => Math.max(0, ...tagsAt(t, b).filter((x) => !x.cover).map((x) => x.position ?? 0)) as 0 | 1 | 2;
 export const difficultAt = (t: BandTerrain | undefined, b: Band): boolean => tagsAt(t, b).some((x) => x.difficult);
+/**
+ * The obstacle a foe thrown from one band to another strikes (m9-distances2, D-722): the first obstacle tag (a wall, machinery, a ledge's
+ * edge) in a band past where it stood, up to where it lands; null for none. Its own band is where it stood, not its path.
+ */
+export function obstacleInPath(t: BandTerrain | undefined, from: Band, to: Band): TerrainTag | null {
+  for (let i = bandIndex(from) + 1; i <= bandIndex(to); i++) {
+    const hit = tagsAt(t, BANDS[i]!).find((x) => x.obstacle);
+    if (hit) return hit;
+  }
+  return null;
+}
 /** A slippery band's slip (the tag's hazard: the existing hazard rules), or null. */
 export const slipAt = (t: BandTerrain | undefined, b: Band): TerrainTag | null => tagsAt(t, b).find((x) => x.positionAttempt !== undefined && x.positionAttempt < 0 && x.hazard) ?? null;
 
@@ -228,7 +239,7 @@ export interface BandStep {
 
 /**
  * The movement phase at the start of an exchange (brief B). NPCs: melee foes close one band (two exchanges a band through difficult
- * ground); shooters hold, closing only when out of their weapon's reach; a knocked-down foe does not move. The player: `auto` closes one
+ * ground, except the last step from close into blade reach); shooters hold, closing only when out of their weapon's reach; a knocked-down foe does not move. The player: `auto` closes one
  * band toward the target when nobody is engaged and the player's weapon cannot reach it (a shooter only when out of range); advance
  * moves toward the target's group (into blade reach, only the target: the rest of the group stop a few steps off, at close); retreat
  * moves away from everyone (from blade reach, every engaged melee foe would strike: the caller gives the first a free strike). Force
@@ -251,8 +262,9 @@ export function moveBands<F extends BandFighter>(
   let playerMoved = false;
   // A step of `by` bands for one mover through `crossed` bands (difficult ground: half speed unless a Jump; every exchange of picking a
   // way through counts toward the step).
-  const stepFor = (key: string, crossed: readonly Band[], by: number, jump: boolean): number => {
-    const hard = !jump && crossed.some((b) => difficultAt(terrain, b));
+  // The last step from close into blade reach is a few paces: one exchange whatever the ground (m9-distances2, D-722).
+  const stepFor = (key: string, crossed: readonly Band[], by: number, jump: boolean, intoReach = false): number => {
+    const hard = !jump && !intoReach && crossed.some((b) => difficultAt(terrain, b));
     if (!hard) {
       delete next[key];
       return by;
@@ -278,7 +290,7 @@ export function moveBands<F extends BandFighter>(
   if (kind === 'advance' && target && bands[target.id] !== 'engaged') {
     const from = bands[target.id]!;
     const crossed = BANDS.slice(0, bandIndex(from) + 1);
-    const by = stepFor('pc', crossed, pBands, move.via === 'jump');
+    const by = stepFor('pc', crossed, pBands, move.via === 'jump', from === 'close');
     if (by > 0) {
       playerMoved = true;
       // The target's group comes nearer with it; into blade reach only the target, the rest a few steps off.
@@ -306,7 +318,7 @@ export function moveBands<F extends BandFighter>(
     if (at === 'engaged') continue;
     const wants = !reachesBand(o.weapon, at);
     if (!wants) continue;
-    const by = stepFor(o.id, [at, stepBand(at, -1)], MOVE.bands, false);
+    const by = stepFor(o.id, [at, stepBand(at, -1)], MOVE.bands, false, at === 'close');
     if (by <= 0) {
       steps.push({ id: o.id, from: at, to: at, picking: true });
       continue;

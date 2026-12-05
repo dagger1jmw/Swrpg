@@ -111,7 +111,7 @@ Equal crews (50), no fighters, 400 battles each: won / lost, rounds.
 
 ## 9. Range bands in personal fights (m9-distances, D-721; Jared, 5 Dec 2026)
 
-Personal fights (the duel engine, rolls.md) gain distances. Data: src/data/bands.config.ts, terrain.ts (`difficult`, `bands`). Rules: src/engine/bands.ts, duel.ts (movement and reach in the exchange), combatForce.ts (Force reach, Push and Pull, area shapes). Tests: tests/m9/distances.test.ts. Every number is invented unless marked.
+Personal fights (the duel engine, rolls.md) gain distances. Data: src/data/bands.config.ts, terrain.ts (`difficult`, `bands`, `obstacle`). Rules: src/engine/bands.ts, duel.ts (movement and reach in the exchange), combatForce.ts (Force reach, Push and Pull, area shapes). Tests: tests/m9/distances.test.ts, distances2.test.ts. Every number is invented unless marked.
 
 ### Bands
 - **Five bands, relative to the player only** (no NPC-to-NPC map): engaged (blade reach), close (a few steps), short (across a room, ~10-20 m), medium (across a hangar, ~20-50 m), long (beyond).
@@ -130,10 +130,11 @@ Each exchange begins with a movement phase: the player's move, then each opponen
 - **Advancing** brings the target's group nearer. Into blade reach comes only the target; the rest of the group stop at close.
 - **Retreating** moves every foe a band farther. Leaving blade reach gives the engaged melee foe a free strike: the exchange is its strike, and it does not also follow that exchange.
 - **Force Speed and Force Jump** cover two bands, at their base Force load. Jump clears difficult ground, and "onto" a height within its reach (engaged to medium) takes that height's position.
-- **Difficult ground** (debris, ice, rubble, fallen timber, uneven ground): a band step takes two exchanges.
+- **Difficult ground** (debris, ice, rubble, fallen timber, uneven ground): a band step takes two exchanges. The last step from close into blade reach is exempt: one exchange, as on open ground (m9-distances2, D-722).
 - **Slippery ground:** a step across it rolls the tag's own hazard chance (the existing hazard rules).
 - **Push, Pull and Repulse:**
   - A Push throws its target a band away; a strong Push (heavy or all-out effort) two.
+  - **A strong Push's foe lands hard** (m9-distances2, D-722). It is knocked down, as a wave's knock-down: it loses its next attack (the opponents' exchange during the Push) and the Push gives its opening. It also takes an impact: severity 1, 2 from strength 50, 3 from 80 (as a wave). Thrown into an obstacle in its path, it takes one severity more, at most 3. The path is the bands past where it stood, up to where it lands. Obstacles: walls (a confined space), machinery, crates, cover, a ledge's or a floating platform's edge.
   - A Pull drags its target a band nearer. It rolls Telekinesis, with the Push's opening, and a barrier stops it as it stops a Push.
   - Repulse knocks every foe it beats back a band.
   - Any of these moves the foe out of its cover and off its height.

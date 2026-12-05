@@ -408,7 +408,8 @@ describe('H. standing rulings', () => {
     expect(k.ranks.priorStanding).toBeGreaterThan(20);
     // A created Padawan brings none.
     expect((await devCharacter('padawan', 16)).ranks.priorStanding).toBeUndefined();
-  });
+    // Three campaigns created, each building a standing population: about 2.4 s alone, over 5 s under the full suite's load.
+  }, 30_000);
   it('a Padawan Consular is measured among Consular Padawans', async () => {
     const input = testStartInput({ name: 'Consular', rank: 'padawan', age: 16, startDate: CLONE_WARS_DATE, startSecond: DEFAULT_START_SECOND, archetype: 'jediConsular' });
     const s = (await createCampaign(REGISTRY, createMemoryStorage(), input, { campaignId: 'h-cons', branchId: 'b' }, 'consular')).state;

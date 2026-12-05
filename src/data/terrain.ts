@@ -43,19 +43,24 @@ export interface TerrainTag {
    * at medium, debris and rough ground across every band. Absent = every band (the whole place).
    */
   bands?: readonly Band[];
+  /**
+   * Something a thrown foe strikes (m9-distances2, D-722; invented): walls in a confined space, machinery, crates, cover, a ledge's or a
+   * platform's edge. A foe a heavy Push throws into a band holding one takes an impact one severity worse.
+   */
+  obstacle?: boolean;
 }
 
 export const TERRAIN_TAGS: readonly TerrainTag[] = [
   // About 1 in 200 bouts a minor injury even on good ground (Jared, D-144, D-185).
   { id: 'flatFloor', label: 'flat floor', hazard: { chance: 0.005, severity: 1, type: 'fall', note: 'turns an ankle, pulls a muscle or takes a bruise', minorOnly: true } },
-  { id: 'confined', label: 'confined space', situation: 'confined' },
+  { id: 'confined', label: 'confined space', situation: 'confined', obstacle: true },
   { id: 'open', label: 'open ground', situation: 'openTerrain' },
   { id: 'unevenGround', label: 'uneven ground', footing: -1, hazard: { chance: 0.03, severity: 1, type: 'fall' }, difficult: true },
   { id: 'slippery', label: 'slippery surface', footing: -1, hazard: { chance: 0.05, severity: 1, type: 'fall' }, positionAttempt: -1, difficult: true },
-  { id: 'ledge', label: 'ledges and drops', position: 2, hazard: { chance: 0.04, severity: 2, type: 'fall' }, bands: ['medium'] },
-  { id: 'floatingPlatforms', label: 'floating platforms', footing: -1, position: 2, hazard: { chance: 0.06, severity: 3, type: 'fall' }, bands: ['short', 'medium'] },
+  { id: 'ledge', label: 'ledges and drops', position: 2, hazard: { chance: 0.04, severity: 2, type: 'fall' }, bands: ['medium'], obstacle: true },
+  { id: 'floatingPlatforms', label: 'floating platforms', footing: -1, position: 2, hazard: { chance: 0.06, severity: 3, type: 'fall' }, bands: ['short', 'medium'], obstacle: true },
   { id: 'highGround', label: 'high ground', position: 2, bands: ['medium'] },
-  { id: 'cover', label: 'cover', position: 1, cover: true, bands: ['close', 'short'] },
+  { id: 'cover', label: 'cover', position: 1, cover: true, bands: ['close', 'short'], obstacle: true },
   { id: 'zeroGravity', label: 'zero gravity', situation: 'zeroGravity', footing: -1 },
   { id: 'looseRock', label: 'loose rock', objects: { size: 'small', supply: [3, 6] }, hazard: { chance: 0.02, severity: 1, type: 'fall' }, difficult: true },
   { id: 'debris', label: 'debris', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
@@ -63,8 +68,8 @@ export const TERRAIN_TAGS: readonly TerrainTag[] = [
   /** Ice fields, glaciers, Ilum's caves, Hoth (Jared, D-184): chunks of ice to throw. */
   { id: 'iceChunks', label: 'chunks of ice', objects: { size: 'medium', supply: [2, 5] }, difficult: true },
   { id: 'fallenTimber', label: 'fallen branches and logs', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
-  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true, bands: ['close'] },
-  { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] }, bands: ['close', 'short'] },
+  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true, bands: ['close'], obstacle: true },
+  { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] }, bands: ['close', 'short'], obstacle: true },
   /** Furniture and fittings in a building, a room, a station or a ship (m9-playtest8 item 3, D-719): chairs, benches, tables. Invented. */
   { id: 'furniture', label: 'furniture and fittings', objects: { size: 'medium', supply: [2, 4] }, bands: ['engaged', 'close', 'short'] },
   /** Ysalamiri in the area (D-192; Characters_14, Thrawn): a bubble where the Force cannot be used. */

@@ -1683,7 +1683,7 @@ function closingExchange(s: DuelState, notes: string[], extras: ExchangeExtras):
     effA: fighterEffectiveLevel(s.a),
     effB: fighterEffectiveLevel(B),
     seconds: extras.duringForce === true ? 0 : secs,
-    notes: [...notes, `no blow or shot can land: ${B.name} is at ${BAND_TEXT[B.band ?? 'engaged']}, out of reach either way`, ...u.notes],
+    notes: [...notes, `no blow or shot can land: ${B.name} is at ${BAND_TEXT[B.band ?? 'engaged']}, ${B.knockedDown ? 'knocked down (no attack this exchange)' : 'out of reach either way'}`, ...u.notes],
     surprise: false,
     ...(extras.duringForce === true ? { duringForce: true } : {}),
     ...(extras.step !== undefined ? { step: extras.step } : {}),

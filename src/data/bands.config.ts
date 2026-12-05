@@ -97,3 +97,10 @@ export type MoveKind = (typeof MOVE_KINDS)[number];
 
 /** A strong Push (heavy or all-out effort) throws two bands, a Push one (brief B). */
 export const PUSH_BANDS = { standard: 1, strong: 2 } as const;
+
+/**
+ * A foe a strong Push throws lands hard (m9-distances2, D-722; invented): knocked down (loses its next attack, as a wave's knock-down) and an
+ * impact whose severity grows with the user's strength as a wave's (AREA_SEVERITY_AT over this floor); thrown into an obstacle in its path
+ * (a wall, machinery, a ledge's edge: the tag's `obstacle`), one severity more, at most 3.
+ */
+export const HEAVY_PUSH_IMPACT = { severity: 1, obstacleExtra: 1 } as const;
