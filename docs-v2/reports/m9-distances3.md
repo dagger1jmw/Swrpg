@@ -2,6 +2,8 @@
 
 Follows docs-v2/reports/m9-distances2.md. Decision D-723. Spec: combat-scales.md section 9 (amended).
 
+**Published (Jared, 5 Dec 2026), with the Mandalorian row accepted:** the old 75.7 came from the walk-back into saber-throw range, an artifact the rifle groups never had. The heavyForce pattern's target choice is fixed in m9-npc-force (measurement only). The reading of "nearest the line of the throw" stands.
+
 ## Results
 
 | Gate | Result |
