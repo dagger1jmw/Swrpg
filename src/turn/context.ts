@@ -25,7 +25,8 @@ import { closedWorlds, mapSide, WORLD_STATES, worldStateAt } from '../data/galax
 import { healingFluidAt } from '../data/health.config';
 import { holocronLine, holocronsAt } from '../data/holocrons';
 import { CANON_BY_ID } from '../data/canonNpcs';
-import { canonOffBoard, canonStatusAt } from '../engine/canonRoster';
+import { OLD_BODY_H } from '../data/lifespan.config';
+import { canonDepartureWords, canonOffBoard, canonStatusAt } from '../engine/canonRoster';
 import { findCanonEntity } from '../lore/retrieve';
 import { FATE_ACT_NOTE, NARRATION_LENGTH, STRIKE_AT, SUBDUE_TEXT, type SubdueMode } from '../data/combat.config';
 import { selectIsDying, selectIsSpent, selectLasting, selectStatusLabel, selectWounds } from '../features/health/selectors';
@@ -44,7 +45,7 @@ import { traitsOf } from '../data/speciesTraits';
 import { PC_REF, selectAgeWords, selectCharacter, selectCharacterName, selectIsTestCharacter } from '../features/character/selectors';
 import { pendingScenario } from './devScenario';
 import { selectFatigue } from '../features/health/selectors';
-import { selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
+import { selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
 import { selectCovertEscalation, selectRankName, selectTrialsHeldUntil } from '../features/ranks/selectors';
 import { rankStateLine } from '../features/ranks/selectors';
 import { selectFamilyLine } from '../features/traits/selectors';
@@ -345,7 +346,7 @@ export function stateBlock(
   const mood = selectMoodTags(state);
   const base = [
     'STATE',
-    `Character: ${selectCharacterName(state)} (${PC_REF}), ${selectAgeWords(state)}, ${characterLine(state)}`,
+    `Character: ${selectCharacterName(state)} (${PC_REF}), ${selectAgeWords(state)}${oldBodyWords(state)}, ${characterLine(state)}`,
     ...speciesLines(state),
     ...countLines(state),
     conditionLine(state),
@@ -1081,6 +1082,15 @@ function namedCanonIds(state: GameState, focus: readonly string[], playerText: s
 }
 
 /** How an off-board reason reads for the narrator (D-401 [4]). */
+/**
+ * Old for their own life (m9-lifespans item 6): past OLD_BODY_H (80), Human-equivalent, the body reads as old; the body age follows the
+ * character's own lifespan, so a long-lived Master is old later than a labourer.
+ */
+function oldBodyWords(state: GameState): string {
+  const body = selectAgeing(state).bodyAge;
+  return body >= OLD_BODY_H ? `, old (the body of a Human of ${Math.round(body)})` : '';
+}
+
 const OFF_BOARD_TEXT = { unborn: 'not yet born', dead: 'dead', unavailable: 'out of sight', imprisoned: 'imprisoned elsewhere' } as const;
 
 /** The character's side for era rules: the start option's, else the path's (D-401 [8]). */
@@ -1156,7 +1166,7 @@ function boardSceneLines(state: GameState, bby: number, named: readonly string[]
     const off = canonOffBoard(canon, bby);
     if (off && off !== 'imprisoned') {
       const why = canonStatusAt(canon, bby);
-      namedLines.push(`${canon.name}: ${OFF_BOARD_TEXT[off]}${why ? ` (${why.note})` : ''}`);
+      namedLines.push(`${canon.name}: ${(off === 'dead' ? canonDepartureWords(canon, bby) : null) ?? OFF_BOARD_TEXT[off]}${why ? ` (${why.note})` : ''}`);
       continue;
     }
     const rec = onRecordFor(id, bby);
@@ -1169,7 +1179,7 @@ function boardSceneLines(state: GameState, bby: number, named: readonly string[]
     const hit = findCanonEntity(LORE_INDEX, normalizeAlias(n.name), -bby);
     const canon = hit ? figure(hit.canonId) : undefined;
     const off = canon ? canonOffBoard(canon, bby) : null;
-    if (canon && off) warned.push(`${n.name} (${n.id}) is not the canon ${canon.name}, who is ${OFF_BOARD_TEXT[off]} this year; treat them as someone else, or correct the story`);
+    if (canon && off) warned.push(`${n.name} (${n.id}) is not the canon ${canon.name}, who is ${(off === 'dead' ? canonDepartureWords(canon, bby) : null) ?? OFF_BOARD_TEXT[off]} this year; treat them as someone else, or correct the story`);
   }
   for (const w of warned) lines.push(`Board warning: ${w}`);
   // The era rules the factions present add to the character's own side's (those are in the WORLD block).

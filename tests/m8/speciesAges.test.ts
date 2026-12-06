@@ -1,14 +1,14 @@
-// Species ages (M8 checklist item 2; D-472): adult, prime and lifespan, the decline after prime, the Force's stretch of it.
+// Species ages (M8 checklist item 2; D-472): adult, prime and lifespan, the decline after prime, its stretch by the lifespan (D-728).
 import { describe, expect, it } from 'vitest';
-import { AGE_TRAINING, FORCE_EXTENSION, PRIME_H } from '../../src/data/ageing.config';
+import { AGE_TRAINING, PRIME_H } from '../../src/data/ageing.config';
 import { CANON_BY_ID } from '../../src/data/canonNpcs';
 import { SPECIES, speciesDef, speciesPrime } from '../../src/data/species';
-import { ageLoss, ageingStep, assumedAgeing, bodyAge, bodyAgeFromH, bodyDecline, forceExtension } from '../../src/engine/ageing';
+import { ageLoss, ageingStep, assumedAgeing, bodyAge, bodyAgeFromH, bodyDecline } from '../../src/engine/ageing';
 import { ageFromTraining, bodyCap, humanBodyCap, humanEquivalentAge, naturalLevel, physicalPerformance, speciesAgeFromHuman, trainingAge, trainingAgeFactor, trainingIntegral } from '../../src/engine/species';
 import { ageFactor, ageIntegral } from '../../src/engine/ageFactor';
 import { computeCreation } from '../../src/features/character/creation';
 import { canonFigureLevelsAt, canonProgressionLineAt, npcLevelsFor } from '../../src/features/npcs/selectors';
-import { selectAgeing, selectBodyCap, selectLevelExact, selectPerformance } from '../../src/features/progression/selectors';
+import { selectAgeing, selectBodyCap, selectLevelExact, selectLifespan, selectPerformance } from '../../src/features/progression/selectors';
 import { speedPartsFor } from '../../src/features/progression/training';
 import { advanceTime } from '../../src/state/advanceTime';
 import { REGISTRY } from '../../src/state/registry';
@@ -90,29 +90,31 @@ describe('decline', () => {
     expect(selectPerformance(s, 'strength')).toBeLessThan(selectLevelExact(s, 'strength'));
   });
   it('the ceilings fall too', () => {
-    expect(selectBodyCap(make(85), 'endurance')).toBeCloseTo(45, 0);
+    // At the body age its own lifespan gives (D-728; a body of 85 had the cap 45 before lifespans).
+    const s = make(85);
+    expect(selectBodyCap(s, 'endurance')).toBeCloseTo(humanBodyCap(bodyAge(speciesDef('human'), 85, selectLifespan(s).h)), 6);
+    expect(selectBodyCap(s, 'endurance')).toBeLessThan(humanBodyCap(30));
     expect(selectBodyCap(make(85), 'agility')).toBeLessThan(selectBodyCap(make(85), 'endurance'));
   });
 });
 
-describe('Force Control delays it', () => {
+describe('the lifespan paces it (D-728, in place of the Force stretch of D-472 / D-727)', () => {
   it('only the years after prime stretch', () => {
-    for (const h of [5, 18, 30]) expect(bodyAgeFromH(h, 110)).toBe(h);
-    expect(bodyAgeFromH(65, 0)).toBe(65);
-    expect(bodyAgeFromH(65, 80)).toBeCloseTo(30 + (35 * 70) / (70 + forceExtension(80)), 9);
+    for (const h of [5, 18, 30]) expect(bodyAgeFromH(h, 200)).toBe(h);
+    expect(bodyAgeFromH(65, 100)).toBe(65);
+    expect(bodyAgeFromH(65, 140)).toBeCloseTo(30 + (35 * 70) / 110, 9);
   });
-  it('little for the untrained, the full figure for a Master of very high Control: the body of 100 at about 130 (D-727)', () => {
-    expect(bodyAgeFromH(100, 5)).toBeGreaterThan(99);
-    expect(bodyAgeFromH(130, 110)).toBeCloseTo(100, 9);
-    for (let i = 1; i < FORCE_EXTENSION.length; i++) expect(FORCE_EXTENSION[i]![1]).toBeGreaterThan(FORCE_EXTENSION[i - 1]![1]);
+  it('the body reaches the same state at the same share of a life: the body of 100 at the lifespan', () => {
+    for (const life of [85, 110, 140, 200]) expect(bodyAgeFromH(life, life)).toBeCloseTo(100, 9);
+    expect(bodyAgeFromH(70, 140)).toBeLessThan(bodyAgeFromH(70, 100));
   });
   it('it never stops age', () => {
-    for (let h = 30; h < 250; h += 5) expect(bodyAgeFromH(h + 5, 135)).toBeGreaterThan(bodyAgeFromH(h, 135));
+    for (let h = 30; h < 250; h += 5) expect(bodyAgeFromH(h + 5, 200)).toBeGreaterThan(bodyAgeFromH(h, 200));
   });
   it("a lifespan known only from Jedi is not stretched again: Yoda at 900 has the body of 100", () => {
-    expect(bodyAge(speciesDef('yodas_species'), 900, 120)).toBeCloseTo(100, 9);
-    // A Human at 100 with the same Control is stretched (D-727: the body of 100 at about 130).
-    expect(bodyAge(speciesDef('human'), 100, 120)).toBeCloseTo(30 + (70 * 70) / (70 + 30), 9);
+    expect(bodyAge(speciesDef('yodas_species'), 900, 160)).toBeCloseTo(100, 9);
+    // A Human at 100 with a lifespan of 160 is stretched.
+    expect(bodyAge(speciesDef('human'), 100, 160)).toBeCloseTo(30 + (70 * 70) / 130, 9);
   });
 });
 

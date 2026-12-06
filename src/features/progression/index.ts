@@ -35,7 +35,7 @@ import { migrateProgressionV6, migrateProgressionV7 } from './floorMigration';
 import { ABILITY_MAP, ACTION_TECHNIQUE, APPLICATION_BY_ID, STEP_NAMES, TECHNIQUE_BY_ID, USE_PRACTICE_HOURS, techniqueOfSkill } from '../../data/forceTechniques';
 import { stepHours, stepOf } from '../../engine/forceTechniques';
 import { PRIME_H } from '../../data/ageing.config';
-import { selectAgeing, selectBodyAgeNow, selectCapacities, selectLevelExact, selectNatural, selectSkillViews, selectStateOfMind, selectTierBeats } from './selectors';
+import { selectAgeing, selectBodyAgeNow, selectForceScoreNow, selectCapacities, selectLevelExact, selectNatural, selectSkillViews, selectStateOfMind, selectTierBeats } from './selectors';
 import { commandXp, fieldCheckXp, fieldFightXp, fieldOpXp, gunneryXp, persuasionXp, pilotingXp, repairXp, socialLineXp, stealthXp, strikeTacticsXp, type XpMap } from '../../engine/playXp';
 import { styleGain } from '../../engine/martialStyles';
 import { STYLE, STYLE_BY_ID } from '../../data/martialStyles';
@@ -805,7 +805,7 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
 
     // The body past its prime (D-472): the loss grows with each day's decline, slowed by the last year's training.
     const bodyNow = selectBodyAgeNow(s);
-    const ageing = bodyNow > PRIME_H || next.ageing ? ageingStep(selectAgeing(s), bodyNow, (stat) => storedHours(next.paceWindow[stat])) : null;
+    const ageing = bodyNow > PRIME_H || next.ageing ? ageingStep(selectAgeing(s), bodyNow, (stat) => storedHours(next.paceWindow[stat]), selectForceScoreNow(s)) : null;
 
     return {
       slice: { ...next, ...(ageing ? { ageing } : {}), skills, bank, overtrainStreak: streak, stateOfMind, grief, willpowerToday: 0, today: EMPTY_TODAY, fightsToday: {}, combatXpToday: {}, ...(next.socialToday ? { socialToday: 0 } : {}), ...(next.playToday ? { playToday: {} } : {}) },

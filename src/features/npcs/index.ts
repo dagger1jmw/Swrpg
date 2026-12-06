@@ -20,7 +20,7 @@ import { selectCanonInCampaign } from '../world/selectors';
 import { dateFromAbsDay, formatYear } from '../../engine/calendar';
 import { CANON_BY_ID } from '../../data/canonNpcs';
 import { cutShortBy } from '../../data/canon/apprenticeships';
-import { canonOffBoard, canonStatusAt, prisonOf, type OffBoard } from '../../engine/canonRoster';
+import { canonDepartureWords, canonOffBoard, canonStatusAt, prisonOf, type OffBoard } from '../../engine/canonRoster';
 import { selectLocationChain } from '../locations/selectors';
 
 /** How an off-board reason reads in a rejection (D-400). */
@@ -298,7 +298,7 @@ export const npcsFeature: FeatureModule<NpcsSlice, GameState> = {
           if (atPrison) return { slice: update(slice, id, { canonId: canon.canonId, status: 'imprisoned', sex: npcSexOf({ ...slice.byId[id]!, canonId: canon.canonId }) }), notes: [`${id} is canon ${canon.canonId}, a prisoner at ${prison!.place}`] };
         }
         const why = canon ? canonStatusAt(canon, bby) : null;
-        if (canon && off) return { reject: `${canon.name} is ${OFF_BOARD_WORDS[off]} in ${formatYear(-bby)}${why ? ` (lore: ${why.note})` : ''}: not linked to canon` };
+        if (canon && off) return { reject: `${canon.name} is ${(off === 'dead' ? canonDepartureWords(canon, bby) : null) ?? OFF_BOARD_WORDS[off]} in ${formatYear(-bby)}${why ? ` (lore: ${why.note})` : ''}: not linked to canon` };
         // A training change recorded before the figure came into play goes with it (D-506).
         const waiting = slice.canonTraining?.[String(e['canonId'])];
         return { slice: update(slice, id, { canonId: String(e['canonId']), sex: npcSexOf({ ...slice.byId[id]!, canonId: String(e['canonId']) }), ...(waiting && !slice.byId[id]!.canonTraining ? { canonTraining: waiting } : {}) }), notes: [`${id} is canon ${String(e['canonId'])}`] };

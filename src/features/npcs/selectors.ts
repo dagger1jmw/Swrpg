@@ -20,7 +20,7 @@ import { isOutsideForce } from '../../engine/speed';
 import { CEILED_SKILLS, canonForceCount, countFromTier, forceCeiling, npcCountOf } from '../../engine/midichlorians';
 import { templeBasicsFloor, withTempleBasics } from '../../engine/templeBasics';
 import { canonLevelsAt, canonLevelsDiverged, type CanonStatDeps } from '../../engine/canonStats';
-import { canonFallBby, canonLivedAgeAt, canonRankAt, withoutDeath } from '../../engine/canonRoster';
+import { canonFallBby, canonLifespanH, canonLivedAgeAt, canonRankAt, withoutDeath } from '../../engine/canonRoster';
 import { ROLE_RANK } from '../../data/npcGen.config';
 import { AVERAGE_RANK_AGES } from '../../data/rankMinimums';
 import type { CanonNpc, RankSpan } from '../../data/canon/types';
@@ -104,7 +104,7 @@ export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today:
   const outsideForce = isOutsideForce(speciesId, insideForce);
   // The archetype's start age is a training age: a Chiss or a Hutt child starts at its own years (D-474).
   const startAge = Math.min(ageFromTraining(speciesDef(species), gen.startAge), Math.max(0, age - 0.01));
-  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, forceCount, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
+  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, forceCount, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, lifeSeed: gen.seed, variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
   let r = computeCreation({ ...base, rank: gen.rank });
   if (!r.levels || Object.keys(r.levels).length === 0 || r.errors.length) {
     // The role's rank may not fit the age (a young "Knight"); fall back to the highest rank that fits.
@@ -177,10 +177,9 @@ function canonShape(canon: CanonNpc, bby: number, asOfBby: number): { rank: stri
   return { rank, phases: { padawanAge, knightAge } };
 }
 
-/** A canon figure's body age at a date (D-472): its lived age, slowed by the Force Control of its nearest sheet (or the generator's line). */
-export function canonBodyAge(canon: CanonNpc, bby: number, lineForceControl: number): number {
-  const near = canon.anchors.filter((a) => a.levels['forceControl'] !== undefined).sort((a, b) => Math.abs(a.bby - bby) - Math.abs(b.bby - bby))[0];
-  return bodyAge(speciesDef(speciesTableId(canon.speciesId)), canonLivedAgeAt(canon, bby), near?.levels['forceControl'] ?? lineForceControl);
+/** A canon figure's body age at a date (D-472): its lived age, paced by its own lifespan (m9-lifespans, D-728; the same one that takes it off the board). */
+export function canonBodyAge(canon: CanonNpc, bby: number): number {
+  return bodyAge(speciesDef(speciesTableId(canon.speciesId)), canonLivedAgeAt(canon, bby), canonLifespanH(canon, bby));
 }
 
 /** The cap past a figure's sheet (D-503, D-504): from the sheet, or from when one sheeted in training becomes a full member. */
@@ -228,9 +227,9 @@ function canonDeps(canon: CanonNpc, today: number, asOfBby = -Infinity): CanonSt
     lineAt: (bby) => line(bby, canon.anchors.length === 0),
     growthAt: (bby) => Math.max(0, ...Object.entries(line(bby, false)).filter(([k]) => FORM_IDS.includes(k) || k === def.main).map(([, v]) => v)),
     livedAgeAt: (bby) => canonLivedAgeAt(canon, bby),
-    retentionAt: (stat, bby) => (isPhysicalStat(stat) ? 1 - ageLoss(stat, canonBodyAge(canon, bby, line(bby, false)['forceControl'] ?? 0)) : 1),
+    retentionAt: (stat, bby) => (isPhysicalStat(stat) ? 1 - ageLoss(stat, canonBodyAge(canon, bby)) : 1),
     // An immortal's body is held at its prime (D-494).
-    capAt: (stat, bby) => (isPhysicalStat(stat) ? bodyCapAt(creationSpecies(canon.speciesId), stat, canon.fixed ? PRIME_H : canonBodyAge(canon, bby, line(bby, false)['forceControl'] ?? 0)) : null),
+    capAt: (stat, bby) => (isPhysicalStat(stat) ? bodyCapAt(creationSpecies(canon.speciesId), stat, canon.fixed ? PRIME_H : canonBodyAge(canon, bby)) : null),
   };
 }
 

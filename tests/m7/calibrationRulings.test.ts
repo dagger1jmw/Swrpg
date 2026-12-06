@@ -208,7 +208,7 @@ describe('the stat scale (D-423, revised by D-429)', () => {
         // The figure's own best form is its best.
         const own = Object.keys(a.levels).filter((k) => FORM_IDS.includes(k) && k !== 'jarKai');
         if (own.length) expect(Math.max(...own.map((k) => now[k]!)), n.canonId).toBe(Math.max(...FORM_IDS.filter((k) => k !== 'jarKai').map((k) => now[k] ?? 0)));
-        if (!n.fixed) for (const k of ['strength', 'agility', 'endurance'] as const) expect(now[k]!, `${n.canonId} ${k}`).toBeLessThanOrEqual(Math.max(bare[k] ?? 0, bodyCapAt(speciesTableId(n.speciesId), k, canonBodyAge(n, a.bby, 0))) + 1e-6);
+        if (!n.fixed) for (const k of ['strength', 'agility', 'endurance'] as const) expect(now[k]!, `${n.canonId} ${k}`).toBeLessThanOrEqual(Math.max(bare[k] ?? 0, bodyCapAt(speciesTableId(n.speciesId), k, canonBodyAge(n, a.bby))) + 1e-6);
       }
     }
   });

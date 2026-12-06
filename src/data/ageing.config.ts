@@ -2,8 +2,9 @@
 // for Jared to rule on. Ages are Human-equivalent (h): adult 18, prime 30, the end of a full life 100, for every species.
 import type { PhysicalStat } from './skills';
 
-/** Human-equivalent prime: the body's peak, and the age the decline and the Force's stretch count from. */
+/** Human-equivalent prime: the body's peak, and the age the decline and the lifespan's stretch count from. */
 export const PRIME_H = 30;
+/** The anchor lifespan: a body reads its own age for a life of 100 (m9-lifespans: the average Human lives about 110). */
 export const FULL_LIFE_H = 100;
 
 /**
@@ -38,21 +39,8 @@ export const BODY_DECLINE: Readonly<Record<PhysicalStat, readonly (readonly [num
   ],
 };
 
-/**
- * Force Control stretches the years after prime: the Human-equivalent years added to the span from prime to 100. The top figure makes a
- * Master of very high Control reach the body of 100 at about 130 (Jared, 5 Dec 2026, m9-npc-force4, D-727: in Legends the Force adds
- * several decades, not a doubled lifespan; the old top of +100, "up to 200", is overruled: the lore file's line,
- * SW_Species_OldRepublic_Part1 Human, cites the New Essential Guide). The old curve's shape, scaled by 0.3. It delays age; it never stops it.
- */
-export const FORCE_EXTENSION: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [20, 0.3],
-  [40, 2.4],
-  [60, 6.6],
-  [80, 13.5],
-  [100, 24],
-  [110, 30],
-];
+// FORCE_EXTENSION (D-472, D-727) is gone (m9-lifespans, D-728): the body's years after prime stretch with each character's own
+// lifespan (data/lifespan.config.ts, engine/lifespan.ts; engine/ageing.ts bodyAgeFromH).
 
 /** Training a stat this many hours a year counts as full training; full training keeps this share of each year's loss away. */
 export const AGE_TRAINING = { fullHoursPerYear: 150, keeps: 0.4 } as const;

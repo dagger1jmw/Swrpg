@@ -27,6 +27,8 @@ import { levelExact, levelWithNatural, xpForLevel } from '../../engine/curve';
 import { isFloorStat, skillLevel } from '../../engine/statFloor';
 import { trackedSenseXp } from '../../engine/forceSense';
 import { ageLoss, bodyAgeFromH } from '../../engine/ageing';
+import { forceScore, lifespanH, lifestyleOf } from '../../engine/lifespan';
+import { FULL_LIFE_H } from '../../data/ageing.config';
 import { ageFromTraining, bodyCapAt, humanEquivalentAge, naturalLevel, speciesLearning, trainingAge, trainingAgeFactor, trainingIntegral } from '../../engine/species';
 import { crossTalentMult, isForceXpSkill, isOutsideForce, talentMult, type Talents } from '../../engine/speed';
 import { countCost, countFromTier, countTier, forceCeiling, isCeiledSkill } from '../../engine/midichlorians';
@@ -67,6 +69,8 @@ export interface CreationInput {
   dominantHand: 'left' | 'right';
   /** Keep an unreachable rank as a logged story exception (a battlefield promotion). */
   storyException?: boolean;
+  /** The seed an NPC's lifespan is drawn from (m9-lifespans, D-728): the generator's seed. Absent: the name. */
+  lifeSeed?: string;
   /** Per-skill pace variance (NPC generation, npc-generation §1: exp(N(0, 0.12))); off for player characters. */
   variance?: ((skillId: string) => number) | undefined;
   /** NPC generation: the line under a canon figure whose sheet has its Willpower (D-499: sheeted figures are unaffected). */
@@ -486,7 +490,9 @@ export function computeCreation(input: CreationInput): CreationResult {
   if (input.npc && !input.sheeted) for (const id of Object.keys(levels)) levels[id] = levels[id]! + lifeExperience(species, id, levels[id]!, age);
   // An NPC's body past its prime (D-472), under its species' ceilings (D-474); a player's ageing is the progression feature's (its selectors take it off).
   if (input.npc) {
-    const body = bodyAgeFromH(Math.min(LONG_LIFE.maxHumanAge, humanEquivalentAge(species, age)), levels['forceControl'] ?? 0, species.lifespanIncludesForce === true);
+    // Its own lifespan (m9-lifespans, D-728): seeded by the NPC's seed, its class by archetype, the Force bonus from the levels built here.
+    const life = species.lifespanIncludesForce ? FULL_LIFE_H : lifespanH(input.lifeSeed ?? input.name, lifestyleOf(input.path, input.archetype, input.rank), forceScore(levels['forceControl'] ?? 0, levels['meditation']));
+    const body = bodyAgeFromH(Math.min(life, humanEquivalentAge(species, age)), life);
     for (const stat of PHYSICAL_STATS) if (levels[stat]) levels[stat] = Math.min(levels[stat] * (1 - ageLoss(stat, body)), bodyCapAt(species.id, stat, body));
   }
 

@@ -38,6 +38,10 @@ const LUKE: CanonNpc = {
     { role: 'jediMaster', title: 'Jedi Master', fromBby: -11, toBby: -36, source: 'SW_Characters_14: founds the Praxeum, Jedi Master and head of the Order (c. 11 ABY)' },
     { role: 'jediMaster', title: 'Grand Master', fromBby: -36, source: 'SW_Characters_15: formally Grand Master from 36 ABY' },
   ],
+  // The lore window for his death (m9-lifespans, D-728): alive at Crucible (about 45 ABY), a Force spirit by Legacy. SW_Characters_18 shows
+  // him only as a Force ghost guiding Cade, "~130 years on", with no date of its own; 137 ABY is the commonly cited date (Jared).
+  status: [{ kind: 'active', fromBby: -45, toBby: -45, note: 'alive and fighting at Crucible', source: 'Crucible (Legends, about 45 ABY; Jared, m9-lifespans)', estimate: true }],
+  forceSpirit: { fromBby: -137, source: 'SW_Characters_18_LegacyEra: a Force ghost guiding Cade (the era from 130 ABY); 137 ABY, the commonly cited date (Jared, m9-lifespans)' },
   anchors: [
     {
       bby: -4,

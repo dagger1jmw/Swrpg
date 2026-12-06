@@ -113,6 +113,11 @@ export interface CanonNpc extends CanonTimeline {
   birthSource: YearSource;
   deathBby?: number;
   deathSource?: YearSource;
+  /**
+   * The first date the lore shows the figure only as a Force spirit, with no death on record (m9-lifespans, D-728): they let go and became
+   * one with the Force, leaving no body, by then at the latest. Rare, secret knowledge in Legends; only a figure the lore shows so.
+   */
+  forceSpirit?: { fromBby: number; source: string };
   /** Stat anchors, oldest first; none = the generator builds the line from archetype and rank (D-414). */
   anchors: readonly StatAnchor[];
   /**

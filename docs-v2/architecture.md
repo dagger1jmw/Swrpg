@@ -1143,6 +1143,9 @@ The clock and the module contract come first, before any feature.
   - *Design backlog (not now, D-377):* consider letting the player become the leader figure in the KOTFE/KOTET era (the
     Outlander / Alliance Commander role), possibly in place of the canon Outlander. Undecided; it needs its own design
     pass.
+  - *Design backlog (not now, D-728):* the player learning to become one with the Force (to pass without a body and linger as a
+    Force spirit): rare, secret knowledge in Legends, found by a few Jedi alone or taught (Qui-Gon to Yoda and Obi-Wan). Not built;
+    only a canon figure the lore shows as a Force spirit passes that way (Luke).
   - *Career paths (candidates, nothing decided):* the Game notes paths: a Sith PC through a Sphere's pyramid to the
     Council; non-Sith Imperial careers; Jedi, Republic and SIS careers.
 - **M7 start locations: Coruscant and the Temple (Jared, 2026-11-21, lore batch 8; D-364, D-365; lore:

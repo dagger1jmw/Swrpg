@@ -58,29 +58,37 @@ export function expectWithin4x(r: LifeResult): void {
 
 /**
  * Luke's two late-life gates (Jared, D-474), from the years' tracked levels (index i = age startAge + i + 1). The body: his
- * Strength, Agility and Endurance (the stat as his body holds it, without the Force boost) have each peaked by 68 and are
- * falling, slowly (at most 5% off the peak at 75). The Force: every Force skill he trains is still rising at his last
- * appearance (63, Fate of the Jedi); no upper bound. "Peaked by 68 and falling" is read with a tolerance (Jared, 27 Nov 2026,
- * m9-tune3 item 4, D-577): no level after 68 more than `peakTolerance` above the level at 68 (his late body curve is flat to a few
- * hundredths of a level, so the peak's year alone moves with noise). A stat that peaked earlier (Strength at 53) passes as before.
+ * Strength, Agility and Endurance (the stat as his body holds it, without the Force boost) have each peaked by 68, and at 64 each is at
+ * most 5% below its peak (m9-lifespans, D-728, re-anchoring D-577 to the lore: Legends shows him fighting at his best at 63-64, Crucible
+ * and Fate of the Jedi, about 44-45 ABY; his death date is unknown, so nothing tests when he dies). "Peaked by 68" is read with a
+ * tolerance (Jared, 27 Nov 2026, m9-tune3 item 4, D-577): no level after 68 more than `peakTolerance` above the level at 68. At 75 his
+ * figures are reported (`at75`, the old "at most 5% off the peak at 75", D-474) and not gated, unless `keep75` is set. The Force: every
+ * Force skill he trains is still rising at his last appearance (63, Fate of the Jedi); no upper bound.
  */
 export const LUKE_BODY = ['body:strength', 'body:agility', 'body:endurance'] as const;
 export const LUKE_FORCE = ['forceControl', 'forceSense', 'forceSpeed'] as const;
-export const LUKE_AGES = { bodyBy: 68, force: 63, slowAt: 75, slowLoss: 0.05, peakTolerance: 0.05 } as const;
-export function lukeLateLife(levelsByYear: readonly Readonly<Record<string, number>>[], startAge: number): { peaks: Record<string, number>; body: boolean; force: boolean } {
+export const LUKE_AGES = { bodyBy: 68, best: 64, bestLoss: 0.05, force: 63, slowAt: 75, slowLoss: 0.05, peakTolerance: 0.05, keep75: false } as const;
+export function lukeLateLife(levelsByYear: readonly Readonly<Record<string, number>>[], startAge: number): { peaks: Record<string, number>; offAt64: Record<string, number>; offAt75: Record<string, number>; body: boolean; slow75: boolean; force: boolean } {
   const at = (k: string, age: number): number => levelsByYear[age - startAge - 1]![k]!;
   const peaks: Record<string, number> = {};
+  const offAt64: Record<string, number> = {};
+  const offAt75: Record<string, number> = {};
   let body = true;
+  let slow75 = true;
   for (const k of LUKE_BODY) {
     const row = levelsByYear.map((o) => o[k]!);
     const peak = Math.max(...row);
     peaks[k] = startAge + row.indexOf(peak) + 1;
+    offAt64[k] = 1 - at(k, LUKE_AGES.best) / peak;
+    offAt75[k] = 1 - at(k, LUKE_AGES.slowAt) / peak;
     const by = at(k, LUKE_AGES.bodyBy);
     const later = Math.max(...row.slice(LUKE_AGES.bodyBy - startAge));
-    if (later > by + LUKE_AGES.peakTolerance || at(k, LUKE_AGES.slowAt) < peak * (1 - LUKE_AGES.slowLoss)) body = false;
+    if (later > by + LUKE_AGES.peakTolerance || offAt64[k]! > LUKE_AGES.bestLoss) body = false;
+    if (offAt75[k]! > LUKE_AGES.slowLoss) slow75 = false;
   }
+  if (LUKE_AGES.keep75 && !slow75) body = false;
   const force = LUKE_FORCE.every((k) => at(k, LUKE_AGES.force) > at(k, LUKE_AGES.force - 1));
-  return { peaks, body, force };
+  return { peaks, offAt64, offAt75, body, slow75, force };
 }
 
 /** Combat share of the main specialty's XP per training year (index = years since the start). */

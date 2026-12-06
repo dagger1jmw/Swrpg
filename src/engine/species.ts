@@ -74,8 +74,8 @@ export function bodyCapAt(speciesId: string, stat: PhysicalStat, body: number): 
   return grown * (1 - bodyDecline(stat, body));
 }
 
-/** Body cap for a physical stat at an age, with the Force Control that slows the body's ageing. */
-export const bodyCap = (speciesId: string, stat: PhysicalStat, age: number, forceControl = 0): number => bodyCapAt(speciesId, stat, bodyAge(speciesDef(speciesId), age, forceControl));
+/** Body cap for a physical stat at an age, with the lifespan (Human-equivalent; the anchor 100 by default) that paces the body's ageing (D-728). */
+export const bodyCap = (speciesId: string, stat: PhysicalStat, age: number, lifespanH = FULL_LIFE_H): number => bodyCapAt(speciesId, stat, bodyAge(speciesDef(speciesId), age, lifespanH));
 
 /** Natural baseline (progression-numbers §11a): physical 0.5 x body cap (its peak from prime on: the age loss is taken off the level, D-472), Willpower, Intelligence and Charisma by the training age (D-427, D-474), others 0. */
 export function naturalLevel(skillId: string, speciesId: string, age: number): number {

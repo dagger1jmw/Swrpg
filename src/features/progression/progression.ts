@@ -112,7 +112,7 @@ export const progressionSliceSchema = z.object({
   lastReviewDay: z.number().int().nullable(),
   /** The body past its prime (D-472): the oldest body age reached and the share of each physical stat lost. Absent or null = not yet tracked. */
   ageing: z
-    .object({ bodyAge: z.number().min(0), loss: z.object({ strength: z.number().min(0).max(1), agility: z.number().min(0).max(1), endurance: z.number().min(0).max(1) }) })
+    .object({ bodyAge: z.number().min(0), loss: z.object({ strength: z.number().min(0).max(1), agility: z.number().min(0).max(1), endurance: z.number().min(0).max(1) }), lifeForce: z.number().min(0).optional() })
     .nullable()
     .optional(),
   /** Melee styles held (m8-skills, D-513): proficiency 0-1, its peak and the last day used (engine/martialStyles). */

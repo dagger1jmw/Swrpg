@@ -8,7 +8,17 @@ import type { CanonSpan, RankSpan, StatusKind, StatusSpan } from '../data/canon/
 import type { FactionId, NpcRole } from '../data/entities.config';
 import { ROLE_MIN_AGE } from '../data/npcGen.config';
 import { CANON_PLACEMENTS, type CanonPlacement } from '../data/canonPlacements';
-import { FORCE_EXTENSION, FULL_LIFE_H } from '../data/ageing.config';
+import { FULL_LIFE_H } from '../data/ageing.config';
+import { ARCHETYPE_CLASS, ELITE_TITLES, FORCE_MAX_H, ROLE_CLASS } from '../data/lifespan.config';
+import { forceScore, lifespanH, type Lifestyle } from './lifespan';
+
+/** A record past any natural life keeps this many Human-equivalent years past its end (Khem Val; as built, D-727). */
+const PAST_RECORD_H = 30;
+/**
+ * The Force score of a canon Force user with no Force Control on any sheet (m9-lifespans; invented, near the generator's measured medians:
+ * Padawans 24 at 16 and 42 at 30, Knights 39-48, Masters 48-54, acolytes 25-49): by the highest Force role on the record.
+ */
+const CANON_ROLE_FORCE: Readonly<Partial<Record<string, number>>> = { initiate: 10, padawan: 30, sithAcolyte: 35, darkJedi: 45, inquisitor: 45, jediKnight: 45, sithLord: 50, jediMaster: 55 };
 import { humanEquivalentAge, SPECIES_BY_ID, speciesTableId } from '../data/species';
 
 /** Campaign calendar year (negative = BBY) to BBY. */
@@ -89,12 +99,6 @@ export function canonLivedAgeAt(n: CanonNpc, bby: number): number {
   return Math.max(0, canonAgeAt(n, bby) - canonStasisYears(n, bby));
 }
 
-/**
- * The longest life the game allows (m9-npc-force3 item 3; numbers m9-npc-force4, D-727): a full life (Human-equivalent FULL_LIFE_H, 100)
- * for one outside the Force; a Force user adds FORCE_EXTENSION's top (+30: about 130, "several decades"). On the figure's own species
- * scale; a species whose lifespan already holds the Force (Yoda's) gets 100.
- */
-const FORCE_STRETCH_H = FORCE_EXTENSION[FORCE_EXTENSION.length - 1]![1];
 const FORCE_ROLES: readonly string[] = ['initiate', 'padawan', 'jediKnight', 'jediMaster', 'darkJedi', 'sithAcolyte', 'sithLord'];
 
 /** A canon Force user: a Jedi or Sith archetype, or a Force role held on the record. */
@@ -111,21 +115,71 @@ export function canonLastRecordBby(n: CanonNpc): number {
 }
 
 /**
- * A figure with no death on record is gone once past both the end of their record and the longest life (m9-npc-force3 item 3): the
- * lore stops following most figures long before they die, and an open death left them on the board for ever (Parkanas Tark, born
- * 3681 BBY, record to 3644: a free Sith Lord at 3,659 in the Clone Wars). While the record still follows a figure, the lore's word
- * stands, however long the life (Vitiate; Khem Val out of stasis), and one the record already shows past the longest life keeps the
- * Force's stretch (30 Human-equivalent years) past the record's end. Lived age counts (stasis years do not age the body); droids never age.
+ * How a canon figure lives (m9-lifespans items 2-3), from the record: a Jedi rank at any time (a former Jedi raised in the Temple too)
+ * takes the Jedi lifestyle; a senator, a Sith Lord, a crime lord or an admiral is elite; a smuggler, bounty hunter, criminal, Mandalorian
+ * or one of the underworld is frontier; everyone else ordinary.
  */
-export function pastLifeEnd(n: CanonNpc, bby: number): boolean {
-  const last = canonLastRecordBby(n);
-  // A droid does not age (T7-O1).
-  if (bby >= last || n.speciesId === 'droid') return false;
+export function canonLifestyle(n: CanonNpc): Lifestyle {
+  if (n.ranks.some((r) => JEDI_ROLES.includes(r.role))) return 'jedi';
+  if (ARCHETYPE_CLASS[n.archetype] === 'elite' || n.ranks.some((r) => ROLE_CLASS[r.role] === 'elite' || ELITE_TITLES.test(r.title))) return 'elite';
+  if (ARCHETYPE_CLASS[n.archetype] === 'frontier' || n.faction === 'underworld' || n.faction === 'mandalorians' || n.ranks.some((r) => ROLE_CLASS[r.role] === 'frontier')) return 'frontier';
+  return 'ordinary';
+}
+
+/**
+ * A canon figure's Force score by `bby` (m9-lifespans items 4-5): the highest on its sheets up to that date (only ever upward), else
+ * its first sheet's; one with no Force Control on any sheet reads the generator's typical score for its highest Force role, or 0.
+ */
+export function canonForceScore(n: CanonNpc, bby: number = -Infinity): number {
+  const sheets = n.anchors.filter((a) => a.levels['forceControl'] !== undefined);
+  if (!sheets.length) return Math.max(0, ...n.ranks.map((r) => CANON_ROLE_FORCE[r.role] ?? 0));
+  const by = sheets.filter((a) => a.bby >= bby);
+  const pick = by.length ? by : [sheets.reduce((x, y) => (y.bby > x.bby ? y : x))];
+  return Math.max(...pick.map((a) => forceScore(a.levels['forceControl']!, a.levels['meditation'])));
+}
+
+/** A canon figure's lifespan, Human-equivalent years (m9-lifespans): seeded by the canon id; a species whose lifespan holds the Force (Yoda's) reads the anchor. */
+export function canonLifespanH(n: CanonNpc, bby: number = -Infinity): number {
   const species = SPECIES_BY_ID.get(speciesTableId(n.speciesId)) ?? SPECIES_BY_ID.get('human')!;
-  const end = FULL_LIFE_H + (species.lifespanIncludesForce || !canonForceUser(n) ? 0 : FORCE_STRETCH_H);
+  return species.lifespanIncludesForce ? FULL_LIFE_H : lifespanH(n.canonId, canonLifestyle(n), canonForceScore(n, bby));
+}
+
+/**
+ * Where a figure with no death on record stands against their own lifespan at `bby` (m9-lifespans item 6): null while alive. Inside the
+ * lore window: never gone before the last date the record shows them alive, and gone from the first date it shows them only as a Force
+ * spirit. A record that shows a life past any natural one (past FORCE_MAX_H, Human-equivalent: Khem Val, kept alive by other means) keeps
+ * PAST_RECORD_H years past the record's end, as built; one merely past its own drawn lifespan is clamped to the record's end. Lived age
+ * counts (stasis years do not age the body); droids never age; Vitiate's record still follows him.
+ */
+export function canonLifeEnd(n: CanonNpc, bby: number): 'forceSpirit' | 'oldAge' | null {
+  if (n.deathBby !== undefined || n.speciesId === 'droid') return null;
+  const last = canonLastRecordBby(n);
+  if (bby >= last) return null;
+  if (n.forceSpirit && bby <= n.forceSpirit.fromBby) return 'forceSpirit';
+  const species = SPECIES_BY_ID.get(speciesTableId(n.speciesId)) ?? SPECIES_BY_ID.get('human')!;
+  const life = canonLifespanH(n, bby);
   const atRecord = humanEquivalentAge(species, canonLivedAgeAt(n, last));
-  const bound = atRecord > end ? atRecord + FORCE_STRETCH_H : end;
-  return humanEquivalentAge(species, canonLivedAgeAt(n, bby)) > bound;
+  const bound = atRecord > FORCE_MAX_H ? atRecord + PAST_RECORD_H : Math.max(life, atRecord);
+  if (humanEquivalentAge(species, canonLivedAgeAt(n, bby)) <= bound) return null;
+  return n.forceSpirit ? 'forceSpirit' : 'oldAge';
+}
+
+/**
+ * A figure with no death on record is gone once past their own lifespan (m9-lifespans, D-728; was m9-npc-force3's fixed 100 / 130): the
+ * lore stops following most figures long before they die, and an open death left them on the board for ever.
+ */
+export const pastLifeEnd = (n: CanonNpc, bby: number): boolean => canonLifeEnd(n, bby) !== null;
+
+/**
+ * How a figure with no death on record left, in the words the news reaches the player in (m9-lifespans item 6), or null: quietly, of old
+ * age, off-screen (a Jedi's body given to the pyre); or, for a figure the lore shows as a Force spirit, by letting go and becoming one
+ * with the Force, leaving no body.
+ */
+export function canonDepartureWords(n: CanonNpc, bby: number): string | null {
+  const end = canonLifeEnd(n, bby);
+  if (end === 'forceSpirit') return 'gone: let go and became one with the Force, leaving no body; seen since only as a Force spirit';
+  if (end === 'oldAge') return canonLifestyle(n) === 'jedi' ? 'dead: died quietly of old age; the body was given to the pyre' : 'dead: died quietly of old age';
+  return null;
 }
 
 export type Absence = 'unborn' | 'dead' | 'unavailable' | 'tooYoung';

@@ -1,24 +1,26 @@
-// Ageing (species.md section 1; D-472): body age, the physical decline after prime, the Force's stretch of it. Pure.
-import { AGE_TRAINING, ASSUMED_TRAINING, BODY_DECLINE, FORCE_EXTENSION, FULL_LIFE_H, PRIME_H } from '../data/ageing.config';
+// Ageing (species.md section 1; D-472; m9-lifespans, D-728): body age, the physical decline after prime, stretched by each
+// character's own lifespan. Pure.
+import { AGE_TRAINING, ASSUMED_TRAINING, BODY_DECLINE, FULL_LIFE_H, PRIME_H } from '../data/ageing.config';
 import { PHYSICAL_STATS, type PhysicalStat } from '../data/skills';
 import { humanEquivalentAge, type SpeciesDef } from '../data/species';
 import { interp } from './interp';
 
 export const isPhysicalStat = (id: string): id is PhysicalStat => (PHYSICAL_STATS as readonly string[]).includes(id);
 
-/** The Human-equivalent years Force Control adds to the span after prime. */
-export const forceExtension = (forceControl: number): number => interp(FORCE_EXTENSION, forceControl);
-
-/** Body age = prime + (h - prime) x (normal decline span / extended decline span); the years up to prime never stretch. */
-export function bodyAgeFromH(h: number, forceControl: number, lifespanIncludesForce = false): number {
+/**
+ * Body age (m9-lifespans item 6; replaces D-727's FORCE_EXTENSION): the years after prime stretch with the character's lifespan
+ * (Human-equivalent), so a body reaches the same state at the same share of a life: prime + (h - prime) x (100 - prime) / (lifespan -
+ * prime). A lifespan of 100 (the anchor) leaves body age = h; a Master who will live to 140 ages more slowly than a labourer who will
+ * live to 100. The years up to prime never stretch: decline starts at 30 for everyone.
+ */
+export function bodyAgeFromH(h: number, lifespanH: number = FULL_LIFE_H): number {
   if (h <= PRIME_H) return h;
-  const span = FULL_LIFE_H - PRIME_H;
-  return PRIME_H + ((h - PRIME_H) * span) / (span + (lifespanIncludesForce ? 0 : forceExtension(forceControl)));
+  return PRIME_H + ((h - PRIME_H) * (FULL_LIFE_H - PRIME_H)) / Math.max(1, lifespanH - PRIME_H);
 }
 
-/** A character's body age (Human-equivalent) at an age, with its Force Control. */
-export const bodyAge = (species: SpeciesDef, age: number, forceControl: number): number =>
-  bodyAgeFromH(humanEquivalentAge(species, age), forceControl, species.lifespanIncludesForce === true);
+/** A character's body age (Human-equivalent) at an age, with its lifespan (Human-equivalent). A species whose lifespan holds the Force (Yoda's) reads the anchor. */
+export const bodyAge = (species: SpeciesDef, age: number, lifespanH: number = FULL_LIFE_H): number =>
+  bodyAgeFromH(humanEquivalentAge(species, age), species.lifespanIncludesForce === true ? FULL_LIFE_H : lifespanH);
 
 /** The share of the peak the body itself has lost (0 up to prime). */
 export const bodyDecline = (stat: PhysicalStat, body: number): number => interp(BODY_DECLINE[stat], body);
@@ -30,8 +32,10 @@ const lossKept = (share: number): number => 1 - AGE_TRAINING.keeps * Math.min(1,
 export const ageLoss = (stat: PhysicalStat, body: number, share: number = ASSUMED_TRAINING): number => bodyDecline(stat, body) * lossKept(share);
 
 export interface Ageing {
-  /** The oldest body age reached: gaining Force Control later slows ageing, it never undoes it. */
+  /** The oldest body age reached: a longer lifespan later slows ageing, it never undoes it. */
   bodyAge: number;
+  /** The highest Force score reached (m9-lifespans item 5): the lifespan is recomputed from it, only ever upward. */
+  lifeForce?: number | undefined;
   loss: Readonly<Record<PhysicalStat, number>>;
 }
 
@@ -41,14 +45,18 @@ export const assumedAgeing = (body: number): Ageing => ({
   loss: { strength: ageLoss('strength', body), agility: ageLoss('agility', body), endurance: ageLoss('endurance', body) },
 });
 
-/** One day on: the loss grows with the body's decline, slowed by the last year's training of each stat, and never falls. */
-export function ageingStep(prev: Ageing, bodyNow: number, hoursPerYear: (stat: PhysicalStat) => number): Ageing {
+/**
+ * One day on: the loss grows with the body's decline, slowed by the last year's training of each stat, and never falls. The highest
+ * Force score reached is kept with it (m9-lifespans item 5).
+ */
+export function ageingStep(prev: Ageing, bodyNow: number, hoursPerYear: (stat: PhysicalStat) => number, lifeForce?: number): Ageing {
   const body = Math.max(prev.bodyAge, bodyNow);
-  if (body === prev.bodyAge) return prev;
+  const force = lifeForce === undefined ? prev.lifeForce : Math.max(prev.lifeForce ?? 0, lifeForce);
+  if (body === prev.bodyAge) return force === prev.lifeForce ? prev : { ...prev, lifeForce: force };
   const loss = { ...prev.loss };
   for (const s of PHYSICAL_STATS) {
     const d = bodyDecline(s, body) - bodyDecline(s, prev.bodyAge);
     if (d > 0) loss[s] = Math.min(1, loss[s] + d * lossKept(hoursPerYear(s) / AGE_TRAINING.fullHoursPerYear));
   }
-  return { bodyAge: body, loss };
+  return { bodyAge: body, loss, ...(force !== undefined ? { lifeForce: force } : {}) };
 }

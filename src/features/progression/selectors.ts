@@ -10,6 +10,8 @@ import { capacities, type Capacities } from '../../engine/fatigue';
 import { lastingPenalty, type LastingInjury } from '../../engine/lasting';
 import { CAPACITY_ENDURANCE_KINDS } from '../../data/health.config';
 import { assumedAgeing, bodyAge, type Ageing } from '../../engine/ageing';
+import { forceScore, lifeDraws, lifespan, lifestyleOf, type Lifespan, type Lifestyle } from '../../engine/lifespan';
+import { START_CLASS } from '../../data/lifespan.config';
 import { bodyCapAt, forceBoost, naturalLevel, physicalPerformance } from '../../engine/species';
 import { speciesDef, trainingAge } from '../../data/species';
 import { isTempleBasicsSkill, templeBasicsFloor } from '../../engine/templeBasics';
@@ -77,7 +79,16 @@ export function selectBodyAbilityLevel(s: GameState): number {
 
 export const selectForceBoost = (s: GameState): number => forceBoost(selectLevelExact(s, 'forceControl'), selectBodyAbilityLevel(s));
 /** The body age now (D-472): the species' age map, slowed after prime by Force Control. */
-export const selectBodyAgeNow = (s: GameState): number => bodyAge(speciesDef(selectSpeciesId(s)), selectExactAge(s), selectLevelExact(s, 'forceControl'));
+/** The Force score now (m9-lifespans item 4): 0.6 Force Control + 0.4 Meditation. */
+export const selectForceScoreNow = (s: GameState): number => forceScore(selectLevelExact(s, 'forceControl'), selectLevelExact(s, 'meditation'));
+/** How the character lives (m9-lifespans items 2-3): the start option's class or the Jedi lifestyle, else by path and archetype. */
+export function selectLifestyle(s: GameState): Lifestyle {
+  const c = s.character;
+  return (c.start ? START_CLASS[c.start.optionId] : undefined) ?? lifestyleOf(c.path, c.archetype);
+}
+/** The character's lifespan, Human-equivalent years (m9-lifespans item 5): seeded by the id; the Force part from the highest score reached. */
+export const selectLifespan = (s: GameState): Lifespan => lifespan(lifeDraws(s.character.id), selectLifestyle(s), Math.max(s.progression.ageing?.lifeForce ?? 0, selectForceScoreNow(s)));
+export const selectBodyAgeNow = (s: GameState): number => bodyAge(speciesDef(selectSpeciesId(s)), selectExactAge(s), selectLifespan(s).h);
 /** The body's ageing: the tracked record, or the one a life before play leaves. */
 export const selectAgeing = (s: GameState): Ageing => s.progression.ageing ?? assumedAgeing(selectBodyAgeNow(s));
 export const selectBodyCap = (s: GameState, stat: PhysicalStat): number => bodyCapAt(selectSpeciesId(s), stat, selectAgeing(s).bodyAge);

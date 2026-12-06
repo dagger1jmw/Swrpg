@@ -4,6 +4,7 @@
 // (a late start at 19, interrupted training), not raw potential. Not to be "fixed" by moving the profile to its design count.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runLifetime, type LifeResult } from '../support/lifetime';
+import { selectLifespan, selectLifestyle } from '../../src/features/progression/selectors';
 import { LUKE_AGES, LUKE_BODY, LUKE_FORCE, expectMilestones, expectNotFasterThanAnakin, expectWithin4x, lukeLateLife } from './checks';
 import { LUKE, TARGETS, gated } from './profiles';
 
@@ -28,9 +29,11 @@ describe('Luke lifetime (70 years)', () => {
   });
   // D-474 (Jared): two gates in place of "effective physical performance peaks at 58-68". Fate of the Jedi is his last
   // appearance, so nothing caps his growth in the Force, but his body declines.
-  it(`the body: Strength, Agility and Endurance have each peaked by 68 (within ${LUKE_AGES.peakTolerance} of the peak, D-577) and are slowly declining`, () => {
+  it(`the body: Strength, Agility and Endurance have each peaked by 68 (within ${LUKE_AGES.peakTolerance}, D-577) and are at most 5% below the peak at 64 (D-728)`, () => {
     const l = lukeLateLife(r.levelsByYear, r.startAge);
-    expect(l.body, JSON.stringify(l.peaks)).toBe(true);
+    const life = selectLifespan(r.state);
+    console.info(`[report luke body] lifespan at the end (age ${r.startAge + 70}) ${life.h.toFixed(1)} (${selectLifestyle(r.state)}: base ${life.base.toFixed(1)}, term ${life.term}, Force ${life.force.toFixed(1)}) peaks ${JSON.stringify(l.peaks)} off the peak at 64 ${JSON.stringify(l.offAt64)} at 75 ${JSON.stringify(l.offAt75)} (75 within 5%: ${l.slow75}) levels at 64 ${JSON.stringify(LUKE_BODY.map((k) => r.levelsByYear[64 - r.startAge - 1]![k]))} at 75 ${JSON.stringify(LUKE_BODY.map((k) => r.levelsByYear[75 - r.startAge - 1]![k]))}`);
+    expect(l.body, JSON.stringify(l)).toBe(true);
   });
   it('the Force: every Force skill he trains is still rising at his last appearance (63), with no upper bound', () => {
     expect(lukeLateLife(r.levelsByYear, r.startAge).force).toBe(true);

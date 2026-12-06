@@ -13,13 +13,25 @@ Every species reuses the Human tables, rescaled. No separate curve per species.
     the end of a full life (lifespan -> 100; the last line carries on past it).
     A prime the lore does not give sits at the same share of adult life as a Human's 30, which keeps
     the old straight line from maturity to lifespan. Only the Wookiee has one (adult 18, prime 200).
-  Body age b (D-472; src/engine/ageing.ts, src/data/ageing.config.ts, every number invented):
-    up to prime b = h; after it b = 30 + (h - 30) * 70 / (70 + extension(Force Control)).
-    extension: FC 0: 0 | 20: 0.3 | 40: 2.4 | 60: 6.6 | 80: 13.5 | 100: 24 | 110+: 30 Human-equivalent years
-    (the body of 100 at about 130: D-727, Jared, the Force adds several decades in Legends; was 100, the body of 100 at 200).
-    Yoda's species takes none: its 900 is a Jedi's lifespan already.
-  Canon figures with no death on record leave the board past their record's end and a Human-equivalent age of 100 outside the
-    Force, 130 for a Force user (D-726, D-727; engine/canonRoster.ts pastLifeEnd).
+  Lifespan L (D-728, m9-lifespans; src/engine/lifespan.ts, src/data/lifespan.config.ts; every number "about", to tune), in
+    Human-equivalent years (the species' lifespan stays the anchor 100; a Human who lives 110 lives 1.1 of it):
+    L = base + class term (or the Jedi term) + the elite's medical tail + the Force bonus, each draw seeded by the character's id.
+    base: a triangle 85 to 140 peaking at 105 (average 110). Class: elite +10, ordinary 0, frontier -5, slum -10; a Jedi +8 in its
+    place (no medicine). Medical tail: elite only, most none, some 140-160 still hale, near 300 at the extreme. Force bonus by the
+    Force score (0.6 Force Control + 0.4 Meditation): typical FC-score 0: 0 | 20: 2 | 40: 8 | 55: 15 | 70: 20 | 90: 23 | 110: 25,
+    plus a seeded long tail opening past a score of 60; no life without medicine passes 200. The player's and named NPCs' Force part
+    is recomputed from the highest score reached (only upward). Yoda's species reads the anchor: its 900 is a Jedi's lifespan already.
+    Class: the player's start option (data/lifespan.config START_CLASS), else path and archetype; a generated NPC's archetype (a
+    generated Sith Lord elite); a canon figure's record (a Jedi rank at any time: Jedi; senator, Sith Lord, admiral, crime lord:
+    elite; smuggler, bounty hunter, criminal, Mandalorian, underworld: frontier).
+  Body age b (D-472, D-728; src/engine/ageing.ts): up to prime b = h; after it b = 30 + (h - 30) * 70 / (L - 30), so the body
+    reaches the same state at the same share of a life (the body of 100 at L). Replaces FORCE_EXTENSION (D-727).
+    Narration reads a body past 80 as old.
+  Canon figures with no death on record leave the board past their own lifespan, inside the lore window: never before the last date
+    the record shows them alive, gone from the first date it shows them only as a Force spirit (forceSpirit; Luke, 137 ABY). A record
+    past any natural life (Human-equivalent 200: Khem Val, Scourge) keeps 30 past its end, as built (D-726, D-727, D-728;
+    engine/canonRoster.ts canonLifeEnd). They go quietly of old age off-screen (a Jedi to the pyre), or, for a Force spirit, by
+    becoming one with the Force, leaving no body; the narrator's board line says so.
   Decline after prime, as a share of the peak, read at b (slow at first, faster towards old age):
     Strength, Endurance  30-35: 0 | 45: 2.5% | 55: 7.5% | 65: 15% | 75: 27.5% | 85: 43.75% | 100: 68.75% | 120: 90%
     Agility              30: 0 | 35: 1% | 45: 4.5% | 55: 11% | 65: 20% | 75: 33% | 85: 50% | 100: 76.5% | 120: 93%
@@ -107,7 +119,7 @@ Every species reuses the Human tables, rescaled. No separate curve per species.
  4. Resist Aging halves h's advance past maturity and catches up at 2x after lapsing.
  5. No trait pushes a learning factor outside 0.9..1.1 or breaks the 4.0x pace clamp.
  6. Every species row has a lifespan, maturity, bodyScale and a source or "design" note.
- 7. D-472: the age map, the decline, the Force's stretch, training, NPCs (tests/m8/speciesAges.test.ts).
+ 7. D-472: the age map, the decline, the lifespan's stretch (D-728), training, NPCs (tests/m8/speciesAges.test.ts; tests/m9/lifespans.test.ts).
  8. D-473: traits sourced and in kind, body scales, ceilings, hide, hazards, the Force, exceptions
     (tests/m8/speciesTraits.test.ts).
  9. D-474: training in real years (a Wookiee of 200 by 182 of them), size out of Strength and Agility
