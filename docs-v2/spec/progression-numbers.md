@@ -186,16 +186,20 @@ CI (0-120; D-176, the limit of the (1 - CI/120) gains) per ability. Integration 
   In combat only: effective level = line + 0.5 * G
                   Force strain cost x (1 + 0.015 * G), max x2.0
                   misfire chance 0.3% * G, max 15%
-  CI gains per use, scaled by (1 - CI/120): sparring +0.1 (CI from sparring capped at 20) |
-    real skirmish +0.5 | serious duel +1 | life-or-death +2
+  CI gains once per fight on each track an ability was used on (D-726, m9-npc-force3 item 1; was per use), scaled by (1 - CI/120)
+    and by its share f(r): sparring +0.1 (CI from sparring capped at 20) | real skirmish +0.5 | serious duel +1 | life-or-death +2.
+    r = the player's actions using that ability against foes of that track / all the player's actions against foes of that track in the
+    fight (blade, Force, movement; a reflex counts as an action of the power it used); f(r) = 0.25 + 0.75 x min(1, r / 0.3). One use in
+    a long fight counts a quarter; 30% or more of the actions counts in full; spamming never counts past one full fight. The fight
+    summary shows each ability's share and what it counted (data/progression.config.ts CI_SHARE).
   Reference (Force Push level 70, CI 10): effective 52.5, strain x1.52, misfire 10.5%.
-    After 20 skirmish uses: CI 18.8, 56.9, x1.39, 7.9%. After 10 life-or-death uses: CI 27.0,
-    61.0, x1.27, 5.4%. After 60 serious-duel uses: CI 53.4, 70, x1.00, 0%.
+    After 20 skirmishes at a full share: CI 18.8, 56.9, x1.39, 7.9%. After 10 life-or-death fights: CI 27.0,
+    61.0, x1.27, 5.4%. After 60 serious duels: CI 53.4, 70, x1.00, 0%.
   Rank floor (D-725, m9-npc-force2 item 1): CI = max(floor, earned), the floor the baseline NPCs of the same rank carry (Padawan,
     acolyte, apprentice 10; Knight, Master, Lord 20; Initiate 0; read from the current rank). Gains go to the earned value (as the
     Charisma and Intelligence floors, D-713).
   Two tracks per ability (D-725, item 7): against Force users, and against everyone else (non-Force fighters, minions, beasts, droids).
-    A use counts toward its target's track; a Force user whose best defence against it (Force resistance, barrier or its own strength
+    A use counts toward its target's track (a fight's gain on a track by the share, above); a Force user whose best defence against it (Force resistance, barrier or its own strength
     in the power) is 25+ under the technique's level counts as everyone else. A fight uses the track of each action's target.
     Fading by fights: a track holds for 10 fights of its type with the ability unused on it, then fades (smoothstep) toward half its
     peak over the next 20 (a fight with any Force-user foe counts for the Force-user track, any other foe for the other; a spar a

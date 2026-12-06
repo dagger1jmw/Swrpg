@@ -130,6 +130,11 @@ export const fightSummarySchema = z.object({
   heldOff: z.array(z.object({ npcId: z.string(), length: z.enum(['brief', 'long']) })).optional(),
   /** The time the player's stand bought against a top or apex duelist (D-496), and what those who fled needed there. */
   hold: z.object({ npcId: z.string(), seconds: z.number().min(0), need: z.number(), setting: z.enum(HOLD_SETTINGS), enough: z.boolean() }).optional(),
+  /**
+   * Each combat Force ability's share of the player's actions on each CI track it was used on, and what it counted for combat integration
+   * (m9-npc-force3 item 1: once a fight, by share). Absent in older saves and fights with no Force use.
+   */
+  forceShares: z.array(z.object({ abilityId: z.string(), name: z.string(), track: z.enum(['force', 'other']), uses: z.number().int().min(0), actions: z.number().int().min(0), share: z.number().min(0).max(1), factor: z.number().min(0).max(1) })).optional(),
   /** The final duel state (the last turn's roll cards and narration). Engine-made. */
   duel: z.any().optional(),
   /** A sparring session's bouts and how it ended (D-168). */

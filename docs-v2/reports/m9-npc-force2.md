@@ -12,7 +12,7 @@ Follows docs-v2/reports/m9-npc-force.md (D-724). Decision D-725. Specs: progress
 | npm run sweep | 122 green, no issues (3,159 s, run alone; 10,380 fights); D-268 withdrawal 88 of 319 won (27.6%) |
 | Pooled duel win rate, existing patterns | 45.5% (m9-npc-force 45.7%; gate: within about 3) |
 | D-268 withdrawal | 88 of 319 won (27.6%; m9-npc-force 27.0%; gate 20-30%) |
-| Published | yes: rebuild pushed to main (see the Pages deploy line in the commit summary) |
+| Published | yes: commit 102f0c8 pushed to main; "Deploy to GitHub Pages" run 47596332333 succeeded (2026-12-06 02:04 UTC) |
 
 - **Measurement** (on demand, never in npm test or test:all), 8 shards in parallel: `tests/measure/npcForce.measure.ts` duels 23 s (3,240 fights: the 2,700 of m9-npc-force plus 540 forceMirror), withdraw 11 s, long 13 s, `arch` (new) 12-14 s, duels with NPC Force off 19 s; `tests/measure/npcForce2.measure.ts` (new) `created` 7 s, `tracks` 3 s. Same seeds as m9-npc-force; adding forceMirror leaves every existing fight's dice unchanged (seeds are per fight).
 - **New tests:** tests/m9/npcForce2.test.ts, 14 tests (items 1, 2, 7). Changed tests: see "Tests changed".

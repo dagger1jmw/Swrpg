@@ -42,6 +42,11 @@ import type { CiTrack } from './appliedExperience';
 /** The CI tracks as the log names them (m9-npc-force2 item 7g). */
 export const CI_TRACK_TEXT: Readonly<Record<CiTrack, string>> = { force: 'vs Force users', other: 'vs others' };
 
+/** A fight's Force shares in words (m9-npc-force3 item 1): "Force Push 34% of actions vs others (counts in full)". */
+export function forceShareText(xs: readonly { name: string; track: CiTrack; share: number; factor: number }[]): string {
+  return xs.map((x) => `${x.name} ${Math.round(x.share * 100)}% of actions ${CI_TRACK_TEXT[x.track]} (${x.factor >= 1 ? 'counts in full' : `counts x${x.factor.toFixed(2)}`})`).join('; ');
+}
+
 /** Integration line = 25 + CI; G = level - line (no penalty when G <= 0). */
 export const ciLine = (ci: number): number => 25 + ci;
 

@@ -8,7 +8,7 @@ import { rollLine, type BasicRoll } from '../engine/rolls';
 import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads';
 import { adaptationOf, patternText } from '../engine/sequence';
 import { READ } from '../data/adaptation.config';
-import { canThrowSaber, type ForceOutcome } from '../engine/combatForce';
+import { canThrowSaber, forceShareText, type ForceOutcome } from '../engine/combatForce';
 import { CARD_ONLY_NOTE, inCover, partText, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord } from '../engine/duel';
 import { bandsLine, heightAt, terrainLine } from '../engine/bands';
 import { selectActiveFight, selectFates, selectLastFight } from '../features/combat/selectors';
@@ -359,6 +359,8 @@ function renderSummary(c: CombatDraft, close: () => void): HTMLElement {
     if (s.injuries.length) rows.push(el('div', { class: 'hint', text: `Injuries: ${s.injuries.join('; ')}` }));
   } else rows.push(el('div', { text: `Fight over: ${endText(e.outcome, e.reason)}.` }));
   if (e.playerFate) rows.push(el('div', { class: 'hint', text: `The opponent's choice: ${FATE_WORDS[e.playerFate] ?? e.playerFate}` }));
+  // How the Force figured in the fighting (m9-npc-force3 item 1): each power's share of the actions, and what it counted toward integration.
+  if (e.forceShares?.length) rows.push(el('div', { class: 'hint', text: `The Force in this fight: ${forceShareText(e.forceShares)}.` }));
   rows.push(el('div', { class: 'hint', text: c.fighters.map((f) => `${f.name}: ${f.status}`).join(' · ') }));
   return el('div', { class: 'fight-summary' }, [...rows, el('div', { class: 'beat-row' }, [el('button', { class: 'small secondary', text: 'Close', on: { click: close } })])]);
 }

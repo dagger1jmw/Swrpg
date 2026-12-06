@@ -434,6 +434,13 @@ export const SPAR_CI_CAP = 20;
  * defence against it is at least `farBelow` under the technique's level counts toward the other track (Yoda disarming Ventress).
  */
 export const CI_TRACK = { holdFights: 10, fadeFights: 20, floorShare: 0.5, regrowFactor: 2, sparFight: 0.25, farBelow: 25 } as const;
+/**
+ * CI by share, once per fight (m9-npc-force3 item 1, Jared, 5 Dec 2026): integration is how much a power is part of the fighting, not
+ * how often it fired. Each combat ability gains once a fight on each track it was used on, the stakes' gain times
+ * f(r) = floor + (1 - floor) x min(1, r / full), r its share of the player's actions against foes of that track. One decisive use in a long
+ * fight still counts `floor`; a power making up `full` or more of the actions counts in full; spamming never counts past one full fight.
+ */
+export const CI_SHARE = { floor: 0.25, full: 0.3 } as const;
 /** Stronger by at least this many levels makes a lethal fight give the +10 E (combat-xp §3). */
 export const E_STRONGER_GAP = 5;
 export const DRILL_CEILING = {

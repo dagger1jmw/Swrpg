@@ -600,11 +600,12 @@ export function masterEvents(m: MasterCandidate, who: string, why = 'chose {who}
  * when none rolls), introduced and set at once, at the Padawan's side. Empty for anyone else or when a master is already set.
  * The masterSet is applied without padawanChosen: the rank is already Padawan and its start day stays.
  */
-export function creationMasterEvents(s: GameState): GameEvent[] {
+export function creationMasterEvents(s: GameState, exclude: readonly string[] = []): GameEvent[] {
   if (s.character.path !== 'jedi' || s.ranks.rank !== 'padawan' || s.ranks.masterId !== null) return [];
   const rng = seedRng(`${s.meta.campaignId}:creationMaster`);
-  const drawn = chooseMaster(s, null, rng, new Set(), { recordOnly: true, k: 0 });
-  const m = drawn.master ?? rollingMasters(s, null, new Set(), { recordOnly: true, k: 0 }).ranked[0]?.m ?? null;
+  const ex = new Set(exclude);
+  const drawn = chooseMaster(s, null, rng, ex, { recordOnly: true, k: 0 });
+  const m = drawn.master ?? rollingMasters(s, null, ex, { recordOnly: true, k: 0 }).ranked[0]?.m ?? null;
   if (!m) return [];
   return masterEvents(m, s.character.name, 'took {who} as a Padawan', true).filter((e) => e.type !== 'padawanChosen');
 }
@@ -641,10 +642,11 @@ export function sithStandInCandidates(s: GameState): { canonId: string; name: st
  * by the campaign, the character's archetype first), else a generated Lord of that order (the generator's count rule holds: no
  * generated count of 19,000+). Introduced, set as master (marked a stand-in) and at the apprentice's side.
  */
-export function creationSithMasterEvents(s: GameState): GameEvent[] {
+export function creationSithMasterEvents(s: GameState, exclude: readonly string[] = []): GameEvent[] {
   if (s.character.path !== 'sith' || s.ranks.rank !== 'apprentice' || s.ranks.masterId !== null) return [];
   const side = selectSide(s) ?? 'sithEmpire';
-  const all = sithStandInCandidates(s);
+  // A master refused at creation is passed over (m9-npc-force3 item 3): the next eligible one, else a generated Lord.
+  const all = sithStandInCandidates(s).filter((c) => !exclude.includes(c.name));
   const arch = selectCharacter(s).archetype;
   const fit = all.filter((c) => c.archetype === arch);
   const pool = fit.length ? fit : all;
@@ -657,8 +659,8 @@ export function creationSithMasterEvents(s: GameState): GameEvent[] {
     return [{ type: 'npcIntroduced', name: c.name, species: c.species, faction: side, role: 'sithLord', ageApprox: Math.round(c.age), description: `a Sith Lord who ${why}` }, { type: 'npcCanonLinked', npcRef: c.name, canonId: c.canonId }, ...set(c.name)];
   }
   const seed = `${s.meta.campaignId}:sithMaster:generated`;
-  const names = [...MASTER_NAMES_BY_SEX.male, ...MASTER_NAMES_BY_SEX.female];
-  const name = `Lord ${names[Math.floor(uniform(seed) * names.length)]!.split(' ').pop()}`;
+  const names = [...MASTER_NAMES_BY_SEX.male, ...MASTER_NAMES_BY_SEX.female].map((x) => `Lord ${x.split(' ').pop()}`).filter((x) => !exclude.includes(x));
+  const name = names[Math.floor(uniform(seed) * names.length)] ?? 'Lord Vaer';
   return [{ type: 'npcIntroduced', name, species: 'human', faction: side, role: 'sithLord', ageApprox: 35 + Math.floor(uniform(`${seed}:a`) * 25), description: `a Sith Lord who ${why}` }, ...set(name)];
 }
 

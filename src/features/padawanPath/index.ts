@@ -110,11 +110,13 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
   events: {
     /** Engine only, at creation (m9-playtest6 item 2, D-701): a character created as a Padawan gets the master who took them. */
     startMasterPicked: {
-      schema: z.object({ type: z.literal('startMasterPicked') }),
+      /** exclude: masters refused on an earlier try (m9-npc-force3 item 3): creation passes them over. */
+      schema: z.object({ type: z.literal('startMasterPicked'), exclude: z.array(z.string()).max(50).optional() }),
       sources: ['engine'],
-      handle: (slice, _e, ctx) => {
+      handle: (slice, e, ctx) => {
         // A Sith apprentice gets a stand-in master the same way (m9-adaptation H20).
-        const emit = [...creationMasterEvents(ctx.state), ...creationSithMasterEvents(ctx.state)];
+        const ex = (e['exclude'] as string[] | undefined) ?? [];
+        const emit = [...creationMasterEvents(ctx.state, ex), ...creationSithMasterEvents(ctx.state, ex)];
         return emit.length ? { slice, emit } : { slice };
       },
     },

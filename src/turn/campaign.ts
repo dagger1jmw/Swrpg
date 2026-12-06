@@ -302,9 +302,7 @@ export async function createCampaign(
   // A Padawan at creation has a master (m9-playtest6 item 2, D-701): picked by the normal selection rules, never left unset.
   // A Sith apprentice at creation has a stand-in master too (m9-adaptation H20).
   if ((cr?.path === 'jedi' && cr.rank === 'padawan') || (cr?.path === 'sith' && cr.rank === 'apprentice')) {
-    const r = applyEvents(registry, state, [{ type: 'startMasterPicked' }], { source: 'engine' });
-    if (r.rejected.length) throw new Error(`The master could not be set: ${r.rejected.map((x) => x.reason).join('; ')}`);
-    state = r.state;
+    state = pickStartMaster(registry, state);
   }
   // A Jedi created as a Knight or Master brings the standing of a life before play (m9-distances H, D-721).
   if (cr?.path === 'jedi' && (cr.rank === 'knight' || cr.rank === 'master')) {
@@ -316,6 +314,29 @@ export async function createCampaign(
   const campaign: CampaignRecord = { campaignId: ids.campaignId, name: `${input.test ? '[TEST] ' : ''}${input.name.trim()}`, createdAt: wallIso, lastPlayedAt: wallIso, ...(premise ? { premise } : {}), ...(scenario ? { scenario } : {}) };
   await storage.commitTurn(makeEnvelope(registry, state, wallIso), campaign, null);
   return { state, history: [], campaign };
+}
+
+/**
+ * The creation master (D-701; m9-adaptation H20): a master the events refuse is passed over and the next eligible one taken
+ * (m9-npc-force3 item 3: a canon Sith Lord refused for his age failed every acolyte's creation). The refused names come from the
+ * refused events; a generated master ends the list, so a few tries always end in one.
+ */
+function pickStartMaster(registry: Registry<GameState>, state: GameState): GameState {
+  const exclude: string[] = [];
+  const reasons: string[] = [];
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const r = applyEvents(registry, state, [{ type: 'startMasterPicked', ...(exclude.length ? { exclude: [...exclude] } : {}) }], { source: 'engine' });
+    if (!r.rejected.length) return r.state;
+    reasons.push(...r.rejected.map((x) => x.reason));
+    const names = r.rejected.flatMap((x) => {
+      const ev = x.event as Record<string, unknown> | null;
+      const n = ev?.['name'] ?? ev?.['npcRef'];
+      return typeof n === 'string' && !exclude.includes(n) ? [n] : [];
+    });
+    if (!names.length) break;
+    exclude.push(...names);
+  }
+  throw new Error(`The master could not be set: ${reasons.join('; ')}`);
 }
 
 /** Loads the autosave and its transcript. Returns null when there is none, or an error message. */

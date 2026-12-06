@@ -12,7 +12,7 @@ import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
 import { COMBAT_OUTCOMES, COMBAT_STAKES, COMBAT_XP, FIELD_FIGHT } from '../../data/progression.config';
 import { computeCombatXp, strongerDuelXp, type CombatSession } from '../../engine/combatXp';
 import { selectCharacter, selectPath } from '../character/selectors';
-import { CI_TRACKS, ciAbilityAt, ciFightCounts, eGainFor, gainCITrack, gainE, idleCITrack, releaseBank, releaseUntil, splitDrillXp, type CiTrack } from '../../engine/appliedExperience';
+import { CI_TRACKS, ciAbilityAt, ciFightCounts, ciFightShares, eGainFor, gainCITrack, gainE, idleCITrack, releaseBank, releaseUntil, splitDrillXp, type CiTrack } from '../../engine/appliedExperience';
 import { RECORDING_REVIEW } from '../../data/combat.config';
 import { speedFor } from './training';
 import { formatDate, fromAbsSecond } from '../../engine/calendar';
@@ -431,6 +431,8 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         forceUses: z.array(z.object({ abilityId: z.string(), gap: z.number(), action: z.string().optional(), appId: z.string().optional(), track: z.enum(['force', 'other']).optional() })).max(500),
         /** The kinds of foe faced (m9-npc-force2 item 7c: the CI tracks' fade counts fights by type); absent on older events. */
         foes: z.object({ force: z.boolean(), other: z.boolean() }).optional(),
+        /** The player's actions against foes of each CI track (m9-npc-force3 item 1: CI by share, once a fight); absent on older events. */
+        trackActions: z.object({ force: z.number().int().min(0), other: z.number().int().min(0) }).optional(),
         /** The opponent's largest level advantage in the opposed skill (E: life-or-death vs 5+ stronger, combat-xp §3). */
         opponentGap: z.number().optional(),
         /** The player surrendered: the surrender XP factor (D-227). */
@@ -479,15 +481,16 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         // A spar is with a peer or a stronger partner by the partner's level (opponentGap; a group already folded, D-163).
         const g = eGainFor(session.stakes, { opponentGap: Number(e['opponentGap'] ?? 0), ownLevel: forms[0] ? selectLevelExact(ctx.state, forms[0]) : 0 });
         const E = gainForGroups(slice.E, forms, g.source, g.cap);
-        // CI by opponent type (m9-npc-force2 item 7): each use on its target's track; then each track not used this fight counts the
-        // fight toward its fade when the fight was of its type (a Force-user foe, another foe; a spar a quarter on the Force-user track).
+        // CI by opponent type (m9-npc-force2 item 7) and by share (m9-npc-force3 item 1): each ability gains once a fight on each track it was
+        // used on, the stakes' gain times its share factor (its uses over the player's actions against foes of that track); then each track
+        // not used this fight counts the fight toward its fade when the fight was of its type (a Force-user foe, another foe; a spar a quarter
+        // on the Force-user track).
         const CI = { ...slice.CI };
         const usedOn = new Set<string>();
-        for (const u of session.forceUses) {
-          const track: CiTrack = u.track ?? 'force';
-          const prev = CI[u.abilityId] ?? ciAbilityAt(0);
-          CI[u.abilityId] = { ...prev, [track]: gainCITrack(prev[track], session.stakes) };
-          usedOn.add(`${u.abilityId}:${track}`);
+        for (const sh of ciFightShares(session.forceUses, e['trackActions'] as Record<CiTrack, number> | undefined)) {
+          const prev = CI[sh.abilityId] ?? ciAbilityAt(0);
+          CI[sh.abilityId] = { ...prev, [sh.track]: gainCITrack(prev[sh.track], session.stakes, sh.factor) };
+          usedOn.add(`${sh.abilityId}:${sh.track}`);
         }
         const counts = session.foes ? ciFightCounts({ stakes: session.stakes, forceFoe: session.foes.force, otherFoe: session.foes.other }) : session.stakes === 'spar' ? ciFightCounts({ stakes: 'spar', forceFoe: true, otherFoe: false }) : null;
         if (counts) for (const [id, ab] of Object.entries(CI)) {

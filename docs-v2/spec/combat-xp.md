@@ -92,8 +92,9 @@ Session shape for computeXp (D-55): combat is a branch of the one computeXp func
   E gains by stakes: spar 0.2 (peer) / 0.4 (master) per session | skirmish +3 | serious +6 |
     lethal +6, or +10 if the opponent is 5+ levels stronger. Scaled by (1 - E/120);
     sparring E capped at 15. (Replaces the wording in progression spec section 7.)
-  CI gains per Force ability use: spar +0.1 (capped at 20) | skirmish +0.5 | serious +1 |
-    lethal +2. Scaled by (1 - CI/120).
+  CI gains per Force ability, once a fight on each track it was used on (D-726; was per use): spar +0.1 (capped at 20) |
+    skirmish +0.5 | serious +1 | lethal +2. Scaled by (1 - CI/120) and the ability's share of the fight's actions
+    (progression spec section 8).
   Any skirmish or higher starts the drill-ceiling bank release (progression spec section 7).
   Amended by D-163 (sparring partners):
     A partner at least 10 levels above the student's form level (a master counts only then) is a

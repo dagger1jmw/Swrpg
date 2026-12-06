@@ -4,7 +4,7 @@
 // ends without wounds (fled, surrendered, interrupted, truce), and which opponents are fighting an ally.
 import { ACTION_TECHNIQUE, APPLICATION_BY_ID, TECHNIQUE_BY_ID } from '../../data/forceTechniques';
 import { firstUsePenalty, techniqueTermLabel } from '../../engine/forceTechniques';
-import { ciTrackOf, sparGroupLevel, type CiTrack } from '../../engine/appliedExperience';
+import { ciFightShares, ciTrackOf, sparGroupLevel, type CiTrack } from '../../engine/appliedExperience';
 import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
 import { THREATS, type ShieldPower, type ThreatKind } from '../../data/forceDefense.config';
@@ -18,11 +18,11 @@ import { dateFromAbsDay, toAbsSecond } from '../../engine/calendar';
 import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
 import { COMBAT_STAKES, type CombatOutcome, type CombatStakes } from '../../data/progression.config';
 import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.config';
-import { FORM_IDS } from '../../data/skills';
+import { FORM_IDS, SKILL_BY_ID } from '../../data/skills';
 import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../../data/terrain';
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
-import { ciTargetOf, FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
+import { ciTargetOf, FORCE_ACTION_ABILITY, forceShareText, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
 import { beatAfter, cannotDuel, cannotStandText, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
 import { MOVE_KINDS, MOVE_VIA, type MoveKind, type MoveVia } from '../../data/bands.config';
@@ -316,6 +316,21 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   const reflexTrack = (threat: string): CiTrack => (foes.force && (['lightning', 'push', 'thrown', 'saber'].includes(threat) || !foes.other) ? 'force' : foes.other ? 'other' : 'force');
   const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised' && x.mode !== 'ally').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier', track: reflexTrack(x.threat) })));
   const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind, ...(r.force!.appId ? { appId: r.force!.appId } : {}), track: r.force!.ciTrack ?? (foes.force ? 'force' : 'other') })), ...reflexUses];
+  // CI by share (m9-npc-force3 item 1): the player's actions against foes of each track (blade, Force, movement; the exchanges the player only
+  // defended while using the Force and the NPCs' own Force actions are not the player's), each reflex an action of its power. A Force action
+  // counts on its own track as its use does (a far-below Force user counts as everyone else), any other action by its target.
+  const targetTrack = (id: string): CiTrack => {
+    const o = duel.opponents.find((x) => x.id === id);
+    return o && isForceFoe(o) ? 'force' : 'other';
+  };
+  const trackActions: Record<CiTrack, number> = { force: 0, other: 0 };
+  for (const r of duel.log) {
+    if (r.duringForce || (r.kind === 'force' && r.force?.side !== 'A')) continue;
+    trackActions[r.kind === 'force' ? (r.force!.ciTrack ?? (foes.force ? 'force' : 'other')) : targetTrack(r.targetId)]++;
+  }
+  for (const u of reflexUses) trackActions[u.track]++;
+  const forceShares = ciFightShares(forceUses, trackActions).map((x) => ({ ...x, name: SKILL_BY_ID.get(x.abilityId)?.name ?? x.abilityId, share: Math.round(x.share * 1000) / 1000, factor: Math.round(x.factor * 1000) / 1000 })).sort((a, b) => b.share - a.share);
+  if (forceShares.length) notes.push(`the Force in this fight (combat integration, once a fight by share): ${forceShareText(forceShares)}`);
   const opponentGap = active.stakes === 'spar' ? sparGroupLevel(duel.opponents.map((o) => o.level)) - duel.a.level : Math.max(0, ...faced.map((o) => o.level - duel.a.level));
   // The strongest opponent's form (D-427: learning by dueling a stronger opponent).
   const strongest = [...faced].sort((x, y) => y.level - x.level)[0];
@@ -326,7 +341,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
     const app = appOfAction(dark.force!.kind, dark.force!.appId);
     emit.push({ type: 'darkDeedRecorded', what: app ? (APPLICATION_BY_ID.get(app)?.name ?? app) : (TECHNIQUE_BY_ID.get(dark.force!.kind)?.name ?? dark.force!.kind), victim: duel.opponents.find((o) => o.id === dark.targetId)?.name ?? 'a person' });
   }
-  if (exchanges.length || forceUses.length) emit.push({ type: 'fightResolved', stakes: active.stakes, outcome, exchanges, forceUses, foes, opponentGap, ...(opponentForm ? { opponentForm } : {}), ...(reason === 'surrendered' ? { surrendered: true } : {}), ...(active.field ? { field: true } : {}) });
+  if (exchanges.length || forceUses.length) emit.push({ type: 'fightResolved', stakes: active.stakes, outcome, exchanges, forceUses, foes, trackActions, opponentGap, ...(opponentForm ? { opponentForm } : {}), ...(reason === 'surrendered' ? { surrendered: true } : {}), ...(active.field ? { field: true } : {}) });
   // m8-skills (D-513): strikes earned by reaching +3 on the advantage track teach a little Tactics; a style fought with grows;
   // a serious or lethal fight won is a deed on a service record.
   const earned = duel.log.filter((r) => r.kind === 'strike' && r.striker === 'A' && !r.surprise && r.advBefore >= STRIKE_AT).length;
@@ -453,6 +468,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
     session: active.session ?? null,
     ...(heldOff.length ? { heldOff } : {}),
     ...(hold ? { hold } : {}),
+    ...(forceShares.length ? { forceShares } : {}),
   };
   // An Apprentice Tournament round (D-608): its numbers go to the Padawan path, read from the same log as a round resolved in code.
   if (active.tournament) emit.push({ type: 'tournamentRoundEnded', round: active.tournament.round, stats: roundStats(duel, active.session ?? newSession(), active.tournament.ffa) });

@@ -8,6 +8,8 @@ import type { CanonSpan, RankSpan, StatusKind, StatusSpan } from '../data/canon/
 import type { FactionId, NpcRole } from '../data/entities.config';
 import { ROLE_MIN_AGE } from '../data/npcGen.config';
 import { CANON_PLACEMENTS, type CanonPlacement } from '../data/canonPlacements';
+import { FORCE_EXTENSION, FULL_LIFE_H } from '../data/ageing.config';
+import { humanEquivalentAge, SPECIES_BY_ID, speciesTableId } from '../data/species';
 
 /** Campaign calendar year (negative = BBY) to BBY. */
 export const toBby = (year: number): number => -year;
@@ -87,6 +89,39 @@ export function canonLivedAgeAt(n: CanonNpc, bby: number): number {
   return Math.max(0, canonAgeAt(n, bby) - canonStasisYears(n, bby));
 }
 
+/**
+ * The longest life the game allows (m9-npc-force3 item 3): a full life (Human-equivalent FULL_LIFE_H) stretched by the Force at its
+ * most (FORCE_EXTENSION's top: "up to 200" for Forceful Humans), on the figure's own species scale. A species whose lifespan already
+ * holds the Force (Yoda's) gets no stretch on top.
+ */
+const LIFE_END_H = FULL_LIFE_H + FORCE_EXTENSION[FORCE_EXTENSION.length - 1]![1];
+
+/** The latest date on a figure's record (BBY, smallest): any dated end or start of a rank, status or place span, or a sheet. */
+export function canonLastRecordBby(n: CanonNpc): number {
+  let last = n.birthBby;
+  for (const x of [...n.ranks, ...(n.status ?? []), ...(n.locations ?? [])]) last = Math.min(last, x.fromBby, x.toBby ?? Infinity);
+  for (const a of n.anchors) last = Math.min(last, a.bby);
+  return last;
+}
+
+/**
+ * A figure with no death on record is gone once past both the end of their record and the longest life (m9-npc-force3 item 3): the
+ * lore stops following most figures long before they die, and an open death left them on the board for ever (Parkanas Tark, born
+ * 3681 BBY, record to 3644: a free Sith Lord at 3,659 in the Clone Wars). While the record still follows a figure, the lore's word
+ * stands, however long the life (Vitiate; Khem Val out of stasis). Lived age counts (stasis years do not age the body); droids never age.
+ */
+export function pastLifeEnd(n: CanonNpc, bby: number): boolean {
+  const last = canonLastRecordBby(n);
+  // A droid does not age (T7-O1).
+  if (bby >= last || n.speciesId === 'droid') return false;
+  const species = SPECIES_BY_ID.get(speciesTableId(n.speciesId)) ?? SPECIES_BY_ID.get('human')!;
+  const end = species.lifespanIncludesForce ? FULL_LIFE_H : LIFE_END_H;
+  // One the record already shows past it (Khem Val at 3644, out of stasis) keeps the Force's full stretch past the record's end.
+  const atRecord = humanEquivalentAge(species, canonLivedAgeAt(n, last));
+  const bound = atRecord > end ? atRecord + (LIFE_END_H - FULL_LIFE_H) : end;
+  return humanEquivalentAge(species, canonLivedAgeAt(n, bby)) > bound;
+}
+
 export type Absence = 'unborn' | 'dead' | 'unavailable' | 'tooYoung';
 
 /** Null when present; otherwise why not. */
@@ -118,6 +153,7 @@ export type OffBoard = 'unborn' | 'dead' | 'unavailable' | 'imprisoned';
 export function canonOffBoard(n: CanonNpc, bby: number): OffBoard | null {
   if (bby > n.birthBby) return 'unborn';
   if (n.deathBby !== undefined && bby < n.deathBby) return 'dead';
+  if (n.deathBby === undefined && pastLifeEnd(n, bby)) return 'dead';
   const s = canonStatusAt(n, bby);
   if (!s || s.kind === 'exiled') return null;
   return s.kind === 'imprisoned' ? 'imprisoned' : 'unavailable';

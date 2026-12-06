@@ -2,6 +2,7 @@
 // ceiling and the bank (progression-numbers §7, §8; combat-xp §3; D-45; D-143 A). Pure.
 import {
   CI_GAIN,
+  CI_SHARE,
   CI_TRACK,
   DRILL_CEILING,
   E_GAIN,
@@ -65,9 +66,9 @@ export interface CIState {
   ciSpar: number;
 }
 
-/** CI per Force ability use, scaled by (1 - CI/120); sparring CI capped at 20. */
-export function gainCI(s: CIState, stakes: CombatStakes): CIState {
-  let g = CI_GAIN[stakes === 'spar' ? 'spar' : stakes] * Math.max(0, 1 - s.CI / E_SCALE);
+/** One CI gain, scaled by (1 - CI/120) and the fight's share factor (m9-npc-force3: once a fight); sparring CI capped at 20. */
+export function gainCI(s: CIState, stakes: CombatStakes, factor = 1): CIState {
+  let g = CI_GAIN[stakes === 'spar' ? 'spar' : stakes] * Math.max(0, 1 - s.CI / E_SCALE) * factor;
   if (stakes === 'spar') g = Math.min(g, Math.max(0, SPAR_CI_CAP - s.ciSpar));
   return { CI: s.CI + g, ciSpar: s.ciSpar + (stakes === 'spar' ? g : 0) };
 }
@@ -107,13 +108,14 @@ export function ciTrackNow(t: CITrackState): number {
 }
 
 /**
- * One use on a track (item 7a): the stakes' gain as gainCI, from the track's faded value; below its peak the gain is CI_TRACK.regrowFactor
- * times larger until the peak is back (as styles regrow, engine/martialStyles.ts); the idle count restarts.
+ * A fight's gain on a track (item 7a; once a fight since m9-npc-force3): the stakes' gain as gainCI times the share factor, from the track's
+ * faded value; below its peak the gain is CI_TRACK.regrowFactor times larger until the peak is back (as styles regrow,
+ * engine/martialStyles.ts); the idle count restarts.
  */
-export function gainCITrack(t: CITrackState, stakes: CombatStakes): CITrackState {
+export function gainCITrack(t: CITrackState, stakes: CombatStakes, factor = 1): CITrackState {
   const cur = ciTrackNow(t);
   const spar = stakes === 'spar';
-  const g = gainCI({ CI: cur, ciSpar: t.ciSpar }, stakes).CI - cur;
+  const g = gainCI({ CI: cur, ciSpar: t.ciSpar }, stakes, factor).CI - cur;
   let add = g;
   if (cur < t.peak - 1e-9 && g > 0) {
     // Back to the peak at the faster rate; any rest of the use at the usual rate.
@@ -142,6 +144,41 @@ export function ciTrackOf(level: number, target: { forceUser: boolean; defence: 
 export function ciFightCounts(x: { stakes: CombatStakes; forceFoe: boolean; otherFoe: boolean }): Record<CiTrack, number> {
   if (x.stakes === 'spar') return { force: CI_TRACK.sparFight, other: 0 };
   return { force: x.forceFoe ? 1 : 0, other: x.otherFoe ? 1 : 0 };
+}
+
+/** The share factor (m9-npc-force3 item 1): f(r) = CI_SHARE.floor + (1 - floor) x min(1, r / CI_SHARE.full). */
+export function ciShareFactor(r: number): number {
+  return CI_SHARE.floor + (1 - CI_SHARE.floor) * Math.min(1, Math.max(0, r) / CI_SHARE.full);
+}
+
+/** One ability's part in a fight on one track: its uses, the player's actions against foes of that track, the share and its factor. */
+export interface CiFightShare {
+  abilityId: string;
+  track: CiTrack;
+  uses: number;
+  actions: number;
+  share: number;
+  factor: number;
+}
+
+/**
+ * Each ability's share of the player's actions on each track it was used on (m9-npc-force3 item 1): its uses there over all the player's
+ * actions against foes of that track (blade, Force, movement; a reflex counts as an action of the power it used). `actions` absent (an
+ * older event) reads each ability as a full fight's share.
+ */
+export function ciFightShares(uses: readonly { abilityId: string; track?: CiTrack }[], actions?: Readonly<Record<CiTrack, number>>): CiFightShare[] {
+  const count = new Map<string, number>();
+  for (const u of uses) {
+    const k = `${u.abilityId}:${u.track ?? 'force'}`;
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  return [...count.entries()].map(([k, n]) => {
+    const i = k.lastIndexOf(':');
+    const track = k.slice(i + 1) as CiTrack;
+    const all = actions ? Math.max(n, actions[track]) : n;
+    const share = n / all;
+    return { abilityId: k.slice(0, i), track, uses: n, actions: all, share, factor: ciShareFactor(share) };
+  });
 }
 
 /** Drill ceiling = 25 + E. */
