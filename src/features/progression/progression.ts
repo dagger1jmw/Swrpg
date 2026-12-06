@@ -2,6 +2,7 @@
 // levels, tiers, capacities and effective levels are derived by selectors. M3 fields only: E, CI,
 // bank, combat counters and the review buff arrive with combat (M5).
 import { storeFromEntries } from '../../engine/paceStore';
+import { ciAbilityAt } from '../../engine/appliedExperience';
 import { z } from 'zod';
 import { EASE_DAYS, GRIEF_MULT, STATES_OF_MIND, STATE_MULT, type StateOfMind } from '../../data/progression.config';
 import { FORM_IDS } from '../../data/skills';
@@ -59,6 +60,9 @@ export type DayTrainingState = z.infer<typeof dayTrainingSchema>;
 export const tierBeatSchema = z.object({ id: z.string(), skillId: z.string(), tier: z.number().int(), day: z.number().int() });
 export type TierBeat = z.infer<typeof tierBeatSchema>;
 
+/** One CI track (m9-npc-force2 item 7; engine/appliedExperience CITrackState). */
+const ciTrackSchema = z.object({ CI: z.number().min(0).max(120), ciSpar: z.number().min(0), peak: z.number().min(0).max(120), idle: z.number().min(0) });
+
 export const progressionSliceSchema = z.object({
   skills: z.record(z.string(), skillStateSchema),
   stateOfMind: stateOfMindSchema,
@@ -94,8 +98,11 @@ export const progressionSliceSchema = z.object({
   combatXpToday: z.record(z.string(), z.number().min(0)),
   /** Applied experience E per lightsaber form group, with its sparring part (progression-numbers §7; M5). */
   E: z.record(z.string(), z.object({ E: z.number().min(0).max(120), eSpar: z.number().min(0) })),
-  /** Combat integration CI per combat Force ability, with its sparring part (§8; M5). */
-  CI: z.record(z.string(), z.object({ CI: z.number().min(0).max(120), ciSpar: z.number().min(0) })),
+  /**
+   * Combat integration CI per combat Force ability (§8; M5), in two tracks since m9-npc-force2 item 7: against Force users and against
+   * everyone else. Each track: CI as of its last use, its sparring part, its peak and the fights of its type since its last use (the fade).
+   */
+  CI: z.record(z.string(), z.object({ force: ciTrackSchema, other: ciTrackSchema })),
   /** Banked drill XP per lightsaber form (§7; capped at 15 levels of XP). */
   bank: z.record(z.string(), z.number().min(0)),
   /** The last day of the current 60-day bank release, or null (D-45). */
@@ -167,6 +174,12 @@ export type M5Fields = 'E' | 'CI' | 'bank' | 'bankReleaseUntil' | 'reviewBuff' |
 export function migrateProgressionV4(old: unknown): ProgressionSlice {
   const o = old as Omit<ProgressionSlice, 'paceWindow'> & { paceWindow: Record<string, { day: number; xp: number; hours: number }[]> };
   return { ...o, paceWindow: Object.fromEntries(Object.entries(o.paceWindow ?? {}).map(([k, es]) => [k, storeFromEntries(es)])) };
+}
+
+/** v8 -> v9 (m9-npc-force2 item 7e): each ability's CI is copied into both tracks, its peak the same, nothing idle. */
+export function migrateProgressionV8(old: unknown): ProgressionSlice {
+  const o = old as Omit<ProgressionSlice, 'CI'> & { CI?: Record<string, { CI: number; ciSpar: number }> };
+  return { ...o, CI: Object.fromEntries(Object.entries(o.CI ?? {}).map(([id, c]) => [id, ciAbilityAt(c.CI, c.ciSpar)])) };
 }
 
 export function migrateProgressionV3(old: unknown): ProgressionSlice {

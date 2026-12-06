@@ -191,6 +191,16 @@ CI (0-120; D-176, the limit of the (1 - CI/120) gains) per ability. Integration 
   Reference (Force Push level 70, CI 10): effective 52.5, strain x1.52, misfire 10.5%.
     After 20 skirmish uses: CI 18.8, 56.9, x1.39, 7.9%. After 10 life-or-death uses: CI 27.0,
     61.0, x1.27, 5.4%. After 60 serious-duel uses: CI 53.4, 70, x1.00, 0%.
+  Rank floor (D-725, m9-npc-force2 item 1): CI = max(floor, earned), the floor the baseline NPCs of the same rank carry (Padawan,
+    acolyte, apprentice 10; Knight, Master, Lord 20; Initiate 0; read from the current rank). Gains go to the earned value (as the
+    Charisma and Intelligence floors, D-713).
+  Two tracks per ability (D-725, item 7): against Force users, and against everyone else (non-Force fighters, minions, beasts, droids).
+    A use counts toward its target's track; a Force user whose best defence against it (Force resistance, barrier or its own strength
+    in the power) is 25+ under the technique's level counts as everyone else. A fight uses the track of each action's target.
+    Fading by fights: a track holds for 10 fights of its type with the ability unused on it, then fades (smoothstep) toward half its
+    peak over the next 20 (a fight with any Force-user foe counts for the Force-user track, any other foe for the other; a spar a
+    quarter on the Force-user track); fights of the other type and time never fade it. Below its peak it regrows x2 until back. The
+    floor applies to both. NPCs keep one value. Numbers in data/progression.config.ts CI_TRACK ("about", to tune).
 
 ## 9. Willpower from fatigue
 Each 30 minutes, f = max(f_phys, f_mental).

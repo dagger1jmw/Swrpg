@@ -37,6 +37,10 @@ import { areaFoes, bandIndex, bowledMates, forceBandMod, obstacleInPath, pushBan
 import { allyBarrierIncoming, auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 import { TUTAMINIS } from '../data/npcForce.config';
+import type { CiTrack } from './appliedExperience';
+
+/** The CI tracks as the log names them (m9-npc-force2 item 7g). */
+export const CI_TRACK_TEXT: Readonly<Record<CiTrack, string>> = { force: 'vs Force users', other: 'vs others' };
 
 /** Integration line = 25 + CI; G = level - line (no penalty when G <= 0). */
 export const ciLine = (ci: number): number => 25 + ci;
@@ -277,6 +281,16 @@ export function forceResistanceOf(levelOf: (id: string) => number): number {
   return Math.max(...FORCE_RESISTANCE_SKILLS.map(levelOf));
 }
 
+/**
+ * A Force action's target as the CI tracks read it (m9-npc-force2 item 7a): a Force user (Force resistance, D-192: Force Control or Sense
+ * 5+; or an NPC Force kit), and its best defence against the action: its Force resistance, its barrier, or its own strength in the same
+ * power (the relevant discipline as its kit carries it).
+ */
+export function ciTargetOf(f: Fighter, kind: ForceActionKind): { forceUser: boolean; defence: number } {
+  const own = f.npcForce?.powers[kind as keyof NonNullable<Fighter['npcForce']>['powers']]?.level ?? 0;
+  return { forceUser: (f.forceResistance ?? 0) > 0 || !!f.npcForce, defence: Math.max(f.forceResistance ?? 0, f.defense?.barrier ?? 0, own) };
+}
+
 /** Force traits of an entity species (D-192, config). */
 export const speciesForceTraits = (speciesId: string | null | undefined): readonly ForceTrait[] => (speciesId ? (SPECIES_FORCE_TRAITS[speciesId] ?? []) : []);
 /**
@@ -316,6 +330,11 @@ export interface ForceActionInput {
   /** The ability's level and CI. */
   level: number;
   ci: number;
+  /**
+   * CI by the action's target (m9-npc-force2 item 7b): the player's track against this target and its CI, read once the target is known
+   * (an area application may move it). Absent = `ci` as given, unnamed (NPCs: one value for both tracks).
+   */
+  ciFor?: (target: Fighter) => { ci: number; track: CiTrack };
   effort: ForceEffort;
   /** Force Output level (Lightning damage). */
   forceOutput: number;
@@ -384,6 +403,8 @@ export interface ForceActionRecord {
   /** vitalityLost: what the hit took off Vitality (m9-playtest8b item 5: the hit line says it; absent on older records). */
   damage: { D: number; W: number; part: string; severity: string | null; vitalityLost?: number } | null;
   ci: CombatIntegration;
+  /** The player's CI track this action used (m9-npc-force2 item 7): its target's; absent for NPCs (one value). */
+  ciTrack?: CiTrack;
   seconds: number;
   /** Effective levels of user and target (combat XP gap). */
   effUser: number;
@@ -550,7 +571,10 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   const charge = user.defense?.charged ?? 0;
   const outOfReach = reachMod === null;
   const niman = user.form === 'niman';
-  const ci = combatIntegration(input.level, input.ci, niman);
+  const tci = input.ciFor ? input.ciFor(target) : null;
+  const ci = combatIntegration(input.level, tci ? tci.ci : input.ci, niman);
+  // The term names the track used (item 7g): "combat integration (vs Force users)".
+  const ciTerm = tci ? `combat integration (${CI_TRACK_TEXT[tci.track]})` : 'combat integration';
   const abilityId = FORCE_ACTION_ABILITY[input.kind];
   const group = FORCE_ACTION_GROUP[input.kind];
   const shieldKind = isShieldAction(input.kind);
@@ -598,7 +622,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
       group: asObject ? 'object' : group,
       level: ci.effectiveLevel,
       // The skill and the combat-integration cut, named (m9-adaptation A1).
-      levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
+      levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: ciTerm, value: (ci.effectiveLevel - input.level) / 10 }] : [])],
       modifiers: [...(input.bonus ? [{ source: 'sequence chain', value: input.bonus }] : []), ...(input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : []), ...(reachMod ? [{ source: BAND_TEXT[distBand!], value: reachMod }] : []), ...(charge ? [{ source: 'transformed energy (Tutaminis)', value: charge }] : [])],
       target: asObject ? null : tgt,
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
@@ -840,7 +864,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         kind: input.kind,
         group,
         level: ci.effectiveLevel,
-        levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - input.level) / 10 }] : [])],
+        levelTerms: [{ source: input.levelLabel ?? 'level', value: input.level / 10 }, ...(ci.effectiveLevel !== input.level ? [{ source: ciTerm, value: (ci.effectiveLevel - input.level) / 10 }] : [])],
         modifiers: input.appPenalty ? [{ source: 'first uses of the application', value: input.appPenalty }] : [],
         target: forceTargetOf(cur, s, ctx, input.side),
         negated: false,
@@ -906,6 +930,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
     collapse,
     damage,
     ci,
+    ...(tci ? { ciTrack: tci.track } : {}),
     seconds: secs,
     effUser,
     effTarget,

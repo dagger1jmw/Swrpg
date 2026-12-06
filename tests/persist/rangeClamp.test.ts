@@ -22,13 +22,14 @@ describe('save ranges and clamping on load (D-176)', () => {
     expect(e.E).toBeGreaterThan(110);
     expect(c.CI).toBeGreaterThan(110);
     const s0 = knight();
-    const s = { ...s0, progression: { ...s0.progression, E: { soresu: e }, CI: { forcePush: c } } };
+    const s = { ...s0, progression: { ...s0.progression, E: { soresu: e }, CI: { forcePush: { force: { ...c, peak: c.CI, idle: 0 }, other: { ...c, peak: c.CI, idle: 3 } } } } };
     const r = roundTrip(s);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.warnings).toEqual([]);
     expect(r.state.progression.E['soresu']!.E).toBeCloseTo(e.E, 9);
-    expect(r.state.progression.CI['forcePush']!.CI).toBeCloseTo(c.CI, 9);
+    expect(r.state.progression.CI['forcePush']!.force.CI).toBeCloseTo(c.CI, 9);
+    expect(r.state.progression.CI['forcePush']!.other.idle).toBe(3);
   });
   it('a save with one out-of-range number still loads, clamped, with a warning', () => {
     const s0 = knight();

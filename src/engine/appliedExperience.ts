@@ -2,6 +2,7 @@
 // ceiling and the bank (progression-numbers §7, §8; combat-xp §3; D-45; D-143 A). Pure.
 import {
   CI_GAIN,
+  CI_TRACK,
   DRILL_CEILING,
   E_GAIN,
   E_SCALE,
@@ -69,6 +70,78 @@ export function gainCI(s: CIState, stakes: CombatStakes): CIState {
   let g = CI_GAIN[stakes === 'spar' ? 'spar' : stakes] * Math.max(0, 1 - s.CI / E_SCALE);
   if (stakes === 'spar') g = Math.min(g, Math.max(0, SPAR_CI_CAP - s.ciSpar));
   return { CI: s.CI + g, ciSpar: s.ciSpar + (stakes === 'spar' ? g : 0) };
+}
+
+// ---------------------------------------------------------------- CI by opponent type (m9-npc-force2 item 7)
+
+/** The two CI tracks of a combat Force ability: against Force users, and against everyone else (non-Force fighters, minions, beasts, droids). */
+export type CiTrack = 'force' | 'other';
+export const CI_TRACKS: readonly CiTrack[] = ['force', 'other'];
+
+/** One track: CI as of its last use, its sparring part, the peak reached, and fights of its type since its last use (a spar counts 0.25). */
+export interface CITrackState extends CIState {
+  peak: number;
+  idle: number;
+}
+export type CIAbility = Readonly<Record<CiTrack, CITrackState>>;
+
+const smoothstep01 = (t: number): number => {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
+};
+
+/** A fresh track at a CI (its peak the same, nothing idle): creation, and old saves (item 7e). */
+export const ciTrackAt = (CI: number, ciSpar = 0): CITrackState => ({ CI, ciSpar, peak: CI, idle: 0 });
+/** Both tracks at one CI (creation, the v8 -> v9 save migration, the dev command). */
+export const ciAbilityAt = (CI: number, ciSpar = 0): CIAbility => ({ force: ciTrackAt(CI, ciSpar), other: ciTrackAt(CI, ciSpar) });
+
+/**
+ * A track's CI now (item 7c): held for CI_TRACK.holdFights idle fights of its type, then fading toward CI_TRACK.floorShare of its peak over
+ * the next CI_TRACK.fadeFights (a smoothstep: no step at either end). Never below the floor, never above its own last value.
+ */
+export function ciTrackNow(t: CITrackState): number {
+  const past = t.idle - CI_TRACK.holdFights;
+  if (past <= 0) return t.CI;
+  const floor = Math.min(t.CI, t.peak * CI_TRACK.floorShare);
+  return t.CI - (t.CI - floor) * smoothstep01(past / CI_TRACK.fadeFights);
+}
+
+/**
+ * One use on a track (item 7a): the stakes' gain as gainCI, from the track's faded value; below its peak the gain is CI_TRACK.regrowFactor
+ * times larger until the peak is back (as styles regrow, engine/martialStyles.ts); the idle count restarts.
+ */
+export function gainCITrack(t: CITrackState, stakes: CombatStakes): CITrackState {
+  const cur = ciTrackNow(t);
+  const spar = stakes === 'spar';
+  const g = gainCI({ CI: cur, ciSpar: t.ciSpar }, stakes).CI - cur;
+  let add = g;
+  if (cur < t.peak - 1e-9 && g > 0) {
+    // Back to the peak at the faster rate; any rest of the use at the usual rate.
+    const fast = g * CI_TRACK.regrowFactor;
+    add = cur + fast <= t.peak ? fast : t.peak - cur + (1 - (t.peak - cur) / fast) * g;
+  }
+  // Sparring CI stays capped at SPAR_CI_CAP (the faster regrowth included).
+  if (spar) add = Math.min(add, Math.max(0, SPAR_CI_CAP - t.ciSpar));
+  const CI = Math.min(E_SCALE, cur + add);
+  return { CI, ciSpar: t.ciSpar + (spar ? CI - cur : 0), peak: Math.max(t.peak, CI), idle: 0 };
+}
+
+/** Fights of a track's type in which the ability went unused on it (item 7c): the fade's clock. The value is fixed at the faded one. */
+export const idleCITrack = (t: CITrackState, fights: number): CITrackState => (fights > 0 ? { ...t, idle: t.idle + fights } : t);
+
+/**
+ * The track a use counts toward (item 7a): its target's. A Force user counts as everyone else when the technique's level stands at least
+ * CI_TRACK.farBelow above the target's best defence against it (its Force resistance, barrier or the relevant discipline).
+ */
+export function ciTrackOf(level: number, target: { forceUser: boolean; defence: number } | null): CiTrack {
+  if (!target || !target.forceUser) return 'other';
+  return level - target.defence >= CI_TRACK.farBelow ? 'other' : 'force';
+}
+
+/** The fights of each type one fight counts as for the fade (item 7c): any Force-user foe, any other foe; a spar a quarter on the Force-user track. */
+export function ciFightCounts(x: { stakes: CombatStakes; forceFoe: boolean; otherFoe: boolean }): Record<CiTrack, number> {
+  if (x.stakes === 'spar') return { force: CI_TRACK.sparFight, other: 0 };
+  return { force: x.forceFoe ? 1 : 0, other: x.otherFoe ? 1 : 0 };
 }
 
 /** Drill ceiling = 25 + E. */

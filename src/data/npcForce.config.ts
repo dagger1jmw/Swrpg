@@ -6,7 +6,7 @@
  * Force reliance (brief B): the base chance an NPC Force user's exchange is a Force action, before load, situation and comfort. Words to
  * numbers (invented): high 0.40, medium 0.25, low-medium 0.18, low 0.10; minions none (they carry no kit).
  */
-export const NPC_RELIANCE: Readonly<Record<string, number>> = { sithInquisitor: 0.4, sithWarrior: 0.25, jediConsular: 0.25, jediGuardian: 0.18, jediSentinel: 0.25 };
+export const NPC_RELIANCE: Readonly<Record<string, number>> = { sithInquisitor: 0.4, sithWarrior: 0.22, jediConsular: 0.21, jediGuardian: 0.1, jediSentinel: 0.15 };
 /** Acolytes and Padawans (and apprentices, Initiates): low. */
 export const NPC_RELIANCE_TRAINEE = 0.1;
 /** A Force user of any other archetype (a Dark Jedi, a Nightsister): medium. */

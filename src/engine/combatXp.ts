@@ -20,7 +20,9 @@ export interface CombatSession {
    */
   exchanges: readonly CombatExchange[];
   /** action: the combat Force action; appId: an application used (D-709: the first-use count). */
-  forceUses: readonly { abilityId: string; gap: number; action?: string; appId?: string }[];
+  forceUses: readonly { abilityId: string; gap: number; action?: string; appId?: string; track?: 'force' | 'other' }[];
+  /** The kinds of foe faced (m9-npc-force2 item 7c: the CI tracks' fade); absent on older events. */
+  foes?: { force: boolean; other: boolean };
   /** The player surrendered (outcome lost): COMBAT_XP.surrendered in place of the outcome factor (D-227). */
   surrendered?: boolean;
 }

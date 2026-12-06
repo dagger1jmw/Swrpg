@@ -12,7 +12,7 @@ import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../../data/activities';
 import { COMBAT_OUTCOMES, COMBAT_STAKES, COMBAT_XP, FIELD_FIGHT } from '../../data/progression.config';
 import { computeCombatXp, strongerDuelXp, type CombatSession } from '../../engine/combatXp';
 import { selectCharacter, selectPath } from '../character/selectors';
-import { eGainFor, gainCI, gainE, releaseBank, releaseUntil, splitDrillXp } from '../../engine/appliedExperience';
+import { CI_TRACKS, ciAbilityAt, ciFightCounts, eGainFor, gainCITrack, gainE, idleCITrack, releaseBank, releaseUntil, splitDrillXp, type CiTrack } from '../../engine/appliedExperience';
 import { RECORDING_REVIEW } from '../../data/combat.config';
 import { speedFor } from './training';
 import { formatDate, fromAbsSecond } from '../../engine/calendar';
@@ -28,7 +28,7 @@ import type { FeatureModule, GameEvent } from '../../state/types';
 import { selectNow } from '../clock/selectors';
 import { selectLasting, selectMaxFraction } from '../health/selectors';
 import { selectOpenThreads } from '../threads/selectors';
-import { EMPTY_TODAY, activeState, easeDays, emptyProgression, migrateProgressionV1, migrateProgressionV2, migrateProgressionV3, migrateProgressionV4, progressionSliceSchema, type ProgressionSlice, type StateOfMindRecord } from './progression';
+import { EMPTY_TODAY, activeState, easeDays, emptyProgression, migrateProgressionV1, migrateProgressionV2, migrateProgressionV3, migrateProgressionV4, migrateProgressionV8, progressionSliceSchema, type ProgressionSlice, type StateOfMindRecord } from './progression';
 import { ageingStep } from '../../engine/ageing';
 import { convertAbilities, migrateProgressionV5, seedFamiliarity } from './techniqueMigration';
 import { migrateProgressionV6, migrateProgressionV7 } from './floorMigration';
@@ -185,14 +185,15 @@ function addTechniqueHours(slice: ProgressionSlice, hours: Readonly<Record<strin
 
 export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
   id: 'progression',
-  version: 8,
-  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5, 7: migrateProgressionV6, 8: migrateProgressionV7 },
+  version: 9,
+  migrations: { 2: migrateProgressionV1, 3: migrateProgressionV2, 4: migrateProgressionV3, 5: migrateProgressionV4, 6: migrateProgressionV5, 7: migrateProgressionV6, 8: migrateProgressionV7, 9: migrateProgressionV8 },
   // Starting XP given to a Force ability (older callers, test setups) converts to technique steps as an old save does (D-709).
   initialState: (ctx) => ({
     // Seeded familiarity (D-711): the ordinary applications of the known bases start past their first-use penalty.
     ...seedFamiliarity(convertAbilities(emptyProgression(ctx.start.day, ctx.startingXp ?? {}, ctx.startingTechniques ?? {}), ctx.character as Parameters<typeof convertAbilities>[1], ctx.start.day), ctx.character as Parameters<typeof seedFamiliarity>[1], ctx.start.day),
     E: { ...(ctx.startingE ?? {}) },
-    CI: { ...(ctx.startingCI ?? {}) },
+    // Both CI tracks start at creation's CI (m9-npc-force2 item 7).
+    CI: Object.fromEntries(Object.entries(ctx.startingCI ?? {}).map(([id, c]) => [id, ciAbilityAt(c.CI, c.ciSpar)])),
     // A character created past Initiate holds the Padawan specialty transfer in its closed-form levels (D-460).
     ...(ctx.rank && ctx.rank !== 'initiate' && ctx.rank !== 'none' ? { specialtyTransfer: 'creation' } : {}),
   }),
@@ -255,7 +256,7 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
     },
     /** Dev sandbox (D-180): an ability's CI (0-120), kept with its sparring share. */
     devCISet: {
-      schema: z.object({ type: z.literal('devCISet'), abilityId: z.string(), value: z.number().min(0).max(120) }),
+      schema: z.object({ type: z.literal('devCISet'), abilityId: z.string(), value: z.number().min(0).max(120), track: z.enum(['force', 'other']).optional() }),
       sources: ['dev'],
       handle: (slice, e, ctx) => {
         if (!selectIsTestCharacter(ctx.state)) return { reject: DEV_REFUSAL };
@@ -263,7 +264,11 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         if (!isSkillId(id)) return { reject: `unknown ability ${id}` };
         const v = Number(e['value']);
         const prev = slice.CI[id];
-        return { slice: { ...slice, CI: { ...slice.CI, [id]: { CI: v, ciSpar: Math.min(prev?.ciSpar ?? 0, v) } } }, notes: [`CI ${id} = ${v}`] };
+        // One track when named, else both (m9-npc-force2 item 7); the value is the track's new CI and peak.
+        const track = e['track'] as CiTrack | undefined;
+        const set = (t: CiTrack) => ({ ...ciAbilityAt(v).force, ciSpar: Math.min(prev?.[t].ciSpar ?? 0, v) });
+        const next = { force: track === 'other' && prev ? prev.force : set('force'), other: track === 'force' && prev ? prev.other : set('other') };
+        return { slice: { ...slice, CI: { ...slice.CI, [id]: next } }, notes: [`CI ${id}${track ? ` (${track === 'force' ? 'vs Force users' : 'vs others'})` : ''} = ${v}`] };
       },
     },
     /** The player's technique practice plan (D-709): weights by technique; an empty plan returns to the curriculum's. */
@@ -423,7 +428,9 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
          */
         exchanges: z.array(z.object({ skillId: z.string(), gap: z.number(), n: z.number().int().min(1).optional(), adv: z.number().optional(), form: z.boolean().optional(), strain: z.number().min(0).optional(), push: z.boolean().optional() })).max(2000),
         /** action: the combat Force action (an application's first-use count); appId: an application used outside the action list (D-709). */
-        forceUses: z.array(z.object({ abilityId: z.string(), gap: z.number(), action: z.string().optional(), appId: z.string().optional() })).max(500),
+        forceUses: z.array(z.object({ abilityId: z.string(), gap: z.number(), action: z.string().optional(), appId: z.string().optional(), track: z.enum(['force', 'other']).optional() })).max(500),
+        /** The kinds of foe faced (m9-npc-force2 item 7c: the CI tracks' fade counts fights by type); absent on older events. */
+        foes: z.object({ force: z.boolean(), other: z.boolean() }).optional(),
         /** The opponent's largest level advantage in the opposed skill (E: life-or-death vs 5+ stronger, combat-xp §3). */
         opponentGap: z.number().optional(),
         /** The player surrendered: the surrender XP factor (D-227). */
@@ -472,8 +479,22 @@ export const progressionFeature: FeatureModule<ProgressionSlice, GameState> = {
         // A spar is with a peer or a stronger partner by the partner's level (opponentGap; a group already folded, D-163).
         const g = eGainFor(session.stakes, { opponentGap: Number(e['opponentGap'] ?? 0), ownLevel: forms[0] ? selectLevelExact(ctx.state, forms[0]) : 0 });
         const E = gainForGroups(slice.E, forms, g.source, g.cap);
+        // CI by opponent type (m9-npc-force2 item 7): each use on its target's track; then each track not used this fight counts the
+        // fight toward its fade when the fight was of its type (a Force-user foe, another foe; a spar a quarter on the Force-user track).
         const CI = { ...slice.CI };
-        for (const u of session.forceUses) CI[u.abilityId] = gainCI(CI[u.abilityId] ?? { CI: 0, ciSpar: 0 }, session.stakes);
+        const usedOn = new Set<string>();
+        for (const u of session.forceUses) {
+          const track: CiTrack = u.track ?? 'force';
+          const prev = CI[u.abilityId] ?? ciAbilityAt(0);
+          CI[u.abilityId] = { ...prev, [track]: gainCITrack(prev[track], session.stakes) };
+          usedOn.add(`${u.abilityId}:${track}`);
+        }
+        const counts = session.foes ? ciFightCounts({ stakes: session.stakes, forceFoe: session.foes.force, otherFoe: session.foes.other }) : session.stakes === 'spar' ? ciFightCounts({ stakes: 'spar', forceFoe: true, otherFoe: false }) : null;
+        if (counts) for (const [id, ab] of Object.entries(CI)) {
+          let next = ab;
+          for (const t of CI_TRACKS) if (counts[t] > 0 && !usedOn.has(`${id}:${t}`)) next = { ...next, [t]: idleCITrack(next[t], counts[t]) };
+          if (next !== ab) CI[id] = next;
+        }
         // Use in play counts as practice (D-709): USE_PRACTICE_HOURS per Force use to its technique; an application's use count grows.
         const useHours: Record<string, number> = {};
         const appUses = { ...(slice.appUses ?? {}) };

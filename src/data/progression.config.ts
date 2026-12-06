@@ -426,6 +426,14 @@ export const E_SCALE = 120;
 /** CI per Force ability use, scaled by (1 - CI/120); CI from sparring capped at 20. */
 export const CI_GAIN = { spar: 0.1, skirmish: 0.5, serious: 1, lethal: 2 } as const;
 export const SPAR_CI_CAP = 20;
+/**
+ * CI by opponent type (m9-npc-force2 item 7, Jared, 5 Dec 2026; "about" values, to tune): each combat Force ability keeps two tracks,
+ * against Force users and against everyone else. A track holds while its ability goes unused on it for `holdFights` fights of its type,
+ * then fades toward `floorShare` of its peak over the next `fadeFights` such fights (smoothstep); a spar counts `sparFight` of a fight on
+ * the Force-user track. Below its peak a track regrows `regrowFactor` times faster until it is back. A use on a Force user whose best
+ * defence against it is at least `farBelow` under the technique's level counts toward the other track (Yoda disarming Ventress).
+ */
+export const CI_TRACK = { holdFights: 10, fadeFights: 20, floorShare: 0.5, regrowFactor: 2, sparFight: 0.25, farBelow: 25 } as const;
 /** Stronger by at least this many levels makes a lethal fight give the +10 E (combat-xp §3). */
 export const E_STRONGER_GAP = 5;
 export const DRILL_CEILING = {

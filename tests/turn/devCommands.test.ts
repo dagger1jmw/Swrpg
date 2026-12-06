@@ -117,7 +117,8 @@ describe('dev commands emit the normal events (D-180)', () => {
     expect(e.state.progression.E['soresu']?.E).toBe(80);
     const c = run(e.state, '/ci forcePush 40');
     expect(types(c)).toEqual(['devCISet:dev']);
-    expect(c.state.progression.CI['forcePush']?.CI).toBe(40);
+    expect(c.state.progression.CI['forcePush']?.force.CI).toBe(40);
+    expect(c.state.progression.CI['forcePush']?.other.CI).toBe(40);
     expect(run(c.state, '/e forcePush 40').ok).toBe(false);
   });
   it('/fatigue sets a meter as a fraction of its capacity', async () => {

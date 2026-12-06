@@ -4,7 +4,8 @@ import { styleNow } from '../../engine/martialStyles';
 import { SKILLS, SKILL_BY_ID, type PhysicalStat } from '../../data/skills';
 import { levelExact, tierOf, xpForLevel } from '../../engine/curve';
 import { isFloorStat, skillLevel, skillTotalXp } from '../../engine/statFloor';
-import { drillCeiling } from '../../engine/appliedExperience';
+import { ciTrackNow, drillCeiling, type CiTrack } from '../../engine/appliedExperience';
+import { RANK_CI } from '../../data/combat.config';
 import { capacities, type Capacities } from '../../engine/fatigue';
 import { lastingPenalty, type LastingInjury } from '../../engine/lasting';
 import { CAPACITY_ENDURANCE_KINDS } from '../../data/health.config';
@@ -17,7 +18,7 @@ import type { StateOfMind, TierName } from '../../data/progression.config';
 import type { GameState } from '../../state/gameState';
 import { selectExactAge, selectSpeciesId, selectTrainingAge } from '../character/selectors';
 import { activeState, despairMult, griefMult, type TierBeat } from './progression';
-import { ABILITY_MAP, APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQUE_BY_ID, curriculumFor, type ApplicationDef, type Discipline, type TechniqueDef } from '../../data/forceTechniques';
+import { ABILITY_MAP, APPLICATION_BY_ID, CURRICULUM_PHASE_OF_ROW, DISCIPLINES, DISCIPLINE_NAMES, TECHNIQUE_BY_ID, curriculumFor, techniqueOfSkill, type ApplicationDef, type Discipline, type TechniqueDef } from '../../data/forceTechniques';
 import { abilityLevelFrom, applicationOpen, disciplineLevel, firstUsePenalty, stepOf, techniqueStrength, techniqueTermLabel, type StepState } from '../../engine/forceTechniques';
 
 export const selectSkillXp = (s: GameState, id: string): number => s.progression.skills[id]?.xp ?? 0;
@@ -181,8 +182,22 @@ export { resolveTraining, type SpeedParts, type TrainingCard, type TrainingPlan,
 const groupOf = (id: string): string => SKILL_BY_ID.get(id)?.formGroup ?? id;
 /** E of a lightsaber form's group. */
 export const selectE = (s: GameState, formId: string): number => s.progression.E[groupOf(formId)]?.E ?? 0;
-/** CI of a combat Force ability. */
-export const selectCI = (s: GameState, abilityId: string): number => s.progression.CI[abilityId]?.CI ?? 0;
+/**
+ * The player's rank floor on CI (m9-npc-force2 item 1): the baseline NPCs of the same rank carry (RANK_CI: Padawan, acolyte, apprentice
+ * 10; Knight, Master, Lord 20; an Initiate 0), read from the current rank; ranks outside the table (no Order rank) have none.
+ */
+export const selectCIFloor = (s: GameState): number => RANK_CI[s.ranks.rank] ?? 0;
+/** A CI track's earned value now (its fade applied; m9-npc-force2 item 7), without the floor. */
+export const selectCIEarned = (s: GameState, abilityId: string, track: CiTrack): number => {
+  const c = s.progression.CI[abilityId];
+  return c ? ciTrackNow(c[track]) : 0;
+};
+/**
+ * CI of a combat Force ability on a track (§8; m9-npc-force2 items 1 and 7): max(the rank floor, the track's earned CI now). Without a
+ * track, the higher of the two (the card's summary).
+ */
+export const selectCI = (s: GameState, abilityId: string, track?: CiTrack): number =>
+  Math.max(selectCIFloor(s), track ? selectCIEarned(s, abilityId, track) : Math.max(selectCIEarned(s, abilityId, 'force'), selectCIEarned(s, abilityId, 'other')));
 /** Drill ceiling = 25 + E. */
 export const selectDrillCeiling = (s: GameState, formId: string): number => drillCeiling(selectE(s, formId));
 export const selectBank = (s: GameState, formId: string): number => s.progression.bank[formId] ?? 0;
@@ -272,6 +287,37 @@ export interface TechniqueView {
   strength: number;
   /** Applications open now. */
   applications: string[];
+  /** The combat Force abilities this technique carries, each with both CI tracks (m9-npc-force2 item 7g). */
+  ci: CIView[];
+}
+/** One CI track as the card shows it: the CI used in a fight (the rank floor applied), the earned value, its peak, and whether it fades. */
+export interface CITrackView {
+  ci: number;
+  earned: number;
+  peak: number;
+  fading: boolean;
+}
+export interface CIView {
+  abilityId: string;
+  name: string;
+  force: CITrackView;
+  other: CITrackView;
+}
+
+/** Both CI tracks of a combat Force ability (m9-npc-force2 items 1, 7g). */
+export function selectCIView(s: GameState, abilityId: string): CIView {
+  const c = s.progression.CI[abilityId];
+  const floor = selectCIFloor(s);
+  const view = (t: CiTrack): CITrackView => {
+    const earned = c ? ciTrackNow(c[t]) : 0;
+    return { ci: Math.max(floor, earned), earned, peak: c?.[t].peak ?? 0, fading: !!c && earned < c[t].CI - 1e-9 };
+  };
+  return { abilityId, name: SKILL_BY_ID.get(abilityId)?.name ?? abilityId, force: view('force'), other: view('other') };
+}
+
+/** The combat Force abilities (skills.ts forceAbility, not non-combat) a technique carries: its own skill and its applications'. */
+function combatAbilitiesOf(techniqueId: string): string[] {
+  return SKILLS.filter((d) => d.kind === 'forceAbility' && d.forceUse !== 'nonCombat' && techniqueOfSkill(d.id) === techniqueId).map((d) => d.id);
 }
 export interface DisciplineView {
   id: Discipline;
@@ -291,7 +337,8 @@ export function selectDisciplineViews(s: GameState): DisciplineView[] {
       .map((t) => {
         const hours = selectTechniqueHours(s, t.id);
         const apps = [...APPLICATION_BY_ID.values()].filter((a: ApplicationDef) => a.base === t.id && selectApplicationOpen(s, a.id)).map((a) => a.name);
-        return { id: t.id, name: t.name, tier: t.tier, kind: t.kind, hours, step: stepOf(hours, t.tier), strength: selectTechniqueStrength(s, t.id), applications: apps };
+        const ci = combatAbilitiesOf(t.id).filter((id) => selectLevelExact(s, id) > 0).map((id) => selectCIView(s, id));
+        return { id: t.id, name: t.name, tier: t.tier, kind: t.kind, hours, step: stepOf(hours, t.tier), strength: selectTechniqueStrength(s, t.id), applications: apps, ci };
       })
       .sort((a, b) => b.hours - a.hours);
     return { id: d, name: DISCIPLINE_NAMES[d], level, techniques };

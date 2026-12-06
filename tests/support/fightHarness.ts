@@ -3,7 +3,11 @@
 // and the combat sweep. Deterministic per seed.
 import { TEST_START_DATE } from './dates';
 import type { CalendarDate } from '../../src/engine/calendar';
-import type { DuelState } from '../../src/engine/duel';
+import type { DuelContext, DuelState } from '../../src/engine/duel';
+import { BLOCKED, decideNpc, npcForceKit, type NpcForceState, type NpcPower } from '../../src/engine/npcForce';
+import { NPC_RELIANCE } from '../../src/data/npcForce.config';
+import { SKILLS } from '../../src/data/skills';
+import { selectCI, selectLevelExact } from '../../src/features/progression/selectors';
 import { bandIndex, forceBandMod } from '../../src/engine/bands';
 import { seedRng } from '../../src/engine/rng';
 import './precogTrial';
@@ -100,10 +104,19 @@ export function runFight(base: GameState, spec: FightSpec, pattern: Pattern, see
   let turns = 0;
   while (state.combat.active && turns < maxTurns) {
     const duel = state.combat.active.duel as DuelState;
-    const { targetRef, ...payload } = pattern(turns, duel);
+    const { targetRef, exchanges, ...payload } = pattern(turns, duel);
     // A pattern's target (A8): set as the player sets one (a setting, no exchange), then the action.
     if (typeof targetRef === 'string' && duel.opponents[duel.target]?.id !== targetRef) state = applyEvents(REGISTRY, state, [{ type: 'targetSet', targetRef }], { source: 'player' }).state;
-    r = resolveTurn(REGISTRY, state, null, { beat: payload as unknown as CombatActionInput });
+    // A fixed number of plain exchanges (forceMirror's decision clock, m9-npc-force2 item 3): the dev budget (D-241), else a beat.
+    if (typeof exchanges === 'number') {
+      const d = applyEvents(REGISTRY, state, [{ type: 'devExchanges', count: exchanges }], { source: 'dev' });
+      if (!d.rejected.length) {
+        state = d.state;
+        turns++;
+        continue;
+      }
+    }
+    r = resolveTurn(REGISTRY, state, null, { beat: (typeof exchanges === 'number' ? { action: 'continue' } : payload) as unknown as CombatActionInput });
     rejected.push(...r.draft.rejected.map((x) => x.reason));
     notes.push(...(r.draft.combat?.notes ?? []));
     // A rejected action (an unknown ability, a saber throw without a saber) falls back to a beat so the fight goes on.
@@ -128,3 +141,53 @@ export function runFight(base: GameState, spec: FightSpec, pattern: Pattern, see
 }
 
 export const isWounded = (f: FightResult): boolean => f.wounds.some((w) => w.severity !== 'minor');
+
+/**
+ * forceMirror (m9-npc-force2 item 3; measurement only): the player chooses Force actions with the policy NPCs use (engine/npcForce.ts
+ * decideNpc), so player and NPC are symmetric. A Jedi player carries the Guardian's reliance; a kit built from the player's own levels,
+ * ordinary temperament, never a closer; its own load falls off as an NPC's does. The player's action list has no Heal Self, aura, Speed,
+ * leap or Breach: those choices become a plain beat (counted in `mirrorStats`). A reach action goes at a foe in its reach (A8).
+ */
+export const mirrorStats = { decisions: 0, force: 0, unmapped: 0 };
+const MIRROR_CLOCK = 2;
+const MIRROR_KIND: Readonly<Partial<Record<NpcPower, string>>> = { push: 'push', pull: 'pull', choke: 'choke', lightning: 'lightning', throw: 'throw', mindTrick: 'mindTrick', saberThrow: 'saberThrow', barrier: 'barrier' };
+const MIRROR_CTX = { sparring: null, situations: [], footing: 0, dyingRiskStakes: false } as unknown as DuelContext;
+export function forceMirror(base: GameState): Pattern {
+  const levels = Object.fromEntries(SKILLS.map((d) => [d.id, selectLevelExact(base, d.id)]));
+  const jedi = base.character.path === 'jedi';
+  const kit0 = npcForceKit({ levels, archetype: jedi ? 'jediGuardian' : base.character.archetype, path: base.character.path, rank: base.ranks.rank, seed: 'forceMirror', pronoun: 'they', saber: true, ci: selectCI(base, 'forcePush') });
+  if (!kit0) return PATTERNS['balanced']!;
+  const kit = { ...kit0, temperament: 'ordinary' as const, closer: false, reliance: jedi ? NPC_RELIANCE['jediGuardian']! : kit0.reliance };
+  let st: NpcForceState = {};
+  let seen = 0;
+  return (t, d) => {
+    if (t === 0) {
+      st = {};
+      seen = 0;
+    }
+    // What the foe stopped since the last turn (the policy's "blocked twice", brief C5).
+    for (const r of d.log.slice(seen)) {
+      if (r.kind !== 'force' || r.force?.side !== 'A') continue;
+      const p = (Object.entries(MIRROR_KIND).find(([, k]) => k === r.force!.kind)?.[0] ?? null) as NpcPower | null;
+      if (p && BLOCKED.has(r.force.outcome)) st = { ...st, blocked: { ...(st.blocked ?? {}), [p]: (st.blocked?.[p] ?? 0) + 1 } };
+    }
+    seen = d.log.length;
+    if (d.a.saberLost) return { action: 'force', force: { kind: 'recall' } };
+    const foe = d.opponents[d.target];
+    if (!foe || foe.out) return { action: 'continue' };
+    mirrorStats.decisions++;
+    // One decision a turn of MIRROR_CLOCK exchanges: the NPC's clock under the same budget (it starts no two-record Force action on a
+    // budget's last exchange, so it too decides once a turn).
+    const [dec] = decideNpc(d, MIRROR_CTX, 'A', { ...d.a, npcForce: { ...kit, state: st } }, foe, seedRng(`forceMirror:${t}:${d.exchange}:${JSON.stringify(d.rng)}`));
+    if (!dec) return { exchanges: MIRROR_CLOCK };
+    const kind = MIRROR_KIND[dec.power];
+    if (!kind) {
+      mirrorStats.unmapped++;
+      return { exchanges: MIRROR_CLOCK };
+    }
+    mirrorStats.force++;
+    st = { ...st, last: dec.power, uses: (st.uses ?? 0) + 1 };
+    const force = { kind, ...(dec.effort !== 'standard' ? { effort: dec.effort } : {}) };
+    return kind === 'barrier' ? { action: 'force', force } : aimedForce(d, force);
+  };
+}

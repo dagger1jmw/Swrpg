@@ -30,7 +30,7 @@ describe('dev test start (D-178)', () => {
       for (const [id, lv] of Object.entries(c.levels)) expect(selectLevelExact(s.state, id), `${rank} ${id}`).toBeCloseTo(lv, 6);
       // Every combat Force ability the character knows gets the rank's CI.
       for (const id of ['forcePush', 'forceChoke', 'forceLightning', 'telekinesis']) {
-        if ((c.startingXp[id] ?? 0) > 0 && TEST_START_CI[rank] > 0) expect(s.state.progression.CI[id]?.CI, `${rank} ${id}`).toBeGreaterThanOrEqual(TEST_START_CI[rank]);
+        if ((c.startingXp[id] ?? 0) > 0 && TEST_START_CI[rank] > 0) expect(s.state.progression.CI[id]?.force.CI, `${rank} ${id}`).toBeGreaterThanOrEqual(TEST_START_CI[rank]);
       }
     }
     expect(TEST_START_RANKS).toEqual(['initiate', 'padawan', 'knight', 'master']);

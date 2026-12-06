@@ -2,13 +2,21 @@
 // each started technique with its step and progress; the practice plan the Order's curriculum share and technique practice follow,
 // editable (techniquePlanSet). Reads selectors only; every change is a player event the engine checks.
 import { CURRICULUM_PHASE_OF_ROW, KNIGHT_TECHNIQUE_HOURS, KNOWN_PRACTICE_MULT, ORDER_TECHNIQUE_SHARE, STEP_NAMES, TECHNIQUE_BY_ID, TECHNIQUES } from '../data/forceTechniques';
-import { selectCurriculumLater, selectDisciplineViews, selectForceCountShown, selectTechniquePlan, type TechniqueView } from '../features/progression/selectors';
+import { selectCurriculumLater, selectDisciplineViews, selectForceCountShown, selectTechniquePlan, type CITrackView, type TechniqueView } from '../features/progression/selectors';
 import type { GameState } from '../state/gameState';
 import type { GameEvent } from '../state/types';
 import { el, input } from './dom';
 
 /** Whether the character has the Force sections at all: a Force path, or a career shown Force-sensitive. */
 export const showsForce = (s: GameState): boolean => s.character.path !== 'career' || selectForceCountShown(s) !== null;
+
+/** One CI track for the card (m9-npc-force2 item 7g): the CI a fight uses, "floor" when the rank floor is above it, a fade from its peak. */
+const ciTrackText = (label: string, t: CITrackView): string => `${label} ${t.ci.toFixed(1)}${t.ci > t.earned + 1e-9 ? ' (rank floor)' : ''}${t.fading ? ` (fading, peak ${t.peak.toFixed(1)})` : t.peak > t.earned + 0.05 ? ` (regrowing to ${t.peak.toFixed(1)})` : ''}`;
+
+/** The combat integration lines under a technique: both tracks for each combat ability it carries. */
+function ciLines(t: TechniqueView): HTMLElement[] {
+  return t.ci.map((c) => el('div', { class: 'hint', text: `combat integration, ${c.name}: ${ciTrackText('vs Force users', c.force)} · ${ciTrackText('vs others', c.other)}` }));
+}
 
 function techniqueLine(t: TechniqueView): HTMLElement {
   const next = t.step.nextAt === null ? 'at its height' : `${Math.round(t.step.progress * 100)}% to ${t.step.step === 'learning' ? 'known' : t.step.step === 'known' ? 'practised' : t.step.step === 'practised' ? 'mastered' : 'specialist top'}`;
@@ -30,7 +38,7 @@ export function forceDisciplinesCard(s: GameState): HTMLElement | null {
     el('div', { class: 'card-title' }, [el('strong', { text: 'Force disciplines' }), el('span', { class: 'rel', text: 'level from the core stats; strength = level x step' })]),
     ...views.flatMap((d) => [
       el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${d.name}: ` }), d.level.toFixed(1)]),
-      ...d.techniques.map(techniqueLine),
+      ...d.techniques.flatMap((t) => [techniqueLine(t), ...ciLines(t)]),
     ]),
   ]);
 }

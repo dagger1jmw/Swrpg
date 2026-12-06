@@ -425,7 +425,7 @@ const fighterIn = (s: DuelState, id: string): Fighter | undefined => (s.a.id ===
 const withState = (f: Fighter, st: Partial<NpcForceState>): Fighter => (f.npcForce ? { ...f, npcForce: { ...f.npcForce, state: { ...f.npcForce.state, ...st } } } : f);
 
 /** The outcomes that count as the foe stopping a power (brief C5: "a power the foe has resisted or blocked twice is used less"). */
-const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune']);
+export const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune']);
 
 /** The closer's turn at the trigger (D): goes all in, and a Warrior or Guardian shifts into its most aggressive known form. */
 function closerTurn(s: DuelState, side: SideId, f0: Fighter, notes: string[]): DuelState {

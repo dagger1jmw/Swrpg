@@ -4,7 +4,7 @@
 // ends without wounds (fled, surrendered, interrupted, truce), and which opponents are fighting an ally.
 import { ACTION_TECHNIQUE, APPLICATION_BY_ID, TECHNIQUE_BY_ID } from '../../data/forceTechniques';
 import { firstUsePenalty, techniqueTermLabel } from '../../engine/forceTechniques';
-import { sparGroupLevel } from '../../engine/appliedExperience';
+import { ciTrackOf, sparGroupLevel, type CiTrack } from '../../engine/appliedExperience';
 import { fightExchanges } from '../../engine/combatXp';
 import { z } from 'zod';
 import { THREATS, type ShieldPower, type ThreatKind } from '../../data/forceDefense.config';
@@ -22,7 +22,7 @@ import { FORM_IDS } from '../../data/skills';
 import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../../data/terrain';
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
-import { FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
+import { ciTargetOf, FORCE_ACTION_ABILITY, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
 import { beatAfter, cannotDuel, cannotStandText, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
 import { MOVE_KINDS, MOVE_VIA, type MoveKind, type MoveVia } from '../../data/bands.config';
@@ -305,12 +305,17 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
   // The exchanges for combat XP (m9-tune2): the gap from rested levels, the run against one opponent (a long close run pays more),
   // the track, good form, strain and pushing through.
   const exchanges = fightExchanges(duel.log, { skillAt: (i) => active.exchangeSkills[i] ?? duel.a.skillId, boutLengths: active.session?.bouts.map((x) => x.exchanges) ?? [], willpower: duel.a.willpower });
-  // A reflex or readied barrier or bubble is a Force use too (D-716 A5): practice of Push, and its application's use count.
-  const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised' && x.mode !== 'ally').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier' })));
-  const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind, ...(r.force!.appId ? { appId: r.force!.appId } : {}) })), ...reflexUses];
   // A spar with several partners counts as one at the strongest's level + 10 per extra (D-163); otherwise the largest gap.
   // An opponent who fought an ally the whole time (D-212) is not the player's: no gap, no heroic act, no fate.
   const faced = duel.opponents.filter((o) => !(o.engagedElsewhere && !o.out));
+  // The kinds of foe faced (m9-npc-force2 item 7c): the CI tracks' fade counts fights by type.
+  const isForceFoe = (o: Fighter): boolean => ciTargetOf(o, 'push').forceUser;
+  const foes = { force: faced.some(isForceFoe), other: faced.some((o) => !isForceFoe(o)) };
+  // A reflex or readied barrier or bubble is a Force use too (D-716 A5): practice of Push, and its application's use count. Its CI track
+  // (item 7a) by what it stopped: a Force attack or a blade in a fight with a Force user counts against Force users, else against the rest.
+  const reflexTrack = (threat: string): CiTrack => (foes.force && (['lightning', 'push', 'thrown', 'saber'].includes(threat) || !foes.other) ? 'force' : foes.other ? 'other' : 'force');
+  const reflexUses = duel.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised' && x.mode !== 'ally').map((x) => ({ abilityId: 'forceBarrier', gap: 0, appId: x.power === 'bubble' ? 'protectionBubble' : 'barrier', track: reflexTrack(x.threat) })));
+  const forceUses = [...duel.log.filter((r) => r.kind === 'force' && r.force?.side === 'A').map((r) => ({ abilityId: r.force!.abilityId, gap: r.force!.effTarget - r.force!.effUser, action: r.force!.kind, ...(r.force!.appId ? { appId: r.force!.appId } : {}), track: r.force!.ciTrack ?? (foes.force ? 'force' : 'other') })), ...reflexUses];
   const opponentGap = active.stakes === 'spar' ? sparGroupLevel(duel.opponents.map((o) => o.level)) - duel.a.level : Math.max(0, ...faced.map((o) => o.level - duel.a.level));
   // The strongest opponent's form (D-427: learning by dueling a stronger opponent).
   const strongest = [...faced].sort((x, y) => y.level - x.level)[0];
@@ -321,7 +326,7 @@ function conclude(slice: CombatSlice, s: GameState, active: ActiveFight, outcome
     const app = appOfAction(dark.force!.kind, dark.force!.appId);
     emit.push({ type: 'darkDeedRecorded', what: app ? (APPLICATION_BY_ID.get(app)?.name ?? app) : (TECHNIQUE_BY_ID.get(dark.force!.kind)?.name ?? dark.force!.kind), victim: duel.opponents.find((o) => o.id === dark.targetId)?.name ?? 'a person' });
   }
-  if (exchanges.length || forceUses.length) emit.push({ type: 'fightResolved', stakes: active.stakes, outcome, exchanges, forceUses, opponentGap, ...(opponentForm ? { opponentForm } : {}), ...(reason === 'surrendered' ? { surrendered: true } : {}), ...(active.field ? { field: true } : {}) });
+  if (exchanges.length || forceUses.length) emit.push({ type: 'fightResolved', stakes: active.stakes, outcome, exchanges, forceUses, foes, opponentGap, ...(opponentForm ? { opponentForm } : {}), ...(reason === 'surrendered' ? { surrendered: true } : {}), ...(active.field ? { field: true } : {}) });
   // m8-skills (D-513): strikes earned by reaching +3 on the advantage track teach a little Tactics; a style fought with grows;
   // a serious or lethal fight won is a deed on a service record.
   const earned = duel.log.filter((r) => r.kind === 'strike' && r.striker === 'A' && !r.surprise && r.advBefore >= STRIKE_AT).length;
@@ -1612,6 +1617,11 @@ function forceProfile(s: GameState) {
       return m?.kind === 'application' && !selectApplicationOpen(s, m.id) ? 0 : selectLevelExact(s, FORCE_ACTION_ABILITY[a]);
     },
     ciOf: (a: ForceActionKind) => selectCI(s, FORCE_ACTION_ABILITY[a]),
+    // CI by opponent type (m9-npc-force2 item 7b): the target's track (a Force user far below counts as everyone else), the rank floor on it.
+    ciFor: (a: ForceActionKind, target: Fighter, level: number) => {
+      const track = ciTrackOf(level, ciTargetOf(target, a));
+      return { ci: selectCI(s, FORCE_ACTION_ABILITY[a], track), track };
+    },
     termOf: (a: ForceActionKind, appId?: string) => actionTerm(s, a, appId),
     // The fight's own uses count toward the fade (m9-playtest8 item 14: still -2 after four uses in one fight; the store's count grows only
     // when the fight ends).

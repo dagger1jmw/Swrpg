@@ -253,12 +253,21 @@ describe('F: the display', () => {
 
 describe('an NPC thrown saber on the player reads as a duelist hit (sweep: cutDownButStanding)', () => {
   it('the line never says "cuts down" the player; a fight-ending throw says "is out of the fight"', async () => {
+    // The sweep's heavyForce rows for the Master at 50 against Lords, until one fight has an NPC saber throw hitting the player
+    // (m9-npc-force2: the reliance change moved the dice off the first build's seed).
     const base = await devCharacter('master', 50);
-    const name = 'Duelist sithLord 40';
-    const st = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name, species: 'human', faction: 'sithEmpire', role: 'sithLord', ageApprox: 40, description: '' }], { source: 'ai' }).state;
-    const id = Object.values(st.npcs.byId).find((x) => x.name === name)!.id;
-    const f = runFight(st, { opponentRefs: [id], terrainTags: ['flatFloor'], stakes: 'lethal' }, PATTERNS.heavyForce!, 'master50:sithLord40:heavyForce:4');
-    const throws = f.finalDuel!.log.filter((r) => r.targetId === 'pc' && r.notes.some((n) => n.startsWith('thrown saber: hits')));
+    const hits = (x: ReturnType<typeof runFight>) => x.finalDuel!.log.filter((r) => r.targetId === 'pc' && r.notes.some((n) => n.startsWith('thrown saber: hits')));
+    let f: ReturnType<typeof runFight> | null = null;
+    search: for (const age of [40, 30, 55])
+      for (let i = 0; i < 12; i++) {
+        const name = `Duelist sithLord ${age}`;
+        const st = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name, species: 'human', faction: 'sithEmpire', role: 'sithLord', ageApprox: age, description: '' }], { source: 'ai' }).state;
+        const id = Object.values(st.npcs.byId).find((x) => x.name === name)!.id;
+        f = runFight(st, { opponentRefs: [id], terrainTags: ['flatFloor'], stakes: 'lethal' }, PATTERNS.heavyForce!, `master50:sithLord${age}:heavyForce:${i}`);
+        if (hits(f).length) break search;
+      }
+    f = f!;
+    const throws = hits(f);
     expect(throws.length).toBeGreaterThan(0);
     for (const r of f.finalDuel!.log) if (r.targetId === 'pc') expect(r.notes.join(' ')).not.toMatch(/cuts down|shoots down/);
     if (f.finalDuel!.a.out) expect(throws.some((r) => r.notes.some((n) => /is out of the fight/.test(n)))).toBe(true);

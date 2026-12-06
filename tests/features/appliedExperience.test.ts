@@ -66,7 +66,7 @@ describe('fights: E, CI and the bank release (combat-xp §3, D-45)', () => {
     s = { ...s, progression: { ...s.progression, bank: { soresu: 400 } } };
     s = applyEvents(REGISTRY, s, [fight('skirmish', 5)], { source: 'engine' }).state;
     expect(selectE(s, 'soresu')).toBeCloseTo(3);
-    expect(s.progression.CI['forcePush']!.CI).toBeCloseTo(0.5);
+    expect(s.progression.CI['forcePush']!.force.CI).toBeCloseTo(0.5);
     expect(s.progression.bankReleaseUntil).toBe(START + 60);
     // E 3 -> ceiling 28 < level 30: nothing released until E is higher.
     const day1 = advanceTime(REGISTRY, s, { seconds: 86_400, reason: 't', source: 'turnDraft' }).state;

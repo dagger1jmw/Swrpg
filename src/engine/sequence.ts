@@ -8,7 +8,8 @@ import { SEQUENCE_ADAPTATION, SEQUENCE_CAP, SEQUENCE_CHAIN } from '../data/seque
 import type { BodyPart, ForceEffort } from '../data/health.config';
 import { TERRAIN_BY_ID, type ObjectSize } from '../data/terrain';
 import { canThrowSaber, FORCE_ACTION_ABILITY, forceReason, resolveForceAction, type ForceActionKind, type ForceActionRecord } from './combatForce';
-import { beatAfter, currentTarget, defendNote, engaged, exchangeOutcomeText, hasSaber, hitText, partText, reachesPlayer, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type RunMode } from './duel';
+import { beatAfter, currentTarget, defendNote, engaged, exchangeOutcomeText, hasSaber, hitText, partText, reachesPlayer, redirectNote, resolveExchange, runUntilBeat, settleEnd, type DuelContext, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from './duel';
+import type { CiTrack } from './appliedExperience';
 import { AREA_SHAPE, BAND_TEXT, type Band } from '../data/bands.config';
 import { areaFoes, bandIndex, forceReachWhy } from './bands';
 import { APPLICATION_BY_ID } from '../data/forceTechniques';
@@ -107,6 +108,8 @@ export interface ForceProfile {
   /** The action's level; with an application named (m9-playtest8 item 3), its base's strength once the application is open, else 0. */
   levelOf(action: ForceActionKind, appId?: string): number;
   ciOf(action: ForceActionKind): number;
+  /** CI by the action's target (m9-npc-force2 item 7b): the track against it and its CI. Absent = ciOf for every target. */
+  ciFor?(action: ForceActionKind, target: Fighter, level: number): { ci: number; track: CiTrack };
   forceOutput: number;
   /** Charisma / Intelligence / form level for feints and taunts (rolls §5). */
   trickLevel: number;
@@ -249,6 +252,7 @@ export function runSequence(
           kind: step.action,
           level: force.levelOf(step.action, step.appId),
           ci: force.ciOf(step.action),
+          ...(force.ciFor ? { ciFor: (t: Fighter) => force.ciFor!(step.action, t, force.levelOf(step.action, step.appId)) } : {}),
           effort: step.effort ?? 'standard',
           forceOutput: force.forceOutput,
           ...(size ? { objectSize: size } : {}),

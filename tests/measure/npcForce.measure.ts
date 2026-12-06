@@ -2,19 +2,28 @@
 // Knight-at-50 minion rows on the sweep's own seeds, plus long duels for NPC Force pacing. Sharded: NPCF_SHARD (0..NPCF_SHARDS-1) runs
 // every NPCF_SHARDS-th job; each fight's summary goes to NPCF_OUT/<mode>-<shard>.json. Runs on the build before m9-npc-force too (it reads
 // the new record fields only when present), so the before and after rows come from one script.
-//   NPCF_MODE=duels|withdraw|minions|long  npx vitest run --config vitest.measure.config.ts npcForce
+//   NPCF_MODE=duels|withdraw|minions|long|closers|arch  npx vitest run --config vitest.measure.config.ts npcForce
+// m9-npc-force2: `arch` (NPC Force use by archetype and exchange window), the duels' forceMirror rows (NPCF_MIRROR=0 leaves them out) and
+// NPCF_NO_NPC_FORCE=1 (NPC Force actions off, item 4).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
+import type * as NpcForceModule from '../../src/engine/npcForce';
 import type { DuelState, ExchangeRecord, Fighter } from '../../src/engine/duel';
 import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
-import { devCharacter, HEAVY_FORCE_UNAIMED, isWounded, PATTERNS, runFight, type FightResult, type Pattern } from '../support/fightHarness';
+import { devCharacter, forceMirror, HEAVY_FORCE_UNAIMED, isWounded, mirrorStats, PATTERNS, runFight, type FightResult, type Pattern } from '../support/fightHarness';
 import { CLONE_WARS_DATE, TEST_YEAR } from '../support/dates';
 import { minionKindInEra } from '../../src/data/npcGen.config';
 import { playerFormLevel } from '../../src/turn/devCommands';
 import { buildNpcFighter } from '../../src/features/combat/build';
+
+// m9-npc-force2 item 4: NPCF_NO_NPC_FORCE=1 runs with NPC Force actions off (the A1 acolytes kept), measurement only.
+vi.mock('../../src/engine/npcForce', async (orig) => {
+  const m = await orig<typeof NpcForceModule>();
+  return process.env['NPCF_NO_NPC_FORCE'] === '1' ? { ...m, npcExchangeTurn: () => null } : m;
+});
 
 const MODE = process.env['NPCF_MODE'] ?? 'duels';
 const SHARD = Number(process.env['NPCF_SHARD'] ?? 0);
@@ -37,7 +46,7 @@ const MINIONS: Readonly<Record<string, { kind: string; count: number }>> = {
 };
 
 const introduce = (base: GameState, name: string, role: string, ageApprox: number): { st: GameState; id: string } => {
-  const st = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name, species: 'human', faction: role === 'jediKnight' ? 'jediOrder' : 'sithEmpire', role, ageApprox, description: '' }], { source: 'ai' }).state;
+  const st = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name, species: 'human', faction: role === 'jediKnight' || role === 'padawan' || role === 'jediMaster' ? 'jediOrder' : 'sithEmpire', role, ageApprox, description: '' }], { source: 'ai' }).state;
   return { st, id: Object.values(st.npcs.byId).find((x) => x.name === name)!.id };
 };
 
@@ -51,7 +60,9 @@ async function jobs(): Promise<Job[]> {
       for (const [role, ages] of [['sithAcolyte', [16, 25]], ['sithLord', [30, 40, 55, 70]], ['jediKnight', [25, 35, 50]]] as const)
         for (const ageApprox of ages) {
           const { st, id } = introduce(base0, `Duelist ${role} ${ageApprox}`, role, ageApprox);
-          for (const [pk, pat] of Object.entries(PATTERNS))
+          // forceMirror (m9-npc-force2 item 3) after the existing patterns, on its own seeds: their fights are unchanged.
+          const pats: [string, Pattern][] = [...Object.entries(PATTERNS), ...(process.env['NPCF_MIRROR'] === '0' ? [] : [['forceMirror', forceMirror(st)] as [string, Pattern]])];
+          for (const [pk, pat] of pats)
             for (let i = 0; i < 12; i++) out.push({ key: `${rowName}|${role}|${ageApprox}|${pk}`, run: () => runFight(st, { opponentRefs: [id], terrainTags: ['flatFloor'], stakes: 'lethal' }, pat, `${rank}${age}:${role}${ageApprox}:${pk}:${i}`) });
         }
     }
@@ -99,6 +110,19 @@ async function jobs(): Promise<Job[]> {
     for (const [arch, b] of Object.entries(want))
       for (const kind of ['closer', 'pacer'] as const)
         for (const id of b[kind]) for (let i = 0; i < 10; i++) out.push({ key: `closers|${arch}|${kind}`, run: () => runFight(st, { opponentRefs: [id], terrainTags: ['flatFloor'], stakes: 'lethal' }, PATTERNS['balanced']!, `cl:${id}:${i}`) });
+  } else if (MODE === 'arch') {
+    // NPC Force use by archetype (m9-npc-force2 item 2): generated Lords (Warriors, Inquisitors, the Marauder temperament), Knights (Guardians,
+    // Consulars, Sentinels), acolytes and Padawans, each scaled to the player's form (gap 0), balanced play; rates by exchange window.
+    for (const [rank, age] of [['knight', 30], ['padawan', 16]] as const) {
+      const base0 = solo(rank, await devCharacter(rank, age, CLONE_WARS_DATE));
+      const form = playerFormLevel(base0);
+      for (const [role, ageApprox, n] of [['sithLord', 40, 40], ['jediKnight', 35, 36], ['sithAcolyte', 16, 20], ['padawan', 16, 20]] as const)
+        for (let j = 0; j < n; j++) {
+          const intro = introduce(base0, `Arch ${role} ${j}`, role, ageApprox);
+          const st = applyEvents(REGISTRY, intro.st, [{ type: 'devNpcLevelsSet', npcRef: intro.id, level: Math.round(form * 10) / 10 }], { source: 'dev' }).state;
+          for (let i = 0; i < 4; i++) out.push({ key: `arch|${rank}${age}|${role}`, run: () => runFight(st, { opponentRefs: [intro.id], terrainTags: ['flatFloor'], stakes: 'lethal' }, PATTERNS['balanced']!, `arch:${rank}${age}:${role}:${j}:${i}`) });
+        }
+    }
   } else if (MODE === 'long') {
     // Long duels for pacing (G2): each player row against each Force archetype of opponent at about its own level, balanced and defensive
     // play, kept to fights of 50+ exchanges in the report.
@@ -150,11 +174,14 @@ function summarize(key: string, f: FightResult): Record<string, unknown> {
     reason: f.reason,
     exchanges: f.exchanges,
     wounded: isWounded(f),
+    rejected: f.rejected.length ? [f.rejected.length, ...new Set(f.rejected)].slice(0, 4) : undefined,
     gap: d && opp ? Math.round((opp.level - d.a.level) / 10) * 10 : null,
     withdrew: opp?.yielded === 'withdrew',
     oppArchetype: (opp?.['npcForce'] as { archetype?: string } | undefined)?.archetype ?? null,
     closer: (opp?.['npcForce'] as { closer?: boolean } | undefined)?.closer ?? null,
     temperament: (opp?.['npcForce'] as { temperament?: string } | undefined)?.temperament ?? null,
+    discipline: (opp?.['npcForce'] as { discipline?: string } | undefined)?.discipline ?? null,
+    reliance: (opp?.['npcForce'] as { reliance?: number } | undefined)?.reliance ?? null,
     npcForce,
     playerForce,
     loads,
@@ -172,6 +199,6 @@ it(`npc force measurement (${MODE}, shard ${SHARD}/${SHARDS})`, async () => {
   const rows: Record<string, unknown>[] = [];
   for (const [i, j] of mine) rows.push({ i, ...summarize(j.key, j.run()) });
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(join(OUT, `${MODE}-${SHARD}.json`), JSON.stringify({ mode: MODE, shard: SHARD, shards: SHARDS, jobs: all.length, seconds: (Date.now() - t0) / 1000, rows }));
+  writeFileSync(join(OUT, `${MODE}-${SHARD}.json`), JSON.stringify({ mode: MODE, shard: SHARD, shards: SHARDS, jobs: all.length, seconds: (Date.now() - t0) / 1000, mirror: mirrorStats, rows }));
   console.log(`${MODE} shard ${SHARD}: ${rows.length} fights in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }, 7_200_000);
