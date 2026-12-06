@@ -39,18 +39,19 @@ export const BODY_DECLINE: Readonly<Record<PhysicalStat, readonly (readonly [num
 };
 
 /**
- * Force Control stretches the years after prime: the Human-equivalent years added to the span from prime to 100. The top
- * figure makes a Master of very high Control reach the body of 100 at 200 (Forceful Humans "up to 200":
- * SW_Species_OldRepublic_Part1, Human). It delays age; it never stops it.
+ * Force Control stretches the years after prime: the Human-equivalent years added to the span from prime to 100. The top figure makes a
+ * Master of very high Control reach the body of 100 at about 130 (Jared, 5 Dec 2026, m9-npc-force4, D-727: in Legends the Force adds
+ * several decades, not a doubled lifespan; the old top of +100, "up to 200", is overruled: the lore file's line,
+ * SW_Species_OldRepublic_Part1 Human, cites the New Essential Guide). The old curve's shape, scaled by 0.3. It delays age; it never stops it.
  */
 export const FORCE_EXTENSION: readonly (readonly [number, number])[] = [
   [0, 0],
-  [20, 1],
-  [40, 8],
-  [60, 22],
-  [80, 45],
-  [100, 80],
-  [110, 100],
+  [20, 0.3],
+  [40, 2.4],
+  [60, 6.6],
+  [80, 13.5],
+  [100, 24],
+  [110, 30],
 ];
 
 /** Training a stat this many hours a year counts as full training; full training keeps this share of each year's loss away. */

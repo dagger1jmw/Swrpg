@@ -90,11 +90,17 @@ export function canonLivedAgeAt(n: CanonNpc, bby: number): number {
 }
 
 /**
- * The longest life the game allows (m9-npc-force3 item 3): a full life (Human-equivalent FULL_LIFE_H) stretched by the Force at its
- * most (FORCE_EXTENSION's top: "up to 200" for Forceful Humans), on the figure's own species scale. A species whose lifespan already
- * holds the Force (Yoda's) gets no stretch on top.
+ * The longest life the game allows (m9-npc-force3 item 3; numbers m9-npc-force4, D-727): a full life (Human-equivalent FULL_LIFE_H, 100)
+ * for one outside the Force; a Force user adds FORCE_EXTENSION's top (+30: about 130, "several decades"). On the figure's own species
+ * scale; a species whose lifespan already holds the Force (Yoda's) gets 100.
  */
-const LIFE_END_H = FULL_LIFE_H + FORCE_EXTENSION[FORCE_EXTENSION.length - 1]![1];
+const FORCE_STRETCH_H = FORCE_EXTENSION[FORCE_EXTENSION.length - 1]![1];
+const FORCE_ROLES: readonly string[] = ['initiate', 'padawan', 'jediKnight', 'jediMaster', 'darkJedi', 'sithAcolyte', 'sithLord'];
+
+/** A canon Force user: a Jedi or Sith archetype, or a Force role held on the record. */
+export function canonForceUser(n: CanonNpc): boolean {
+  return /^(jedi|sith)/.test(n.archetype) || n.ranks.some((r) => FORCE_ROLES.includes(r.role));
+}
 
 /** The latest date on a figure's record (BBY, smallest): any dated end or start of a rank, status or place span, or a sheet. */
 export function canonLastRecordBby(n: CanonNpc): number {
@@ -108,17 +114,17 @@ export function canonLastRecordBby(n: CanonNpc): number {
  * A figure with no death on record is gone once past both the end of their record and the longest life (m9-npc-force3 item 3): the
  * lore stops following most figures long before they die, and an open death left them on the board for ever (Parkanas Tark, born
  * 3681 BBY, record to 3644: a free Sith Lord at 3,659 in the Clone Wars). While the record still follows a figure, the lore's word
- * stands, however long the life (Vitiate; Khem Val out of stasis). Lived age counts (stasis years do not age the body); droids never age.
+ * stands, however long the life (Vitiate; Khem Val out of stasis), and one the record already shows past the longest life keeps the
+ * Force's stretch (30 Human-equivalent years) past the record's end. Lived age counts (stasis years do not age the body); droids never age.
  */
 export function pastLifeEnd(n: CanonNpc, bby: number): boolean {
   const last = canonLastRecordBby(n);
   // A droid does not age (T7-O1).
   if (bby >= last || n.speciesId === 'droid') return false;
   const species = SPECIES_BY_ID.get(speciesTableId(n.speciesId)) ?? SPECIES_BY_ID.get('human')!;
-  const end = species.lifespanIncludesForce ? FULL_LIFE_H : LIFE_END_H;
-  // One the record already shows past it (Khem Val at 3644, out of stasis) keeps the Force's full stretch past the record's end.
+  const end = FULL_LIFE_H + (species.lifespanIncludesForce || !canonForceUser(n) ? 0 : FORCE_STRETCH_H);
   const atRecord = humanEquivalentAge(species, canonLivedAgeAt(n, last));
-  const bound = atRecord > end ? atRecord + (LIFE_END_H - FULL_LIFE_H) : end;
+  const bound = atRecord > end ? atRecord + FORCE_STRETCH_H : end;
   return humanEquivalentAge(species, canonLivedAgeAt(n, bby)) > bound;
 }
 

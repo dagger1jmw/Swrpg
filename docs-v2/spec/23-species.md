@@ -77,7 +77,7 @@ Game-book age bands are the default ageing tables where no lore exists; where lo
 
 **How the bands become the two numbers** (`lifespan` = the age at Human-equivalent 100, `maturity` = the age at Human-equivalent 18; species.md §1): lifespan is the stated average lifespan when lore gives one, else the game book's venerable age or stated maximum, else the Human 100. Maturity is the book's adult age where given, else 18.
 
-**Not species traits:** Scourge's immortality (a ritual) and Khem Val's centuries in stasis (an outside cause) never feed species data. **Force-sensitive longevity** (up to about 200 for Humans and Human-baseline species) is a design item: m6-integration-checklist.md item 33.
+**Not species traits:** Scourge's immortality (a ritual) and Khem Val's centuries in stasis (an outside cause) never feed species data. **Force-sensitive longevity** is built as the Force Control stretch, about 130 at most for a Human (D-727, Jared: the Force adds several decades, not a doubled life; the lore file's "up to 200", from The New Essential Guide to Alien Species, is overruled): species.md §1.
 
 **Ageing signs** (flavour the narrator may use; `ageingSigns`):
 - Trandoshans stop regrowing limbs at about 54 (game stat). This is mechanical only once limb loss exists.

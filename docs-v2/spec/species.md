@@ -15,8 +15,11 @@ Every species reuses the Human tables, rescaled. No separate curve per species.
     the old straight line from maturity to lifespan. Only the Wookiee has one (adult 18, prime 200).
   Body age b (D-472; src/engine/ageing.ts, src/data/ageing.config.ts, every number invented):
     up to prime b = h; after it b = 30 + (h - 30) * 70 / (70 + extension(Force Control)).
-    extension: FC 0: 0 | 20: 1 | 40: 8 | 60: 22 | 80: 45 | 100: 80 | 110+: 100 Human-equivalent years
-    (the body of 100 at 200). Yoda's species takes none: its 900 is a Jedi's lifespan already.
+    extension: FC 0: 0 | 20: 0.3 | 40: 2.4 | 60: 6.6 | 80: 13.5 | 100: 24 | 110+: 30 Human-equivalent years
+    (the body of 100 at about 130: D-727, Jared, the Force adds several decades in Legends; was 100, the body of 100 at 200).
+    Yoda's species takes none: its 900 is a Jedi's lifespan already.
+  Canon figures with no death on record leave the board past their record's end and a Human-equivalent age of 100 outside the
+    Force, 130 for a Force user (D-726, D-727; engine/canonRoster.ts pastLifeEnd).
   Decline after prime, as a share of the peak, read at b (slow at first, faster towards old age):
     Strength, Endurance  30-35: 0 | 45: 2.5% | 55: 7.5% | 65: 15% | 75: 27.5% | 85: 43.75% | 100: 68.75% | 120: 90%
     Agility              30: 0 | 35: 1% | 45: 4.5% | 55: 11% | 65: 20% | 75: 33% | 85: 50% | 100: 76.5% | 120: 93%

@@ -101,9 +101,9 @@ describe('Force Control delays it', () => {
     expect(bodyAgeFromH(65, 0)).toBe(65);
     expect(bodyAgeFromH(65, 80)).toBeCloseTo(30 + (35 * 70) / (70 + forceExtension(80)), 9);
   });
-  it('little for the untrained, the full figure for a Master of very high Control: the body of 100 at 200', () => {
+  it('little for the untrained, the full figure for a Master of very high Control: the body of 100 at about 130 (D-727)', () => {
     expect(bodyAgeFromH(100, 5)).toBeGreaterThan(99);
-    expect(bodyAgeFromH(200, 110)).toBeCloseTo(100, 9);
+    expect(bodyAgeFromH(130, 110)).toBeCloseTo(100, 9);
     for (let i = 1; i < FORCE_EXTENSION.length; i++) expect(FORCE_EXTENSION[i]![1]).toBeGreaterThan(FORCE_EXTENSION[i - 1]![1]);
   });
   it('it never stops age', () => {
@@ -111,7 +111,8 @@ describe('Force Control delays it', () => {
   });
   it("a lifespan known only from Jedi is not stretched again: Yoda at 900 has the body of 100", () => {
     expect(bodyAge(speciesDef('yodas_species'), 900, 120)).toBeCloseTo(100, 9);
-    expect(bodyAge(speciesDef('human'), 100, 120)).toBeLessThan(70);
+    // A Human at 100 with the same Control is stretched (D-727: the body of 100 at about 130).
+    expect(bodyAge(speciesDef('human'), 100, 120)).toBeCloseTo(30 + (70 * 70) / (70 + 30), 9);
   });
 });
 
