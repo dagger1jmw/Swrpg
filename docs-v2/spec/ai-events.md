@@ -73,8 +73,12 @@ Activities and training
 Combat (the AI sets up; the engine resolves)
   combatStarted { opponentRefs[], stakes: spar | skirmish | serious | lethal,
                   terrainTags[], ambushClaim?: bool,
-                  ranges?: words }                     -> ambush becomes a perception contest; ranges places
-                                                     who stands where and the terrain by band (D-721)
+                  ranges?: words,
+                  constraint?: words }                 -> ambush becomes a perception contest; ranges places
+                                                     who stands where and the terrain by band (D-721);
+                                                     constraint: what a Force user among the foes must
+                                                     protect (cargo, a captive, cover; D-730), refused
+                                                     unless a named Force user fights
   tacticDeclared { tactic, details }              -> becomes a contest (rolls spec sec 5)
   combatEnded { reason: interrupted, category, why } -> wounds end fights on their own; the AI may send only
                                                      interrupted, with a category (reinforcements,

@@ -208,8 +208,12 @@ describe('A2: the power bar', () => {
 
   it('below Master the player never beats a top duelist, whatever the rolls', () => {
     let drawn = 0;
+    // A Force user below Master (m9-sith-vs-mundane): a swordmaster with no Force at all now meets Malgus's held choke and loses outright
+    // (19 of 20), so the bar is rarely reached; this test is about the bar.
+    const below = { ...SWORD, forceControl: 30, forceSense: 30 };
+    expect(selectDuelTier(game('knight', below))).toBe('below');
     for (const seed of SEEDS) {
-      const { s, id } = fight(game('knight', SWORD, { seed }), 'lore:darth-malgus');
+      const { s, id } = fight(game('knight', below, { seed }), 'lore:darth-malgus');
       expect(s.combat.last!.outcome, seed).not.toBe('won');
       expect(s.npcs.byId[id]!.status).not.toBe('deceased');
       expect(s.combat.fates).toEqual([]);

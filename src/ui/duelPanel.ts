@@ -6,7 +6,7 @@ import { isNarratedBeat, MANEUVERS, PRECOG, STANCES, STRIKE_AT, type BeatReason,
 import { FORM_IDS, SKILL_BY_ID } from '../data/skills';
 import { rollLine, type BasicRoll } from '../engine/rolls';
 import { readBonus, readKey, reads, styleKey, styleName } from '../engine/reads';
-import { adaptationOf, patternText } from '../engine/sequence';
+import { adaptationOf, canReadPattern, patternText } from '../engine/sequence';
 import { READ } from '../data/adaptation.config';
 import { canThrowSaber, forceShareText, type ForceOutcome } from '../engine/combatForce';
 import { CARD_ONLY_NOTE, inCover, partText, windedText, woundHitText, type DuelContext, type DuelState, type ExchangeRecord } from '../engine/duel';
@@ -23,10 +23,12 @@ import { hasReflex } from '../engine/forceDefense';
 import { REFLEX, TRAP } from '../data/forceDefense.config';
 import { el } from './dom';
 import { npcForceStatus } from '../engine/npcForce';
+import { constraintLine, interruptChoices } from '../engine/forceHold';
+import { INTERRUPT_VALUE, JETPACK_MODELS } from '../data/mundane.config';
 import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber', absorbed: 'absorbed by Tutaminis' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber', absorbed: 'absorbed by Tutaminis', interrupted: 'the hold was broken' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {
@@ -116,6 +118,8 @@ export function readLines(d: DuelState, patternUses: Readonly<Record<string, num
   const one = (v: number): string => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
   const out: string[] = [];
   for (const [p, n] of Object.entries(patternUses).sort((x, y) => y[1] - x[1])) {
+    // A Force move is read only with Force Sense (m9-sith-vs-mundane 1): a soldier reads the footwork and the blade, never the Force.
+    if (!canReadPattern(t, p)) continue;
     const v = adaptationOf(n);
     if (v >= 0.05) out.push(`${t.name} is reading your ${patternText(p)} (+${one(v)})`);
   }
@@ -235,7 +239,7 @@ export function renderCombatDraft(c: CombatDraft): HTMLElement {
 
 /** Beat names for the player (D-145 beats). */
 const BEAT_LABEL: Readonly<Record<string, string>> = {
-  trackSwing: 'the track swung', periodic: 'a pause', strikeMissed: 'a strike missed', strikeAbsorbed: 'a strike absorbed', minionDown: 'a minion down', minionHit: 'a minion hit', noEffect: 'no effect', clarify: 'what do you do?',
+  trackSwing: 'the track swung', periodic: 'a pause', strikeMissed: 'a strike missed', strikeAbsorbed: 'a strike absorbed', minionDown: 'a minion down', minionHit: 'a minion hit', noEffect: 'no effect', clarify: 'what do you do?', held: 'the hold goes on',
   woundingHit: 'a wounding hit', maneuverLanded: 'a maneuver landed', spent: 'a fighter is spent', forceAction: 'a Force action', sequence: 'a sequence', incapacitated: 'a fighter is down',
   fightEnded: 'the fight ended', playerNarrate: 'narration', boutEnded: 'the bout ended',
 };
@@ -304,6 +308,8 @@ export interface DuelPanelProps {
   dropShield(): void;
   /** The Force resistance aura (D-716 D19): a setting, no turn. */
   setAura(on: boolean): void;
+  /** The jetpack lit or cut (m9-sith-vs-mundane 2c): a setting, no turn. */
+  setJetpack(on: boolean): void;
   /** The target is a setting too (D-182): no turn. */
   setTarget(targetRef: string): void;
   /** While a fight is on, the narrator's tactical suggestions from the last turn live in the panel (D-181). */
@@ -401,6 +407,26 @@ export function finishedFightButtonsShown(s: GameState, last: { id: string; ende
 }
 
 /** The duel panel while a fight is on; afterwards the fate choices and the recording review. Null when nothing applies. */
+/**
+ * The hold's rows (m9-sith-vs-mundane 6): held, "Break their concentration:" and each means with its value; holding, the hold's state; a
+ * constraint the player can go for outside a hold.
+ */
+export function holdRows(d: DuelState, names: Readonly<Record<string, string>>, busy: boolean, act: (label: string, action: Record<string, unknown>, cls?: string, title?: string) => HTMLElement): HTMLElement[] {
+  void busy;
+  const h = d.hold;
+  const out: HTMLElement[] = [];
+  if (h && h.victimId === d.a.id) {
+    const by = names[h.holderId] ?? 'the foe';
+    out.push(el('div', { class: 'warn-line held', text: `${by} holds you in ${h.kind === 'choke' ? 'a Force choke' : 'Force lightning'} (exchange ${h.exchanges}): no Force to resist it. Break their concentration${d.a.partner ? `, or ${d.a.partner.name} may break it attacking them` : ''}.` }));
+    out.push(el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Break their concentration' }), ...interruptChoices(d).map((c) => act(c.label, { action: 'interrupt', means: c.means }, 'small act', c.means === 'constraint' ? 'Tactics against their Force Control' : 'Willpower plus the means against their Force Control'))]));
+  } else if (h && h.holderId === d.a.id) {
+    out.push(el('div', { class: 'hint held', text: `You hold ${h.kind === 'choke' ? 'the choke' : 'the lightning'} on ${names[h.victimId] ?? 'the foe'} (exchange ${h.exchanges}): Next beat keeps it; any other action lets it go.` }));
+  } else if (d.constraint && !d.constraint.used && !d.constraint.tried && d.opponents.some((o) => o.id === d.constraint!.npcId && !o.out)) {
+    out.push(el('div', { class: 'beat-row' }, [el('span', { class: 'hint', text: 'Constraint' }), act(`Go for ${d.constraint.what} (Tactics +${INTERRUPT_VALUE.constraint})`, { action: 'exploit' }, 'small act', 'Make them choose between you and what they protect: Tactics +6 against their Force Control; a success makes them break off to save it. One try a fight: fail, and they guard it')]));
+  }
+  return out;
+}
+
 export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
   const s = p.state;
   const active = selectActiveFight(s);
@@ -612,6 +638,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       trackBar(d.advantage, d.a.name, facing?.name ?? 'Opponent'),
       // The Tactics card's distances (m9-distances, D-721): each foe's band and cover, and the terrain by band.
       ...rangeLines(d, active.ctx as DuelContext).map((t) => el('div', { class: 'hint duel-range', text: t })),
+      // A scene constraint (m9-sith-vs-mundane 3): what the foe must protect.
+      constraintLine(d) ? el('div', { class: 'hint duel-constraint', text: `Constraint: ${constraintLine(d)!}` }) : null,
       // The foes' Force as the player senses it (m9-npc-force F).
       ...npcForceLines(d, active.ctx as DuelContext).map((t) => el('div', { class: 'hint duel-npc-force', text: t })),
       // The Tactics card (m9-adaptation E15): who is reading whom, and by how much.
@@ -642,8 +670,11 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         reflexHad ? toggle('Reflex barrier', d.a.defense?.reflexOff !== true, p.busy, () => p.setReflex(d.a.defense?.reflexOff === true), 'Reflex barrier: when an attack lands, a barrier (or bubble) goes up by reflex if you react in time; each attempt costs Force, win or lose (a setting: no exchange)') : null,
         reflexNot ? toggle('Reflex barrier', false, true, () => undefined, `Reflex barrier: ${reflexNot}`) : null,
         reflexNot ? el('span', { class: 'hint', text: `Reflex barrier: ${reflexNot}` }) : null,
+        d.a.jetpack ? toggle('Jetpack lit', d.a.jetpack.lit, p.busy, () => p.setJetpack(!d.a.jetpack!.lit), `Jetpack (${JETPACK_MODELS[d.a.jetpack.model]?.name ?? 'jetpack'}, thrust +${d.a.jetpack.thrust}): lit, you are airborne and a skilled flyer may ride out a Push or a Pull; it must be lit before the Push lands (a setting: no exchange)`) : null,
         d.a.defense && selectApplicationOpen(s, 'forceResistance') ? toggle('Resistance aura', d.a.defense.aura === true, p.busy, () => p.setAura(d.a.defense?.aura !== true), 'Force resistance aura: +3 against physical and mental powers aimed at you, 3 Force a round (a setting: no exchange)') : null,
       ]),
+      // A Force user's hold (m9-sith-vs-mundane 6): held, the ways to break its concentration; holding, what keeps it.
+      ...holdRows(d, names, p.busy, act),
       held
         ? el('div', { class: 'beat-row' }, [
             el('span', { class: 'hint', text: `${held.mode === 'trap' ? `Bubble trap on ${names[held.targetId ?? ''] ?? 'the foe'}` : held.power === 'barrier' ? 'Barrier up' : 'Bubble up'}: ${Math.max(0, held.left).toFixed(1)} hits left, ${held.exchanges} exchange${held.exchanges === 1 ? '' : 's'} held; you defend only` }),

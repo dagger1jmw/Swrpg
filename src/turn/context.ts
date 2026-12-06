@@ -655,6 +655,14 @@ export function describeCombat(c: CombatDraft): string[] {
   if (point && c.session) lines.push(`Bout result: ${point.hit!.by === 'A' ? `${c.fighters[0]?.name ?? 'the player character'} WON the bout with a clean touch` : `${c.fighters.find((f) => f.id === point.targetId)?.name ?? 'the opponent'} scored the clean touch and ${c.fighters[0]?.name ?? 'the player character'} LOST the bout`}. Say so plainly.`);
   // Terrain accidents (D-144, D-184): ground truth like the exchanges.
   for (const n of c.notes.filter((x) => x.startsWith('terrain: '))) lines.push(`Terrain accident: ${n.slice(9)}.`);
+  // Force holds on non-Force fighters (m9-sith-vs-mundane 6): taken, kept, broken and how, let go. Ground truth like the exchanges.
+  const holds = [...c.narrate.flatMap((r) => r.notes.filter((n) => n.startsWith('hold: ')).map((n) => `#${r.n} ${n.slice(6)}`)), ...c.notes.filter((n) => n.startsWith('hold: ')).map((n) => n.slice(6))];
+  if (holds.length) lines.push(`Force hold (no Force of their own to resist it; held each exchange until broken): ${[...new Set(holds)].join('; ')}. A hold broken is broken exactly as written (who broke it and how); never let a victim resist it with will alone or shrug it off.`);
+  if (c.holdNow) lines.push(`Still held: ${c.holdNow}. The victim cannot fight back this moment, only try to break the user's concentration.`);
+  // A scene constraint (m9-sith-vs-mundane 3): what it stopped and what still binds.
+  const held = c.narrate.flatMap((r) => r.notes.filter((n) => n.startsWith('constraint: ')).map((n) => `#${r.n} ${n.slice(12)}`));
+  if (held.length) lines.push(`Constraint: ${held.join('; ')}.`);
+  if (c.constraint) lines.push(`Constraint standing: ${c.constraint}. Narrate no reckless blow, lightning or thrown object from them while it holds.`);
   if (c.session) {
     const s = c.session;
     lines.push(`Sparring session: ${s.won + s.lost + s.unfinished} bouts so far, ${s.won} won, ${s.lost} lost${s.unfinished ? `, ${s.unfinished} unfinished` : ''}${s.ended ? `; the session ended (${s.ended === 'exchanges' ? 'time' : s.ended})` : ''}. ${c.ended ? 'Summarize the whole session from the highlights above: bouts won and lost, the telling moments' : c.beat === 'boutEnded' ? `Narrate the bout that just ended. The session goes on (D-181): after a short breather bout ${s.won + s.lost + s.unfinished + 1} begins. Do not send combatEnded` : `Bout ${s.won + s.lost + s.unfinished + 1} is in progress`}${s.injuries.length ? `, and the accident: ${s.injuries.join('; ')}` : ''}.`);

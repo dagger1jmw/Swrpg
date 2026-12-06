@@ -41,7 +41,9 @@ export type BattleOrdersInput = Readonly<Record<string, unknown>>;
 
 /** The combat action a beat button sends (the combat feature's combatAction event, without its type). */
 export interface CombatActionInput {
-  action: 'acceptTruce' | 'tactic' | 'maneuver' | 'aim' | 'formChange' | 'force' | 'shatterpoint' | 'sequence' | 'fightOn' | 'narrate' | 'resolve' | 'continue' | 'playBout' | 'stopSession' | 'playNextBout' | 'fate' | 'review' | 'move';
+  action: 'acceptTruce' | 'tactic' | 'maneuver' | 'aim' | 'formChange' | 'force' | 'shatterpoint' | 'sequence' | 'fightOn' | 'narrate' | 'resolve' | 'continue' | 'playBout' | 'stopSession' | 'playNextBout' | 'fate' | 'review' | 'move' | 'interrupt' | 'exploit';
+  /** interrupt (m9-sith-vs-mundane 6): the means the held player tries this exchange. */
+  means?: string;
   /** move (m9-distances, D-721): advance, retreat or hold; by foot, Force Speed or Force Jump; onto a height. */
   move?: string;
   via?: string;

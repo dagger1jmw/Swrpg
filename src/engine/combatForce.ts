@@ -4,7 +4,7 @@
 import { SKILL_BY_ID } from '../data/skills';
 import { CIRCUMSTANCE, EXCHANGE_SECONDS, EXERTION_PER_EXCHANGE, FIRST_USE_MAX_GAIN, STRIKE_AT } from '../data/combat.config';
 import { NIMAN_CI_FACTOR } from '../data/formMatchups';
-import { FORCE_BASE_LOAD, LIGHTNING_PER_OUTPUT, FORCE_EFFORT, LOCATION_WEIGHTS, type ForceEffort } from '../data/health.config';
+import { FORCE_BASE_LOAD, LIGHTNING_PER_OUTPUT, FORCE_EFFORT, LOCATION_WEIGHTS, type BodyPart, type ForceEffort } from '../data/health.config';
 import {
   BODY_DIFFICULTY,
   DODGE_MOD,
@@ -37,6 +37,8 @@ import { areaFoes, bandIndex, bowledMates, forceBandMod, obstacleInPath, pushBan
 import { allyBarrierIncoming, auraBonus, forceCatchRoll, raiseShield, shieldActionRefusal, shieldIncoming, shieldOnFoe, statusPowerFails, THROWN_DEFENSE_TEXT, thrownDefenseRoll, type DefenseEvent, type ShieldOutcome, type ThrownDefender, type ThrownDefenseKind } from './forceDefense';
 import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
 import { TUTAMINIS } from '../data/npcForce.config';
+import { NON_FORCE_DODGES } from '../data/mundane.config';
+import { holdHarm, holdsOn, jetpackRecovery, startHold, type HoldEvent, type JetpackRecovery } from './forceHold';
 import type { CiTrack } from './appliedExperience';
 
 /** The CI tracks as the log names them (m9-npc-force2 item 7g). */
@@ -102,7 +104,7 @@ const SHIELD_RAISE_LOAD: Partial<Record<ForceActionKind, number>> = { barrier: 0
 // ---------------------------------------------------------------- the contest (D-192)
 
 /** Why a Force use failed, as the engine decided it (the narrator explains failures only with these; D-192). */
-export type ForceOutcome = 'success' | 'outOfRange' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut' | 'absorbed';
+export type ForceOutcome = 'success' | 'outOfRange' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut' | 'absorbed' | 'interrupted';
 export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   success: 'succeeds',
   outOfRange: 'fails: out of reach (the target is too far away for it)',
@@ -122,6 +124,7 @@ export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   caught: 'fails: the target caught it with the Force and stopped it in the air',
   cut: "fails: the target cut it apart or parried it with the lightsaber",
   absorbed: "fails: the target absorbed it with Tutaminis",
+  interrupted: "fails: the hold was broken (the user's concentration broke)",
 };
 
 /** What a Force use reads from its target. Null target = an object or the user's own saber. */
@@ -173,7 +176,7 @@ export interface ForceContestResult {
   user: BasicRoll | null;
   /** The target's roll: Willpower, Force resistance, a dodge or a saber deflection; null when nothing was rolled. */
   resist: BasicRoll | null;
-  resistKind: 'willpower' | 'forceResistance' | 'dodge' | 'saber' | 'catch' | 'cut' | null;
+  resistKind: 'willpower' | 'forceResistance' | 'dodge' | 'saber' | 'catch' | 'cut' | 'interrupt' | null;
   /** A thrown object's second chance (D-718): the Force catch roll, when the first answer failed and the target could try it. */
   catchRoll?: BasicRoll;
   /** The difficulty that applied (DC), or null for a pure contest. */
@@ -269,6 +272,9 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
     [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura], named('Force Control', t.forceResistance));
     return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
   }
+  // No resistance without the Force (m9-sith-vs-mundane 2): a non-Force target avoids a Push, a Pull or lightning only by cover and range,
+  // never by a roll; it still dodges a thrown object (above).
+  if (!NON_FORCE_DODGES.includes(i.kind)) return done('success', null, null);
   if (!t.canReact) return done('success', null, null);
   [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' || i.kind === 'pull' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense], named('Agility', t.agility));
   return done(user.total >= resist.total ? 'success' : 'dodged', resist, 'dodge');
@@ -429,6 +435,10 @@ export interface ForceActionRecord {
   tutaminis?: TutaminisEvent;
   /** An NPC's action (m9-npc-force F): why it chose this, its load after (a fraction of capacity), and an emergency use past its stopping point. */
   npc?: { why: string; loadAfter: number; emergency?: boolean; deeper?: boolean; closer?: boolean };
+  /** A hold on a non-Force fighter (m9-sith-vs-mundane 2b): taken by this action (exchange 1) or kept, broken or let go in this exchange. */
+  held?: HoldEvent;
+  /** A lit jetpack against this Push or Pull (m9-sith-vs-mundane 2c): the attempt and how it went, or why there was none. */
+  jetpack?: JetpackRecovery;
 }
 
 /** Tutaminis against an energy attack (A4, E): the strength roll against the attack's power. */
@@ -453,8 +463,9 @@ export interface AreaHit {
  * A foe harmed by the Force (ruling 7b): D off Vitality with `bypass` of it to a wound, as a thrown object's or Lightning's hit on the
  * target (the same rules: the power bar, a minion out when Spent or badly wounded).
  */
-function harmByForce(victim: Fighter, D: number, bypass: number, rng0: RngState, day: number, abilityId: string): { f: Fighter; damage: NonNullable<ForceActionRecord['damage']>; rng: RngState } {
-  const [part, rng] = rollLocation(rng0, LOCATION_WEIGHTS);
+export function harmByForce(victim: Fighter, D: number, bypass: number, rng0: RngState, day: number, abilityId: string, at?: BodyPart): { f: Fighter; damage: NonNullable<ForceActionRecord['damage']>; rng: RngState } {
+  // A fixed place (a choke's throat, m9-sith-vs-mundane) rolls no location.
+  const [part, rng] = at ? [at, rng0] : rollLocation(rng0, LOCATION_WEIGHTS);
   const dmg = applyDamage(victim.vitality, D, bypass);
   const sev = severityOf(dmg.W);
   let f: Fighter = { ...victim, vitality: dmg.vitality, out: victim.out || (victim.minion && dmg.vitality <= 0) };
@@ -654,6 +665,9 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   let saberHits: SaberThrowHit[] | undefined;
   let saberDropped = false;
   let stoodDown = false;
+  let jetpack: JetpackRecovery | null = null;
+  // A choke or lightning on a non-Force fighter takes hold (m9-sith-vs-mundane 2b): set below once the action has landed.
+  let holdNow: HoldEvent | null = null;
   if (shieldKind) {
     if (success) {
       const d = updatedUser.defense!;
@@ -742,12 +756,15 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
       if (input.firstUse) advantage = dir > 0 ? Math.max(advantage, Math.min(STRIKE_AT, from + FIRST_USE_MAX_GAIN)) : Math.min(advantage, Math.max(-STRIKE_AT, from - FIRST_USE_MAX_GAIN));
       // A Push throws the target a band away, a strong one two; a Pull drags it nearer (D-721). An area wave knocks down instead.
       if (input.side === 'A' && input.kind !== 'choke' && !area && updatedTarget.band !== undefined) {
-        const by = pushBands(input.effort);
+        // A lit jetpack in the air (m9-sith-vs-mundane 2c): a skilled flyer rides it out one band less, not knocked down, no impact.
+        const by0 = pushBands(input.effort);
+        [jetpack, rng] = jetpackRecovery(rng, updatedTarget, false, ci.effectiveLevel, input.effort, input.level);
+        const by = jetpack.success ? by0 - 1 : by0;
         const fromBand = updatedTarget.band;
-        updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(fromBand, input.kind === 'push' ? by : -by) };
+        if (by > 0) updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(fromBand, input.kind === 'push' ? by : -by) };
         // A strong Push's foe lands hard (m9-distances2, D-722): knocked down, and an impact that grows with the user's strength, one
         // severity worse into an obstacle in its path.
-        if (input.kind === 'push' && by >= PUSH_BANDS.strong) {
+        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
           landedOn = obstacleInPath(ctx.bandTerrain, fromBand, updatedTarget.band!);
           const h0 = hazardDamage('impact', landingSeverity(input.level, landedOn !== null));
           const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
@@ -789,9 +806,12 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         // An NPC's Push throws the player back from it, a Pull drags the player in (m9-npc-force B): the distance between them changes (my
         // reading: only this foe's band moves; bands are distances from the player). A strong Push lands the player hard, knocked down: the
         // player loses the next attack (defends only) and takes the impact.
-        const by = pushBands(input.effort);
-        updatedUser = { ...updatedUser, band: stepBand(updatedUser.band, input.kind === 'push' ? by : -by) };
-        if (input.kind === 'push' && by >= PUSH_BANDS.strong) {
+        const by0 = pushBands(input.effort);
+        // The player's lit jetpack (m9-sith-vs-mundane 2c), as an NPC's above.
+        [jetpack, rng] = jetpackRecovery(rng, updatedTarget, true, ci.effectiveLevel, input.effort, input.level);
+        const by = jetpack.success ? by0 - 1 : by0;
+        if (by > 0) updatedUser = { ...updatedUser, band: stepBand(updatedUser.band, input.kind === 'push' ? by : -by) };
+        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
           const h0 = hazardDamage('impact', landingSeverity(input.level, false));
           const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
           rng = h.rng;
@@ -903,7 +923,21 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   // smashes the cover at that band.
   const coverHit = input.side === 'A' && ctx.bandTerrain && target.coverBand !== undefined && tgt?.inCover && (contest.outcome === 'cover' || (success && input.kind === 'push')) ? target.coverBand : null;
   if (coverHit) s = { ...s, coverBroken: [...new Set([...(s.coverBroken ?? []), coverHit])] as Band[] };
+  // The hold (m9-sith-vs-mundane 2b): a landed choke or lightning on a non-Force fighter is held, exchange after exchange, until broken.
+  // A choke's first exchange is this action (an opening as before) and its first harm; lightning's first harm is the hit above.
+  const holdLevel = input.level;
+  const holdCi = tci ? tci.ci : input.ci;
+  if (success && !area && !misfire && !collapse && !updatedTarget.out && holdsOn(input.kind, target) && tutaminis === null && !ctx.forceNegated && ctx.sparring === null) {
+    if (input.kind === 'choke') {
+      const hh = holdHarm(updatedTarget, { kind: 'choke', holderId: user.id, victimId: target.id, level: holdLevel, ci: holdCi, effort: input.effort, forceOutput: input.forceOutput, label: input.levelLabel ?? 'Force Choke', exchanges: 1 }, rng, day, user.intent === 'capture');
+      rng = hh.rng;
+      updatedTarget = hh.f;
+      damage = hh.damage;
+    }
+    holdNow = { kind: input.kind as HoldEvent['kind'], exchange: 1, result: 'held' };
+  }
   if (isDying(updatedTarget.wounds) || isIncapacitated(updatedTarget.wounds) || cannotDuel(updatedTarget)) updatedTarget = { ...updatedTarget, out: true };
+  if (holdNow && updatedTarget.out) holdNow = { ...holdNow, fatal: true };
   const [secs, r3] = nextInt(rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
   rng = r3;
   const effUser = ci.effectiveLevel;
@@ -948,6 +982,8 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
     ...(areaHits.length ? { areaHits } : {}),
     ...(tutaminis ? { tutaminis } : {}),
+    ...(holdNow ? { held: holdNow } : {}),
+    ...(jetpack && (jetpack.attempted || jetpack.why !== 'no lit jetpack in the air') ? { jetpack } : {}),
   };
   const name = input.side === 'A' ? s0.a.name : user.name;
   const nameOf = (id: string): string => s.opponents.find((o) => o.id === id)?.name ?? id;
@@ -958,6 +994,11 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
     ? `; ${target.name} bowls into ${bowled.map((b) => nameOf(b.id)).join(' and ')}: ${bowled.map((b) => `${nameOf(b.id)} ${b.held ?? `${b.damage?.severity ? woundHitText(b.damage.severity, b.damage.part, b.damage.vitalityLost) : windedText(b.damage?.vitalityLost ?? 0)}${s.opponents.find((o) => o.id === b.id)?.out ? '' : ', knocked down (loses the next attack)'}`}`).join('; ')}`
     : '';
   const coverLine = coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
+  const victimName = input.side === 'A' ? target.name : s0.a.name;
+  const holdLine = holdNow
+    ? `; ${input.kind === 'choke' ? 'the choke takes hold' : 'the lightning holds'} on ${victimName} (no Force to resist it: held each exchange until broken, by Willpower and a weapon, a partner's attack, or what the user protects)${input.kind === 'choke' && damage ? `: ${damage.severity ? woundHitText(damage.severity, damage.part, damage.vitalityLost) : windedText(damage.vitalityLost)}` : ''}${updatedTarget.out ? `; ${victimName} is out of the fight` : ''}`
+    : '';
+  const jetLine = jetpack?.attempted && jetpack.roll && jetpack.push ? `; ${victimName}'s jetpack ${jetpack.success ? 'fights the Push: one band less, still in the air' : 'cannot hold against it'} (${rollLine(jetpack.roll)} vs ${rollLine(jetpack.push)})` : jetpack && !jetpack.attempted && jetpack.why !== 'no lit jetpack in the air' ? `; ${victimName}'s jetpack cannot ride it out (${jetpack.why})` : '';
   const downLine = areaHits.some((h) => h.success) && area?.rule.effect === 'thrown' ? `; knocked down (they lose their next attack): ${areaHits.filter((h) => h.success).map((h) => nameOf(h.targetId)).join(', ')}` : '';
   const areaLine = areaHits.length ? `; ${APPLICATION_BY_ID.get(input.appId!)?.name ?? 'the area power'} reaches ${area!.foes.length} foes (Force cost x${areaMult.toFixed(1)}): ${areaHits.map((h) => `${nameOf(h.targetId)} ${h.success ? (h.damage ? (h.damage.severity ? woundHitText(h.damage.severity, h.damage.part, h.damage.vitalityLost) : windedText(h.damage.vitalityLost)) : 'hit') : `resists (${h.roll ? rollLine(h.roll) : h.outcome})`}`).join('; ')}` : '';
   const rec: ExchangeRecord = {
@@ -975,13 +1016,14 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
     effA: input.side === 'A' ? effUser : effTarget,
     effB: input.side === 'A' ? effTarget : effUser,
     seconds: secs,
-    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${landLine}${bowlLine}${coverLine}${tutLine}`, ...defenseEvents.map((e) => e.line)],
+    notes: [`${name}: ${ACTION_NAME[input.kind] ?? (SKILL_BY_ID.get(abilityId)?.name ?? abilityId)} ${forceReason(record)}${contest.dc !== null ? ` (difficulty DC ${contest.dc})` : ''}${input.kind === 'throw' && contest.resist && contest.resistKind ? `; ${target.name}'s ${THROWN_DEFENSE_TEXT[contest.resistKind as ThrownDefenseKind]}: ${rollLine(contest.resist)}${contest.catchRoll ? `; Force catch: ${rollLine(contest.catchRoll)}` : ''}` : ''}${stoodDown ? `; ${target.name} stands down` : ''}${areaLine}${downLine}${movedTo}${landLine}${bowlLine}${coverLine}${tutLine}${holdLine}${jetLine}`, ...defenseEvents.map((e) => e.line)],
     surprise: false,
     force: record,
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
   };
   const log = [...s.log, rec, ...extraRecords.map((x, k) => ({ ...x, n: rec.n + 1 + k }))];
   s = settleEnd({ ...s, advantage, rng, exchange: s.exchange + 1 + extraRecords.length, seconds: s.seconds + secs, log, spentNow: null });
+  if (holdNow && !holdNow.fatal && !s.end) s = startHold(s, { kind: holdNow.kind, holderId: user.id, victimId: target.id, level: holdLevel, ci: holdCi, effort: input.effort, forceOutput: input.forceOutput, label: input.levelLabel ?? (input.kind === 'choke' ? 'Force Choke' : 'Lightning') });
   return { state: s, record };
 }
 

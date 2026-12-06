@@ -8,6 +8,7 @@ import type { Intent } from '../ai/schemas/intent';
 import type { ForceActionKind } from '../engine/combatForce';
 import { inCover, isRanged, partText, type DuelContext, type DuelState, type ExchangeRecord } from '../engine/duel';
 import { bandsLine, terrainLine } from '../engine/bands';
+import { constraintLine } from '../engine/forceHold';
 import { isDying, isIncapacitated, statusLabel, type Wound } from '../engine/wounds';
 import { lastingState, type LastingInjury } from '../engine/lasting';
 import type { ActiveFight, FightSummary } from '../features/combat/selectors';
@@ -421,6 +422,10 @@ export interface CombatDraft {
   bands?: string;
   /** The terrain by band (D-721): "close: crates and containers; every band: debris". Absent without bands. */
   terrainBands?: string;
+  /** A Force user's hold still on at the end of this passage (m9-sith-vs-mundane 2b): "Darth Vex holds the choke on Kara (exchange 3)". */
+  holdNow?: string;
+  /** A scene constraint standing (m9-sith-vs-mundane 3): what the foe must protect and what it will not do. */
+  constraint?: string;
 }
 
 const FORCE_KINDS: Readonly<Record<string, ForceActionKind>> = { forcePush: 'push', forceChoke: 'choke', forceLightning: 'lightning', telekinesis: 'throw', mindTrick: 'mindTrick', saberThrow: 'saberThrow', recall: 'recall' };
@@ -477,6 +482,8 @@ function noEffectLine(notes: readonly string[]): string {
 function quietLineFor(beat: string | null, duel: DuelState, records: readonly ExchangeRecord[]): string | null {
   if (!beat) return null;
   const last = records[records.length - 1];
+  // A hold kept (m9-sith-vs-mundane 2b): the engine's own line says it all.
+  if (beat === 'held') return last?.notes.find((n) => n.startsWith('hold: '))?.slice(6) ?? null;
   const opp0 = duel.opponents.find((o) => o.id === last?.targetId) ?? duel.opponents[0];
   // A shooter on either side: the ranged lines (D-216), so a blaster is never "blade on blade".
   const ranged = [opp0?.weapon, duel.a.weapon].some((w) => w !== undefined && RANGED_WEAPONS.includes(w as WeaponKind));
@@ -528,7 +535,17 @@ export function combatDraft(before: GameState, after: GameState, started: boolea
     ...((active ?? prev)?.ctx.cover && isRanged(duel.a) && duel.opponents.some((o) => isRanged(o)) ? { cover: true } : {}),
     // Range bands (D-721): who stands where and the terrain by band, for the block, the card and the check.
     ...bandFacts(duel, (active ?? prev)?.ctx as DuelContext | undefined),
+    // A hold still on, and a constraint standing (m9-sith-vs-mundane 2b, 3).
+    ...(active && duel.hold ? { holdNow: holdNowLine(duel) } : {}),
+    ...(active && constraintLine(duel) ? { constraint: constraintLine(duel)! } : {}),
   };
+}
+
+/** The hold still on, in words (m9-sith-vs-mundane 2b). */
+function holdNowLine(duel: DuelState): string {
+  const h = duel.hold!;
+  const name = (id: string): string => (id === duel.a.id ? duel.a.name : (duel.opponents.find((o) => o.id === id)?.name ?? id));
+  return `${name(h.holderId)} still holds ${h.kind === 'choke' ? 'the Force choke' : 'Force lightning'} on ${name(h.victimId)} (exchange ${h.exchanges} of it)`;
 }
 
 /** The bands in words for the draft (D-721): absent in a fight without bands. */

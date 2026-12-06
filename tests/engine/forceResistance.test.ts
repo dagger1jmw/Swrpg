@@ -44,10 +44,12 @@ describe('avoidable group: difficulty, then a dodge only when the target can rea
     expect(new Set(r.map((x) => x.outcome))).toEqual(new Set(['success', 'skillTooLow', 'natural1'].filter((o) => r.some((x) => x.outcome === o))));
     expect(r.some((x) => x.outcome === 'dodged' || x.outcome === 'forceResisted' || x.outcome === 'willResisted')).toBe(false);
   });
-  it('a target that can react may dodge (Agility), never resist', () => {
-    const r = outcomes(400, {});
-    expect(r.some((x) => x.outcome === 'dodged')).toBe(true);
-    expect(r.every((x) => x.resistKind === null || x.resistKind === 'dodge')).toBe(true);
+  it('a non-Force target that can react dodges a thrown object (Agility), never a Push, and never resists (m9-sith-vs-mundane 2)', () => {
+    const thrown = outcomes(400, { kind: 'throw', objectSize: 'small' });
+    expect(thrown.some((x) => x.outcome === 'dodged')).toBe(true);
+    expect(thrown.every((x) => x.resistKind === null || x.resistKind === 'dodge')).toBe(true);
+    const push = outcomes(400, {});
+    expect(push.every((x) => x.resist === null && x.outcome !== 'dodged')).toBe(true);
   });
   it('cover blocks lightning and thrown objects, not a Push', () => {
     expect(outcomes(50, { kind: 'lightning' }, { inCover: true }).filter((x) => x.outcome !== 'natural1' && x.outcome !== 'skillTooLow').every((x) => x.outcome === 'cover')).toBe(true);

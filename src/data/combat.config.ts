@@ -141,7 +141,8 @@ export const BEAT_TRACK = 2;
 /** minionHit: a hit on a minion that leaves it fighting (D-194); quiet like minionDown. */
 /** minionDown: a hit on a minion that takes it out (cut-down or strike) is quiet; wounds to the player or a named opponent are narrated. */
 /** clarify: the player's input named no move the game could read; no exchange, the beat buttons ask (D-179). */
-export const QUIET_BEATS = ['trackSwing', 'periodic', 'strikeMissed', 'strikeAbsorbed', 'minionDown', 'minionHit', 'clarify', 'noEffect'] as const;
+/** held: a Force user's hold kept another exchange with nothing new (no wound, not broken; m9-sith-vs-mundane 2b): quiet; the held choose again. */
+export const QUIET_BEATS = ['trackSwing', 'periodic', 'strikeMissed', 'strikeAbsorbed', 'minionDown', 'minionHit', 'clarify', 'noEffect', 'held'] as const;
 /** boutEnded: a sparring bout the player played out ended and the session goes on (D-168). */
 export const NARRATED_BEATS = ['woundingHit', 'maneuverLanded', 'spent', 'forceAction', 'sequence', 'incapacitated', 'fightEnded', 'playerNarrate', 'boutEnded'] as const;
 export type BeatReason = (typeof QUIET_BEATS)[number] | (typeof NARRATED_BEATS)[number];

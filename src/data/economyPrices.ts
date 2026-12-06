@@ -107,6 +107,8 @@ export const PRICE_CATALOG: readonly PriceEntry[] = [
   P('datapad', 'a datapad', 'manufactured', 100, 'lore', `${PS}: Companion2000 datapad c. 100 cr`),
   P('backpack', 'a backpack', 'manufactured', 75, 'game', `${GL}: Mk. IV Modular Backpack 75 cr [gray]`),
   P('utilityBelt', 'a utility belt', 'manufactured', 50, 'invented', 'no ordinary belt price; Calrissian\'s is a unique 3,000'),
+  // A jetpack (m9-sith-vs-mundane 2c): the Z-6's Legends price; its thrust rating by model is data/mundane.config JETPACK_MODELS.
+  P('jetpack', 'a jetpack', 'manufactured', 300, 'lore', `${PS}: Z-6 jetpack 300 cr (c. 0 BBY-4 ABY; Legends)`),
   P('binders', 'binders', 'manufactured', 75, 'game', `${GL}: Biodegradable Binders 75 cr`),
   // m8-skills (D-513): the tool kit Repair needs for the character's own jobs.
   P('toolKit', 'a tool kit', 'manufactured', 200, 'game', `${GL}: Droid tool kit and Vehicle Tool Kit 200 cr (WEG 1987); 60-Piece Ship's Engineering tool kit 350 cr (FFG 2014)`),

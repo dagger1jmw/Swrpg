@@ -23,6 +23,8 @@ export const pendingFightSchema = z.object({
   wantAlive: z.array(z.string()).default([]),
   /** The narrator's setup in words (m9-distances, D-721): who stands where and where the terrain lies ("troopers at short in cover"). */
   ranges: z.string().max(200).nullable().optional(),
+  /** The narrator's scene constraint in words (m9-sith-vs-mundane 3): what a Force user among the foes must protect; checked at the start. */
+  constraint: z.string().max(120).nullable().optional(),
 });
 export type PendingFight = z.infer<typeof pendingFightSchema>;
 

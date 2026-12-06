@@ -75,6 +75,8 @@ import { TERRAIN_BY_ID } from '../data/terrain';
 import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesBand, type BandTerrain, type PlayerMove } from './bands';
 import { applyForceLoad, rollCollapse } from './forceMeter';
 import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
+import { holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
+import type { InterruptMeans } from '../data/mundane.config';
 
 export type SideId = 'A' | 'B';
 
@@ -244,6 +246,15 @@ export interface Fighter {
   spentPenalty?: { value: number; left: number };
   /** An ally beside the player who can put a barrier on the player (m9-npc-force B): its strength, reliance and its own Force meter. */
   allyBarrier?: AllyBarrierState;
+  /**
+   * What this fighter can break a Force user's hold with (m9-sith-vs-mundane 2b; engine/forceHold.ts): carried area weapons and how many
+   * single-use ones are left. Its blaster and a feint come with it. Absent = only those.
+   */
+  interrupts?: InterruptKit;
+  /** A jetpack (m9-sith-vs-mundane 2c): its thrust rating and whether it is lit. Absent = none. */
+  jetpack?: Jetpack;
+  /** A partner beside the player (m9-sith-vs-mundane 2b): attacks a Force user who holds the player. Absent = alone. */
+  partner?: Partner;
 }
 
 export interface DuelContext {
@@ -383,6 +394,12 @@ export interface DuelState {
   coverBroken?: Band[];
   /** Exchanges spent picking a way through difficult ground, by mover ('pc' or an opponent's id) (D-721). Absent: none. */
   moveProgress?: Record<string, number>;
+  /** A choke or lightning held on a non-Force fighter (m9-sith-vs-mundane 2b; engine/forceHold.ts). Absent: none. */
+  hold?: ForceHold;
+  /** The held player's chosen means for the next held exchange (brief 6); spent by it. Absent: the best means. */
+  interruptChoice?: InterruptMeans;
+  /** A scene constraint on an NPC Force user (m9-sith-vs-mundane 3, the casket rule). Absent: none. */
+  constraint?: SceneConstraint;
 }
 
 const clampTrack = (v: number): number => Math.max(-ADVANTAGE_MAX, Math.min(ADVANTAGE_MAX, v));
@@ -1087,6 +1104,16 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     s = t.s;
     notes.push(...t.notes);
     if (t.onlyTrapped) return trappedExchange(s, notes, extras);
+  }
+  // A choke or lightning held on a non-Force fighter (m9-sith-vs-mundane 2b): the held exchange is the whole exchange (partners attack the
+  // user, the victim tries to break it, then the harm); a hold let go or ended before it leaves the exchange to run as usual.
+  {
+    const t = holdTick(s, ctx, day);
+    if (t) {
+      s = t.s;
+      notes.push(...t.notes);
+      if (t.acted) return withNotes(s, notes);
+    }
   }
   // Movement (m9-distances, D-721): the player's move, then each opponent's; slips on slippery ground.
   const chosenId = currentTarget(s)?.id ?? null;
@@ -1862,6 +1889,9 @@ export function beatAfter(s: DuelState): BeatReason | null {
   const rec = s.log[s.log.length - 1];
   if (!rec) return null;
   if (s.end) return s.end.reason === 'incapacitated' || s.end.reason === 'dying' || s.end.reason === 'dead' || s.end.reason === 'exhausted' || s.end.reason === 'captured' ? 'incapacitated' : 'fightEnded';
+  // A hold kept another exchange with nothing new (m9-sith-vs-mundane 2b): quiet. Taken, broken, let go or wounding: narrated.
+  const held = rec.force?.held;
+  if (held && held.exchange > 1 && held.result === 'held' && !held.fatal && !rec.force?.damage?.severity) return 'held';
   if (rec.kind === 'force') return 'forceAction';
   // An NPC's Force action just before this exchange (m9-npc-force): a wounding one is a wounding beat; otherwise the exchange's own beat
   // (each one narrated would break the call budget, DUEL_CALL_BUDGET).

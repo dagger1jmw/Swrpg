@@ -844,6 +844,7 @@ export class App {
           setReflex: (on) => void this.playerEvents([{ type: 'reflexSet', on }]),
           dropShield: () => void this.playerEvents([{ type: 'shieldDropped' }]),
           setAura: (on) => void this.playerEvents([{ type: 'auraSet', on }]),
+          setJetpack: (on) => void this.playerEvents([{ type: 'jetpackSet', on }]),
           setTarget: (targetRef) => void this.playerEvents([{ type: 'targetSet', targetRef }]),
           suggestions: view && !this.busy && !this.failed ? view.suggestions : [],
           pick: (choice) => void this.runTurn({ kind: 'choice', choice }),

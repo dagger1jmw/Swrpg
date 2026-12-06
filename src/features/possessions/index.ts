@@ -18,7 +18,7 @@ const SIZE: Readonly<Record<string, ItemSize>> = {
   pistol: 'medium', heavyPistol: 'medium', slugPistol: 'medium', disruptorPistol: 'medium', sonicPistol: 'medium', ionBlaster: 'medium', stunBaton: 'medium', vibroblade: 'medium', macrobinoculars: 'medium', toolKit: 'medium', fineBottle: 'medium', prostheticHand: 'medium',
   carbine: 'large', rifle: 'large', heavyRifle: 'large', sniper: 'large', slugRifle: 'large', disruptorRifle: 'large', sonicRifle: 'large', scattergun: 'large', bowcaster: 'large', vibrosword: 'large', sword: 'large', quarterstaff: 'large', forcePike: 'large', electrostaff: 'large', vibroAx: 'large', lightRepeater: 'large', stunNetLauncher: 'large', prosthetic: 'large',
   heavyRepeater: 'bulky', flamethrower: 'bulky', bactaTank: 'bulky',
-  armorLight: 'worn', armorMedium: 'worn', armorHeavy: 'worn', blastVest: 'worn', personalShield: 'worn', clothes: 'worn', fineClothes: 'worn', backpack: 'worn', utilityBelt: 'worn',
+  armorLight: 'worn', armorMedium: 'worn', armorHeavy: 'worn', blastVest: 'worn', personalShield: 'worn', clothes: 'worn', fineClothes: 'worn', backpack: 'worn', utilityBelt: 'worn', jetpack: 'worn',
 };
 /** Rows that are not things carried (services, food, vehicles, droids, ships go elsewhere). */
 export const itemSizeOf = (priceId: string): ItemSize | null => SIZE[priceId] ?? null;

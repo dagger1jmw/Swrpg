@@ -240,7 +240,9 @@ describe('Force actions (rolls §4, D-154)', () => {
 describe('sequences (D-146)', () => {
   const force: ForceProfile = { levelOf: () => 60, ciOf: () => 60, forceOutput: 60, trickLevel: 60 };
   const seq = (seed: string, over: Partial<Fighter> = {}): SequenceState => ({
-    duel: startDuel(forceUser('A', 60, { caps: { p: 5, f: 8 }, ...over }), [forceUser('B', 60)], seedRng(seed)),
+    // B a Force user (Force Control 60): a Push on it is resisted, and the adaptation shows on that roll (m9-sith-vs-mundane: a non-Force
+    // target is never rolled for, and only Force Sense reads a Force pattern).
+    duel: startDuel(forceUser('A', 60, { caps: { p: 5, f: 8 }, ...over }), [forceUser('B', 60, { forceResistance: 60 })], seedRng(seed)),
     patternUses: {},
     objects: { looseRock: 2 },
   });

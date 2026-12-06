@@ -90,17 +90,22 @@ export interface FightSpec {
   opponentRefs?: string[];
   stakes?: 'lethal' | 'serious' | 'skirmish' | 'spar';
   terrainTags?: string[];
+  /** A scene constraint in the narrator's words (m9-sith-vs-mundane 3). */
+  constraint?: string;
+  /** Changes to the duel once the fight has begun (m9-sith-vs-mundane: a partner beside the player, a lit jetpack). */
+  setup?: (d: DuelState) => DuelState;
 }
 
 /** One fight to its end (or maxTurns) with the pattern; `seed` sets the dice. */
 export function runFight(base: GameState, spec: FightSpec, pattern: Pattern, seed: string, maxTurns = 400): FightResult {
   let state: GameState = { ...base, meta: { ...base.meta, rngState: seedRng(seed) } };
-  state = applyEvents(REGISTRY, state, [{ type: 'combatStarted', opponentRefs: spec.opponentRefs ?? [], minionGroups: spec.minionGroups ?? [], stakes: spec.stakes ?? 'lethal', terrainTags: spec.terrainTags ?? ['flatFloor'] }], { source: 'ai' }).state;
+  state = applyEvents(REGISTRY, state, [{ type: 'combatStarted', opponentRefs: spec.opponentRefs ?? [], minionGroups: spec.minionGroups ?? [], stakes: spec.stakes ?? 'lethal', terrainTags: spec.terrainTags ?? ['flatFloor'], ...(spec.constraint ? { constraint: spec.constraint } : {}) }], { source: 'ai' }).state;
   const rejected: string[] = [];
   const notes: string[] = [];
   // The fight begins on the first turn (deferred start); the first action is a plain beat.
   let r = resolveTurn(REGISTRY, state, null, { beat: { action: 'narrate' } as CombatActionInput });
   state = r.state;
+  if (spec.setup && state.combat.active) state = { ...state, combat: { ...state.combat, active: { ...state.combat.active, duel: spec.setup(state.combat.active.duel as DuelState) } } };
   let turns = 0;
   while (state.combat.active && turns < maxTurns) {
     const duel = state.combat.active.duel as DuelState;

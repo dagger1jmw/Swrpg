@@ -41,6 +41,7 @@ import {
   type Temperament,
 } from '../data/npcForce.config';
 import type { ForceEffort } from '../data/health.config';
+import { CONSTRAINT_FORBIDS, FORCE_FIRST, PRIDE, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
 import { bandIndex, forceBandMod, stepBand } from './bands';
 import { combatIntegration, forceActionOnly, type ForceActionKind, type ForceActionRecord } from './combatForce';
 import { applyForceLoad, forceFraction, forceLoadPerUse, healSelfLoad, rollCollapse } from './forceMeter';
@@ -80,6 +81,15 @@ export interface NpcForceState {
   straining?: boolean;
   switchedTo?: string;
   uses?: number;
+  /**
+   * Blade pride against a non-Force foe (m9-sith-vs-mundane 4): the pressure built so far, and whether the fighter is pressed (it turns to
+   * the Force). The exchange of its first Force action in the fight (the measurement reads it).
+   */
+  pressure?: number;
+  pressed?: boolean;
+  firstForceAt?: number;
+  /** A scene constraint stopped its lethal Force (m9-sith-vs-mundane 3): said once a fight. */
+  heldBack?: boolean;
 }
 
 export interface NpcForceKit {
@@ -99,6 +109,11 @@ export interface NpcForceKit {
   /** Its forms and their levels (the closer's switch, D). */
   forms: Readonly<Record<string, number>>;
   state: NpcForceState;
+  /**
+   * How a Sith fights a non-Force foe (m9-sith-vs-mundane 4): an Inquisitor almost entirely with the Force; a Warrior or an acolyte with
+   * blade pride (the blade first, the Force only when pressed) or, the powerful and composed, Force first. Absent for Jedi and others.
+   */
+  vsMundane?: 'inquisitor' | 'pride' | 'forceFirst';
 }
 
 export interface NpcKitInput {
@@ -211,8 +226,31 @@ export function npcForceKit(i: NpcKitInput): NpcForceKit | null {
     ...(favoured?.length ? { favoured } : {}),
     forms,
     state: {},
+    ...(side === 'sith' ? { vsMundane: sithVsMundane(i, temperament) } : {}),
   };
 }
+
+/**
+ * A Sith's way against non-Force foes (m9-sith-vs-mundane 4): Inquisitors past their training go to the Force; Warriors and acolytes (any
+ * Sith in training fights as a Warrior, with less Force to spend) have blade pride unless the seeded roll makes them Force-first: the
+ * composed temperaments' share times a Force Control factor.
+ */
+function sithVsMundane(i: NpcKitInput, temperament: Temperament): NonNullable<NpcForceKit['vsMundane']> {
+  if (i.archetype === 'sithInquisitor' && !trainee(i.rank)) return 'inquisitor';
+  const fc = i.levels['forceControl'] ?? 0;
+  const fcF = interp([[FORCE_FIRST.fcLow, FORCE_FIRST.fcFloor], [FORCE_FIRST.fcHigh, 1]], fc);
+  const p = (FORCE_FIRST.byTemperament[temperament] ?? 0) * fcF;
+  return nextFloat(seedRng(`${i.seed}:forceFirst`))[0] < p ? 'forceFirst' : 'pride';
+}
+
+/** Not a Force user (m9-sith-vs-mundane 2): no Force resistance, no kit, no Force defences. */
+export const isMundane = (f: Fighter): boolean => (f.forceResistance ?? 0) <= 0 && !f.npcForce && !f.defense;
+
+/** A non-Force foe fighting beside others (brief 4's group): the player with a partner or allies, or more than one foe engaged. */
+const inGroup = (s: DuelState, side: SideId, foe: Fighter): boolean => (side === 'B' ? !!foe.partner || !!foe.help : s.opponents.filter((o) => !o.out && !o.engagedElsewhere && isMundane(o)).length > 1);
+
+/** The scene constraint binding this NPC now (m9-sith-vs-mundane 3), or null. */
+const constrainedBy = (s: DuelState, id: string): boolean => !!s.constraint && !s.constraint.used && s.constraint.npcId === id;
 
 /** The form a Marauder fights in (A7): Juyo or Ataru when known near its best form's level, else its best. */
 export function marauderForm(forms: Readonly<Record<string, number>>): string | null {
@@ -233,7 +271,7 @@ export function stopAt(k: NpcForceKit): number {
 /** Reliance by load (C2): full below 30%, half at 60%. */
 export const relianceAt = (load: number): number => interp(RELIANCE_BY_LOAD, load);
 /** May go past 1.0 (C3): only a reckless or enraged Sith. */
-const mayDrawDeeper = (k: NpcForceKit): boolean => k.side === 'sith' && (k.temperament === 'reckless' || k.temperament === 'marauder');
+export const mayDrawDeeper = (k: NpcForceKit): boolean => k.side === 'sith' && (k.temperament === 'reckless' || k.temperament === 'marauder');
 const pronounOf = (k: NpcForceKit): string => (k.pronoun === 'they' ? 'they' : k.pronoun);
 
 /** The NPC's view of the fight this exchange (brief B's situations). */
@@ -369,10 +407,19 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   const cands: { power: NpcPower; w: number; why: string; situational: boolean; escape?: boolean }[] = [];
   const add = (p: NpcPower, w: number, why: string, situational = false, escape = false): void => {
     if (!has(p) || w <= 0) return;
-    const c = comfort(k, p, k.powers[p]!, desperate, closerOn);
+    if (bound && CONSTRAINT_FORBIDS.includes(p)) return;
+    const c = comfort(k, p, k.powers[p]!, desperate, closerOn) * uncounterable(p);
     if (c > 0) cands.push({ power: p, w: w * c * (situational ? SITUATION.situationBoost : 1), why, situational, ...(escape ? { escape } : {}) });
   };
   if (f.saberLost) return [null, rng];
+  // Against a non-Force foe (m9-sith-vs-mundane 4): blade pride keeps a Warrior on the blade until pressed; an Inquisitor and the Force-first
+  // lean on the Force about twice as hard, the attacks no soldier can counter first.
+  const vsM = k.side === 'sith' && isMundane(foe) ? (k.vsMundane ?? null) : null;
+  if (vsM === 'pride' && !st.pressed && !closerOn) return [null, rng];
+  const leaning = vsM === 'inquisitor' || vsM === 'forceFirst';
+  const uncounterable = (p: NpcPower): number => (!leaning || !ATTACK_POWERS.includes(p) && p !== 'mindTrick' ? 1 : UNCOUNTERABLE.includes(p) ? SITH_VS_MUNDANE.uncounterable : SITH_VS_MUNDANE.counterable);
+  // A scene constraint (brief 3): no lethal Force near what it protects (lightning, a thrown object or saber).
+  const bound = constrainedBy(s, f.id);
   if (x.foeShield) add('breach', ACTION_WEIGHTS.breach, "Force Breach on the foe's shield", true);
   if (x.foeMind && !f.defense?.aura) add('aura', ACTION_WEIGHTS.aura, 'the aura against mind powers', true);
   if (x.foeSpamming && !f.defense?.shield) add('barrier', ACTION_WEIGHTS.barrier, 'a barrier against the Force powers coming at it', true);
@@ -399,6 +446,7 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   }
   if (!cands.length) return [null, rng];
   let p = closerOn ? Math.min(CLOSER_RELIANCE.max, k.reliance * CLOSER_RELIANCE.mult) : k.reliance * relianceAt(load);
+  if (!closerOn && leaning) p = Math.min(SITH_VS_MUNDANE.maxReliance, p * (vsM === 'inquisitor' ? SITH_VS_MUNDANE.inquisitorMult : SITH_VS_MUNDANE.forceFirstMult));
   if (!closerOn && cands.some((c) => c.situational)) p = Math.min(0.9, p * SITUATION.situationBoost);
   const [u, rngU] = nextFloat(rng);
   rng = rngU;
@@ -413,7 +461,8 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   if (!chosen) return [null, rng];
   // Heavy effort only while load is low or the moment is decisive (C5); a closer always.
   const decisive = x.foeBeaten || x.against >= SITUATION.losingBadly;
-  const effort: ForceEffort = HEAVY_OK.has(chosen.power) && (closerOn || load < HEAVY_EFFORT_UNDER || decisive) ? 'heavy' : chosen.power === 'heal' ? 'heavy' : 'standard';
+  // A constraint allows no reckless effort (brief 3): a heavy Push or choke could break what it protects.
+  const effort: ForceEffort = HEAVY_OK.has(chosen.power) && !bound && (closerOn || load < HEAVY_EFFORT_UNDER || decisive) ? 'heavy' : chosen.power === 'heal' ? 'heavy' : 'standard';
   // Voluntary use never crosses the stopping point by its own cost unless the closer (D) or the cost is all it has left to spend.
   return [{ power: chosen.power, effort, why: chosen.why, ...(chosen.escape ? { escape: true } : {}) }, rng];
 }
@@ -425,7 +474,7 @@ const fighterIn = (s: DuelState, id: string): Fighter | undefined => (s.a.id ===
 const withState = (f: Fighter, st: Partial<NpcForceState>): Fighter => (f.npcForce ? { ...f, npcForce: { ...f.npcForce, state: { ...f.npcForce.state, ...st } } } : f);
 
 /** The outcomes that count as the foe stopping a power (brief C5: "a power the foe has resisted or blocked twice is used less"). */
-export const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune']);
+export const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune', 'interrupted']);
 
 /** The closer's turn at the trigger (D): goes all in, and a Warrior or Guardian shifts into its most aggressive known form. */
 function closerTurn(s: DuelState, side: SideId, f0: Fighter, notes: string[]): DuelState {
@@ -438,6 +487,11 @@ function closerTurn(s: DuelState, side: SideId, f0: Fighter, notes: string[]): D
     const known = order.filter((x) => (k.forms[x] ?? 0) > 0);
     const best = Math.max(0, ...known.map((x) => k.forms[x]!));
     const to = known.find((x) => k.forms[x]! >= best * CLOSER_FORM_NEAR_BEST) ?? null;
+    // A scene constraint (m9-sith-vs-mundane 3): no reckless blows, so no all-out switch or aggressive stance.
+    if (constrainedBy(st, f.id)) {
+      notes.push(`${f.name} holds back from reckless blows (it must protect ${st.constraint!.what})`);
+      return withFighter(st, f);
+    }
     if (to && to !== f.form && hasSaber(f) && !f.saberLost) {
       // The mid-duel form switch (D-708): one advantage step toward the foe; the foe's read on the old form no longer applies (it reads the
       // new one from what it has seen of it: off guard when that is less).
@@ -560,6 +614,30 @@ function npcTurn(s0: DuelState, ctx: DuelContext, day: number, side: SideId, id:
       changed = true;
     }
   }
+  // Blade pride against a non-Force foe (m9-sith-vs-mundane 4): pressure builds while the track is against it or it is badly hurt, twice as
+  // fast against a group; at the mark it turns to the Force.
+  if (k.side === 'sith' && k.vsMundane === 'pride' && !k.state.pressed && isMundane(foe)) {
+    const x = situation(s, ctx, side, f, foe);
+    const add = ((x.against >= 1 ? PRIDE.behind : 0) + (x.hurt ? PRIDE.hurt : 0)) * (inGroup(s, side, foe) ? PRIDE.groupMult : 1);
+    if (add > 0) {
+      const pressure = (k.state.pressure ?? 0) + add;
+      const pressed = pressure >= PRIDE.breakAt;
+      f = withState(f, { pressure, pressed });
+      s = withFighter(s, f);
+      changed = true;
+      if (pressed) notes.push(`${f.name} is pressed: blade pride gives way and ${pronounOf(k)} turns to the Force`);
+    }
+  }
+  // A scene constraint (m9-sith-vs-mundane 3): its lethal Force held back near what it protects, said once.
+  if (constrainedBy(s, f.id) && !k.state.heldBack) {
+    const barred = CONSTRAINT_FORBIDS.filter((p) => k.powers[p as NpcPower]).map((p) => (p === 'saberThrow' ? 'saber throws' : p === 'throw' ? 'thrown objects' : p));
+    if (barred.length) {
+      f = withState(f, { heldBack: true });
+      s = withFighter(s, f);
+      changed = true;
+      notes.push(`constraint: ${f.name} holds back ${barred.join(', ')} and every reckless blow: ${pronounOf(k)} must protect ${s.constraint!.what}`);
+    }
+  }
   // The closer's trigger (D): at about 60% load, it goes all in.
   if (k.closer && !k.state.triggered && !k.state.spent && loadOf(f) >= CLOSER_TRIGGER) {
     s = closerTurn(s, side, f, notes);
@@ -598,7 +676,7 @@ function npcTurn(s0: DuelState, ctx: DuelContext, day: number, side: SideId, id:
   let g = fighterIn(s, id);
   if (!g) return { s, notes, acted: true };
   const blocked = BLOCKED.has(record.outcome) ? { blocked: { ...(g.npcForce!.state.blocked ?? {}), [decision.power]: (g.npcForce!.state.blocked?.[decision.power] ?? 0) + 1 } } : {};
-  g = withState(g, { last: decision.power, uses: (g.npcForce!.state.uses ?? 0) + 1, ...blocked });
+  g = withState(g, { last: decision.power, uses: (g.npcForce!.state.uses ?? 0) + 1, ...blocked, ...(g.npcForce!.state.firstForceAt === undefined ? { firstForceAt: before.exchange + 1 } : {}) });
   // Strain shown once it passes the mark (F), and drawing deeper past 1.0 (C3).
   if (!g.npcForce!.state.straining && loadAfter >= STRAIN_SHOWN_AT) {
     g = withState(g, { straining: true });

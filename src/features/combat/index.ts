@@ -30,7 +30,7 @@ import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
 import { nextFloat, nextInt, type RngState } from '../../engine/rng';
 import { facedAgainst, seedReads } from '../../engine/reads';
-import { halvePatterns, runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, usePattern, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
+import { halvePatterns, movePattern, runPassive, runSequence, sequenceCap, UNKNOWN_PREFIX, usePattern, type ForceProfile, type SequenceResult, type SequenceStep } from '../../engine/sequence';
 import { isDying, isIncapacitated, type Wound } from '../../engine/wounds';
 import type { GameState } from '../../state/gameState';
 import type { ApplyCtx, FeatureModule, GameEvent } from '../../state/types';
@@ -41,6 +41,9 @@ import { selectNpc, selectNpcGen, selectNpcLevels } from '../npcs/selectors';
 import { selectAbilityTerm, selectApplicationOpen, selectApplicationWhyNot, selectCI, selectDisciplineLevel, selectLevelExact, selectPerformance, selectTechniqueHours, selectUsableLevel } from '../progression/selectors';
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
+import { fightConstraint, partnerOf } from './mundane';
+import { exploitConstraint } from '../../engine/forceHold';
+import { INTERRUPT_MEANS, type InterruptMeans } from '../../data/mundane.config';
 import { stopAt as npcStopAt } from '../../engine/npcForce';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
 import { holdAgainst } from '../../engine/who';
@@ -158,6 +161,9 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
       player = { ...player, allyBarrier: { by: shieldAlly.name, strength: shieldAlly.defense!.barrier, f: 0, cap: shieldAlly.caps.f, stopAt: npcStopAt(shieldAlly.npcForce!), reliance: shieldAlly.npcForce!.reliance } };
       notes.push(`${shieldAlly.name} can put a barrier over the player (barrier ${shieldAlly.defense!.barrier.toFixed(0)})`);
     }
+    // The partner (m9-sith-vs-mundane 2b): the first ally attacks a Force user who holds the player, to break the hold.
+    const partnerId = allies.find((id) => selectNpcGen(s, id));
+    if (partnerId) player = { ...player, partner: partnerOf(buildNpcFighter(s, partnerId).fighter) };
   }
   // The reflex toggle carries across fights (D-716).
   if (s.combat.reflexOff && player.defense) player = { ...player, defense: { ...player.defense, reflexOff: true } };
@@ -216,7 +222,10 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     seededPlayer = seedReads(seededPlayer, o.id, fam.youKnow, today);
     return seedReads(o, seededPlayer.id, fam.knowsYou, today);
   });
-  const duel0 = startDuel(seededPlayer, seededOpps, rng, surprise);
+  // A scene constraint (m9-sith-vs-mundane 3): the narrator's words or the mission stage's, bound to the strongest Force user facing the player.
+  const sc = spec.stakes === 'spar' ? { constraint: null, note: null } : fightConstraint(s, spec.constraint, seededOpps, fightId);
+  if (sc.note) notes.push(sc.note);
+  const duel0 = { ...startDuel(seededPlayer, seededOpps, rng, surprise), ...(sc.constraint ? { constraint: sc.constraint } : {}) };
   // The first bout's terrain accidents (D-144, D-184); a real fight is one bout. Health syncs like any duel damage.
   const hz = rollBoutHazards(duel0, ctx.hazards ?? [], selectNow(s).day);
   const duel = hz.duel;
@@ -646,13 +655,15 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         ships: z.string().max(200).optional(),
         // Who stands where, in plain words (m9-distances, D-721): one field, read by the code.
         ranges: z.string().max(200).optional(),
+        // What a Force user among the foes must protect (m9-sith-vs-mundane 3): one field, checked by the code.
+        constraint: z.string().max(120).optional(),
       }),
       sources: ['ai', 'engine'],
       narrative: (s) => s.combat.active === null && s.combat.pending === null,
       // Situational fields (D-520): a battle between ships only where ships are; a master's sparring stakes in training; allies
       // fighting elsewhere only when someone is here.
       // The capture fields go only with a cue (m8-fixes A2): a bounty, a bounty hunter, a flagged ship, or the player's words.
-      partFields: { ships: ['ship', 'command'], sparringMode: 'training', engagedElsewhereRefs: 'people', wantAliveRefs: 'capture', 'minionGroups.wantAlive': 'capture' },
+      partFields: { ships: ['ship', 'command'], sparringMode: 'training', engagedElsewhereRefs: 'people', wantAliveRefs: 'capture', 'minionGroups.wantAlive': 'capture', constraint: 'people' },
       refFields: ['opponentRefs', 'engagedElsewhereRefs', 'wantAliveRefs'],
       refKinds: npcRefKinds,
       handle: (slice, e, ctx) => {
@@ -699,6 +710,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           sparringMode: decided.stakes === 'spar' && e['stakes'] === 'spar' ? ((e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null) : null,
           wantAlive: ((e['wantAliveRefs'] as string[] | undefined) ?? []).filter((r) => opponentRefs.includes(r)),
           ...(typeof e['ranges'] === 'string' && e['ranges'].trim() ? { ranges: e['ranges'].trim().slice(0, 200) } : {}),
+          ...(typeof e['constraint'] === 'string' && e['constraint'].trim() ? { constraint: e['constraint'].trim().slice(0, 120) } : {}),
         });
         return { slice: { ...slice, pending }, notes: [...notes, 'fight deferred to the next turn (D-29)'], ...(unread.length ? { emit: unread } : {}) };
       },
@@ -911,7 +923,9 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         // posture / clarify: natural combat words read from the player's text, or a question back when none (D-179).
         // A stance is a setting, not an action (D-182): stanceSet, outside the turn.
         // acceptTruce: the player accepts the narrator's truce offer (D-181). target: a setting now (targetSet, D-182).
-        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move']),
+        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move', 'interrupt', 'exploit']),
+        /** interrupt (m9-sith-vs-mundane 6): the means the held player breaks the Force user's concentration with this exchange. */
+        means: z.enum(INTERRUPT_MEANS).optional(),
         /** move (m9-distances, D-721): close one band on the target, back off one from everyone, or hold; by foot, Force Speed or Force Jump. */
         move: z.enum(MOVE_KINDS).optional(),
         via: z.enum(MOVE_VIA).optional(),
@@ -977,6 +991,39 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           if (!session.playing && action !== 'clarify') active = { ...active, session: { ...session, playing: true } };
           if (action === 'playBout') action = 'continue';
         } else if (action === 'playBout' || action === 'stopSession') return { reject: 'not in a sparring session' };
+        // A Force user's hold (m9-sith-vs-mundane 2b, 6). Held, the player's only answer is to break its concentration: the means chosen, else
+        // the best (any other action becomes that attempt). Holding, any action but fighting on lets the hold go first.
+        const passiveAct = ['continue', 'fightOn', 'resolve', 'narrate'].includes(action);
+        if (duel.hold?.victimId === duel.a.id) {
+          if (action === 'interrupt') {
+            const m = e['means'] as InterruptMeans | undefined;
+            if (m) duel = { ...duel, interruptChoice: m };
+            action = 'continue';
+          } else if (!passiveAct && action !== 'exploit') {
+            notes.push(`held: ${duel.a.name} cannot ${action === 'force' || action === 'sequence' ? 'act' : 'do that'} while held; the only answer is to break the hold (the best means is tried)`);
+            action = 'continue';
+          }
+        } else if (duel.hold?.holderId === duel.a.id && !passiveAct) {
+          notes.push(`hold: ${duel.a.name} lets ${duel.hold.kind === 'choke' ? 'the choke' : 'the lightning'} go to act`);
+          const { hold: _h, ...rest } = duel;
+          duel = rest;
+        }
+        if (action === 'interrupt') return { reject: 'nothing holds you: no concentration to break' };
+        if (action === 'exploit') {
+          // Exploiting the constraint (brief 3): its own exchange, outside a hold (a held player's best means includes it).
+          if (!duel.constraint || duel.constraint.used) return { reject: 'nothing here for the foe to protect' };
+          if (duel.constraint.tried) return { reject: `${duel.opponents.find((o) => o.id === duel.constraint!.npcId)?.name ?? 'the foe'} guards ${duel.constraint.what} now: one try a fight` };
+          if (duel.hold?.victimId === duel.a.id) {
+            duel = { ...duel, interruptChoice: 'constraint' };
+            action = 'continue';
+          } else {
+            duel = exploitConstraint(duel, ctxD);
+            const last = duel.log[duel.log.length - 1];
+            if (last) notes.push(...last.notes);
+            const settled = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
+            return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
+          }
+        }
         let mode: RunMode | null = 'beat';
         let narrated = false;
         let beat: string | null = null;
@@ -1093,7 +1140,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           duel = resolveExchange(duel, ctxD, day, { move: { kind, via, ...(e['onto'] === true && via === 'jump' ? { onto: true } : {}) } });
           const last = duel.log[duel.log.length - 1];
           if (last) notes.push(...last.notes);
-          active = { ...active, patternUses: usePattern(active.patternUses, `move:${kind}`) };
+          active = { ...active, patternUses: usePattern(active.patternUses, movePattern(kind, via)) };
           const settled = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
           return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
         } else if (action === 'fightOn') mode = 'fightOn';
@@ -1174,6 +1221,23 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         if (on && (!duel.a.defense || !selectApplicationOpen(ctx.state, 'forceResistance'))) return { reject: 'the Force Resistance application is not open (Control Pain known, Self 35)' };
         if (!duel.a.defense) return { slice };
         return { slice: { ...slice, active: { ...active, duel: { ...duel, a: { ...duel.a, defense: { ...duel.a.defense, aura: on } } } } }, notes: [on ? 'Force resistance aura up: +3 against physical and mental powers, 3 Force a round' : 'Force resistance aura down'] };
+      },
+    },
+    /**
+     * The jetpack lit or cut (m9-sith-vs-mundane 2c): a setting, no exchange. Lit, the wearer is airborne, and a skilled flyer may ride out a
+     * Push or a Pull; lighting it as the Push lands is too late, so it must already be lit.
+     */
+    jetpackSet: {
+      schema: z.object({ type: z.literal('jetpackSet'), on: z.boolean() }),
+      sources: ['player'],
+      handle: (slice, e) => {
+        const active = slice.active;
+        if (!active) return { reject: 'no fight in progress' };
+        const duel = active.duel as DuelState;
+        if (!duel.a.jetpack) return { reject: 'no jetpack carried' };
+        const on = e['on'] === true;
+        if (duel.a.jetpack.lit === on) return { slice };
+        return { slice: { ...slice, active: { ...active, duel: { ...duel, a: { ...duel.a, jetpack: { ...duel.a.jetpack, lit: on } } } } }, notes: [on ? 'jetpack lit: airborne' : 'jetpack cut: on the ground'] };
       },
     },
     /** Drop a raised barrier, bubble or bubble trap (D-716): a setting, no exchange. */

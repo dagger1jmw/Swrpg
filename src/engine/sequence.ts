@@ -17,6 +17,7 @@ import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUGTHROWERS } from '../data/weapons';
 import type { BeatReason } from '../data/combat.config';
 import type { Modifier } from './rolls';
 import { SKILL_BY_ID } from '../data/skills';
+import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 import { basicRoll } from './rolls';
 import { POWER_NAME, shieldActionRefusal } from './forceDefense';
 import { THREAT_TEXT, type ShieldPower, type ThreatKind } from '../data/forceDefense.config';
@@ -83,8 +84,34 @@ export function halvePatterns(uses: Readonly<Record<string, number>>): Record<st
 /** The adaptation bonus a count gives (capped at SEQUENCE_ADAPTATION.max). */
 export const adaptationOf = (count: number): number => Math.min(SEQUENCE_ADAPTATION.max, count * SEQUENCE_ADAPTATION.perUse);
 
+/** Moves in words (m9-sith-vs-mundane 1): a plain move is footwork, never a "Force move". */
+const MOVE_TEXT: Readonly<Record<string, string>> = { advance: 'advances', retreat: 'backing off', hold: 'holding ground' };
+const VIA_TEXT: Readonly<Record<string, string>> = { speed: 'Force Speed', jump: 'Force leap' };
+
+/**
+ * A Force pattern (m9-sith-vs-mundane 1): a Force action and what it sets up, or a move by Force Speed or a leap. Strikes, parries, redirects,
+ * maneuvers, feints and taunts, stances and moves on foot are physical (blade, movement, fire).
+ */
+export function isForcePattern(p: string): boolean {
+  if (p.startsWith('move:')) return p.split(':')[2] !== undefined;
+  return !(p === 'strike' || p === 'defend' || p === 'redirect' || p === 'stance' || p.startsWith('maneuver:') || p.startsWith('tactic:'));
+}
+
+/**
+ * Who can read a pattern (m9-sith-vs-mundane 1, Playtest 9: "Mandalorian warrior 1 is reading your Force move"): reading a Force move needs
+ * Force Sense (a Force user's, FORCE_USER_MIN_LEVEL); anyone reads the physical patterns.
+ */
+export const canReadPattern = (reader: Pick<Fighter, 'forceSense'> | undefined, p: string): boolean => !isForcePattern(p) || (reader?.forceSense ?? 0) >= FORCE_USER_MIN_LEVEL;
+
+/** A move's pattern (m9-sith-vs-mundane 1): "move:advance" on foot, "move:advance:speed" by Force Speed. */
+export const movePattern = (kind: string, via: string): string => (via === 'speed' || via === 'jump' ? `move:${kind}:${via}` : `move:${kind}`);
+
 /** A pattern in words, for the roll and the Tactics card: "strikes", "feints", "Force push then a strike". */
 export function patternText(p: string): string {
+  if (p.startsWith('move:')) {
+    const [, kind, via] = p.split(':');
+    return via ? `${VIA_TEXT[via] ?? via} ${MOVE_TEXT[kind!] ?? kind}` : (MOVE_TEXT[kind!] ?? `${kind} moves`);
+  }
   if (p === 'strike') return 'strikes';
   if (p === 'defend') return 'parries';
   if (p === 'redirect') return 'redirects';
@@ -178,7 +205,8 @@ export function runSequence(
     const pattern = patternOf(step, used[i + 1]);
     const prior = st.patternUses[pattern] ?? 0;
     const firstUse = prior === 0;
-    const adapt = Math.round(adaptationOf(prior) * 100) / 100;
+    // Only a Force-sensing target reads a Force pattern (m9-sith-vs-mundane 1).
+    const adapt = canReadPattern(st.duel.opponents[st.duel.target], pattern) ? Math.round(adaptationOf(prior) * 100) / 100 : 0;
     const bonus: Modifier[] = [];
     if (pressure) bonus.push({ source: 'building pressure', value: pressure });
     if (splitDefense && (step.kind === 'strike' || step.kind === 'maneuver')) bonus.push({ source: 'split defense', value: SEQUENCE_CHAIN.splitDefense });
