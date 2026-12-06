@@ -18,6 +18,8 @@ export const npcGenSchema = z.object({
   minionGrade: z.number().int().min(1).max(5).nullable(),
   /** The midi-chlorian count drawn at generation (D-706); absent on inputs stored before it (a draw for the path's group). */
   forceCount: z.number().int().min(0).optional(),
+  /** The faction served at generation (m9-lifespans2, D-729: a Sith Lord's class); absent on inputs stored before it (the NPC's own). */
+  faction: z.string().optional(),
 });
 export type NpcGen = z.infer<typeof npcGenSchema>;
 

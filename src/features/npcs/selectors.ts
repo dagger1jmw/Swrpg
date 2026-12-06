@@ -77,7 +77,8 @@ export function selectNpcAgeOrDefault(s: GameState, id: string): number {
 export function selectNpcGen(s: GameState, id: string): NpcGen | null {
   const n = s.npcs.byId[id];
   if (!n) return null;
-  if (n.gen) return n.gen;
+  // Inputs stored before m9-lifespans2 carry no faction: the NPC's own (D-729).
+  if (n.gen) return n.gen.faction !== undefined ? n.gen : { ...n.gen, faction: n.factionId };
   const year = dateFromAbsDay(s.clock.now.day).year;
   // The generator reads the training age (D-474; D-603): its start ages and war years are a Human's stages.
   return rollNpcInputs({ campaignSeed: s.meta.campaignId, npcId: id, role: n.role, ...(n.rankRole ? { rankRole: n.rankRole } : {}), faction: n.factionId, age: trainingAge(speciesDef(creationSpecies(n.speciesId)), selectNpcAgeOrDefault(s, id)), year, species: n.speciesId, ...(n.standout ? { standout: true } : {}) });
@@ -104,7 +105,7 @@ export function npcLevelsFor(gen: NpcGen, speciesId: string, age: number, today:
   const outsideForce = isOutsideForce(speciesId, insideForce);
   // The archetype's start age is a training age: a Chiss or a Hutt child starts at its own years (D-474).
   const startAge = Math.min(ageFromTraining(speciesDef(species), gen.startAge), Math.max(0, age - 0.01));
-  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, forceCount, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, lifeSeed: gen.seed, variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
+  const base = { name: 'npc', birthDay, startDay: today, speciesId: species, path: gen.path, archetype: gen.archetype, trainingStartAge: startAge, talents: gen.talents, forceCount, warYears: gen.warYears, dominantHand: 'right' as const, npc: true, lifeSeed: gen.seed, ...(gen.faction !== undefined ? { lifeFaction: gen.faction } : {}), variance: gen.minionGrade === null ? (k: string) => npcVariance(gen.seed, k) : undefined, ...(phases ? { phases } : {}), ...(outsideForce ? { outsideForce } : {}), ...(sheetedWillpower ? { sheetedWillpower } : {}), ...(sheeted ? { sheeted } : {}) };
   let r = computeCreation({ ...base, rank: gen.rank });
   if (!r.levels || Object.keys(r.levels).length === 0 || r.errors.length) {
     // The role's rank may not fit the age (a young "Knight"); fall back to the highest rank that fits.
@@ -213,7 +214,7 @@ function canonDeps(canon: CanonNpc, today: number, asOfBby = -Infinity): CanonSt
     const hit = lines.get(k);
     if (hit) return hit;
     const shape = canonShape(canon, bby, asOfBby);
-    const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents: {}, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: variance ? `canon:${canon.canonId}` : `canon:${canon.archetype}`, minionGrade: variance ? null : 1 };
+    const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents: {}, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: variance ? `canon:${canon.canonId}` : `canon:${canon.archetype}`, minionGrade: variance ? null : 1, faction: canon.faction };
     const age = canon.fixed ? 60 : canonLivedAgeAt(canon, bby);
     const lv = npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, canon.anchors.some((a) => a.levels['willpower'] !== undefined), canon.anchors.length > 0, CANON_LINE_COUNT);
     lines.set(k, lv);
@@ -240,7 +241,7 @@ function canonDeps(canon: CanonNpc, today: number, asOfBby = -Infinity): CanonSt
 export function canonProgressionLineAt(canon: CanonNpc, bby: number, today: number, talents: NpcGen['talents'] = {}, sheetedWillpower = false): Readonly<Record<string, number>> {
   const def = archetypeDef(canon.archetype);
   const shape = canonShape(canon, bby, -Infinity);
-  const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: `canon:${canon.archetype}`, minionGrade: 1 };
+  const gen: NpcGen = { archetype: canon.archetype, path: def.path, talents, startAge: def.startAge, warYears: 0, rank: shape.rank, seed: `canon:${canon.archetype}`, minionGrade: 1, faction: canon.faction };
   const age = canon.fixed ? 60 : canonLivedAgeAt(canon, bby);
   // sheetedWillpower: the line under a sheet's Willpower (D-499), the one a sheeted figure's floor reads.
   return npcLevelsFor(gen, canon.speciesId, Math.max(def.startAge + 0.01, age), today, shape.phases, canon.insideForce === true, sheetedWillpower, canon.anchors.length > 0, countFromTier(talents['force']));

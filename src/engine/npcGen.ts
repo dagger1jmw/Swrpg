@@ -40,6 +40,8 @@ export interface NpcGenInputs {
   minionGrade: number | null;
   /** The midi-chlorian count (D-706); minions keep the anchor (midichlorians npcCountOf). */
   forceCount?: number;
+  /** The faction served at generation (m9-lifespans2, D-729): an imperial Sith Lord is elite. */
+  faction?: string;
 }
 
 function pickWeighted<T>(rng: RngState, list: readonly (readonly [T, number])[]): [T, RngState] {
@@ -103,7 +105,7 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
   const startAge = Math.min(input.age, lo + u * (hi - lo));
   // An era-corrected role keeps the original role's rank (D-320).
   const rank = ROLE_RANK[input.rankRole ?? input.role] ?? (def.path === 'career' ? 'career' : 'none');
-  return { archetype, path: def.path, talents, startAge, warYears: warYearsFor(input.role, input.faction, input.age, startAge, input.year, archetype), rank, seed, minionGrade: null, forceCount };
+  return { archetype, path: def.path, talents, startAge, warYears: warYearsFor(input.role, input.faction, input.age, startAge, input.year, archetype), rank, seed, minionGrade: null, forceCount, faction: input.faction };
 }
 
 /** Per-skill variance exp(N(0, 0.12)), seeded by the NPC and the skill (npc-generation §1). */

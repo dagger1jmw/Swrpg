@@ -1146,6 +1146,9 @@ The clock and the module contract come first, before any feature.
   - *Design backlog (not now, D-728):* the player learning to become one with the Force (to pass without a body and linger as a
     Force spirit): rare, secret knowledge in Legends, found by a few Jedi alone or taught (Qui-Gon to Yoda and Obi-Wan). Not built;
     only a canon figure the lore shows as a Force spirit passes that way (Luke).
+  - *Backlog (not now, D-729):* fill in the Force sheets properly for the 60 canon Force users with no Force Control on any sheet.
+    Their lifespans' Force score is invented by rank for now (engine/canonRoster.ts CANON_ROLE_FORCE: initiate 10, Padawan 30,
+    acolyte 35, dark Jedi and Inquisitor 45, Knight 45, Sith Lord 50, Master 55; D-728).
   - *Career paths (candidates, nothing decided):* the Game notes paths: a Sith PC through a Sphere's pyramid to the
     Council; non-Sith Imperial careers; Jedi, Republic and SIS careers.
 - **M7 start locations: Coruscant and the Temple (Jared, 2026-11-21, lore batch 8; D-364, D-365; lore:

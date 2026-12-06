@@ -21,14 +21,19 @@ Every species reuses the Human tables, rescaled. No separate curve per species.
     Force score (0.6 Force Control + 0.4 Meditation): typical FC-score 0: 0 | 20: 2 | 40: 8 | 55: 15 | 70: 20 | 90: 23 | 110: 25,
     plus a seeded long tail opening past a score of 60; no life without medicine passes 200. The player's and named NPCs' Force part
     is recomputed from the highest score reached (only upward). Yoda's species reads the anchor: its 900 is a Jedi's lifespan already.
-    Class: the player's start option (data/lifespan.config START_CLASS), else path and archetype; a generated NPC's archetype (a
-    generated Sith Lord elite); a canon figure's record (a Jedi rank at any time: Jedi; senator, Sith Lord, admiral, crime lord:
-    elite; smuggler, bounty hunter, criminal, Mandalorian, underworld: frontier).
+    Class: the player's start option (data/lifespan.config START_CLASS), else path and archetype; a generated NPC's archetype; a
+    canon figure's record (a Jedi rank at any time, even one taken as an adult: Jedi, the class term only for those who never held a
+    Jedi rank; senator, admiral, crime lord: elite; smuggler, bounty hunter, criminal, Mandalorian, underworld: frontier).
+    Sith Lords (D-729): elite only in an empire that gives its Lords wealth, estates and court medicine (SITH_ELITE_FACTIONS: the
+    game's 'sithEmpire', the Old Republic era's Sith Empire and the Galactic Empire under its Emperor), generated or canon; outside
+    one (the Rule of Two, the Brotherhood of Darkness, a lone Dark Jedi, a cult) the class of their own background (Bane, an Apatros
+    miner, keeps a labourer's class).
   Body age b (D-472, D-728; src/engine/ageing.ts): up to prime b = h; after it b = 30 + (h - 30) * 70 / (L - 30), so the body
     reaches the same state at the same share of a life (the body of 100 at L). Replaces FORCE_EXTENSION (D-727).
     Narration reads a body past 80 as old.
   Canon figures with no death on record leave the board past their own lifespan, inside the lore window: never before the last date
-    the record shows them alive, gone from the first date it shows them only as a Force spirit (forceSpirit; Luke, 137 ABY). A record
+    the record shows them alive, gone from the first date it shows them only as a Force spirit (forceSpirit; Luke, 137 ABY, recorded in
+    SW_Characters_18_LegacyEra as the commonly cited date, D-729). A record
     past any natural life (Human-equivalent 200: Khem Val, Scourge) keeps 30 past its end, as built (D-726, D-727, D-728;
     engine/canonRoster.ts canonLifeEnd). They go quietly of old age off-screen (a Jedi to the pyre), or, for a Force spirit, by
     becoming one with the Force, leaving no body; the narrator's board line says so.

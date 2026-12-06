@@ -103,8 +103,8 @@ describe('item 5: fixed by the id, only ever upward', () => {
     expect(selectBodyAgeNow(s)).toBeLessThan(60);
     expect(selectLifestyle({ ...s, character: { ...s.character, path: 'outsider', start: { optionId: 'coruscant-lower-levels', faction: 'republic', imperialBorn: false } } })).toBe('slum');
     expect(lifestyleOf('career', 'politician')).toBe('elite');
-    expect(lifestyleOf('sith', 'sithWarrior', 'lord')).toBe('elite');
-    expect(lifestyleOf('sith', 'sithWarrior', 'acolyte')).toBe('ordinary');
+    expect(lifestyleOf('sith', 'sithWarrior', 'lord', 'sithEmpire')).toBe('elite');
+    expect(lifestyleOf('sith', 'sithWarrior', 'acolyte', 'sithEmpire')).toBe('ordinary');
   });
 });
 

@@ -12,6 +12,7 @@ import {
   JEDI_TERM,
   MEDICAL_MAX_H,
   MEDICAL_TAIL,
+  SITH_ELITE_FACTIONS,
   type LifeClass,
 } from '../data/lifespan.config';
 import { hashUnit } from './economy';
@@ -67,8 +68,10 @@ export function lifespan(draws: LifeDraws, style: Lifestyle, score: number): Lif
 export const lifespanH = (id: string, style: Lifestyle, score: number): number => lifespan(lifeDraws(id), style, score).h;
 
 /**
- * Class by archetype (generated NPCs, a player with no start option); the Jedi path takes the Jedi lifestyle; a generated Sith Lord is
- * elite, as a canon one is (`rank`: generated NPCs only, whose rank is fixed; a player's rank changes, so the player passes none).
+ * Class by archetype (generated NPCs, a player with no start option); the Jedi path takes the Jedi lifestyle; a generated Sith Lord
+ * serving an empire that keeps its Lords (SITH_ELITE_FACTIONS) is elite, as a canon one is; any other takes its background's class
+ * (m9-lifespans2 item 1, D-729). `rank` and `faction`: generated NPCs only, whose rank is fixed; a player's rank changes, so the player
+ * passes neither and takes the start option's class.
  */
-export const lifestyleOf = (path: string, archetype: string, rank?: string): Lifestyle =>
-  path === 'jedi' ? 'jedi' : path === 'sith' && rank === 'lord' ? 'elite' : (ARCHETYPE_CLASS[archetype] ?? 'ordinary');
+export const lifestyleOf = (path: string, archetype: string, rank?: string, faction?: string): Lifestyle =>
+  path === 'jedi' ? 'jedi' : path === 'sith' && rank === 'lord' && faction !== undefined && SITH_ELITE_FACTIONS.includes(faction) ? 'elite' : (ARCHETYPE_CLASS[archetype] ?? 'ordinary');

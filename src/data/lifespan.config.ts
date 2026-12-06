@@ -120,13 +120,19 @@ export const ARCHETYPE_CLASS: Readonly<Record<string, LifeClass>> = {
   yuuzhanVongWarrior: 'frontier',
 };
 
-/** Class by a role held on a canon record (a senator is elite, a Hutt-space smuggler is not). */
+/** Class by a role held on a canon record (a senator is elite, a Hutt-space smuggler is not). A Sith Lord: SITH_ELITE_FACTIONS. */
 export const ROLE_CLASS: Readonly<Partial<Record<string, LifeClass>>> = {
   politician: 'elite',
-  sithLord: 'elite',
   smuggler: 'frontier',
   bountyHunter: 'frontier',
   criminal: 'frontier',
 };
+/**
+ * The empires that give their Sith Lords wealth, estates and court medicine (m9-lifespans2 item 1, D-729): a Sith Lord serving one is
+ * elite (+10, the medical tail open). 'sithEmpire' is the Old Republic era's Sith Empire and the Galactic Empire under its Emperor (the
+ * game's faction for both). A Sith Lord outside one (the Rule of Two, the Brotherhood of Darkness, a lone Dark Jedi, a cult) takes the
+ * class of their own background, like anyone else (Bane, an Apatros miner, keeps a labourer's class).
+ */
+export const SITH_ELITE_FACTIONS: readonly string[] = ['sithEmpire'];
 /** Titles on a canon record that make a figure elite. */
 export const ELITE_TITLES = /senator|chancellor|emperor|empress|dark council|supreme commander|admiral|moff|king|queen|prince|noble/i;

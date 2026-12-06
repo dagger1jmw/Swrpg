@@ -50,7 +50,7 @@ it('lifespans', async () => {
       const rows = gens.map((g) => {
         const lv = npcLevelsFor(g, 'human', age, 0);
         const score = forceScore(lv['forceControl'] ?? 0, lv['meditation']);
-        return { score, h: lifespan(lifeDraws(g.seed), lifestyleOf(g.path, g.archetype, g.rank), score).h };
+        return { score, h: lifespan(lifeDraws(g.seed), lifestyleOf(g.path, g.archetype, g.rank, g.faction), score).h };
       });
       const scores = rows.map((r) => r.score).sort((a, b) => a - b);
       out[`at${age}`] = { ...summary(rows.map((r) => r.h)), forceScore: { p10: +scores[Math.floor(N_FORCE * 0.1)]!.toFixed(1), median: +scores[Math.floor(N_FORCE / 2)]!.toFixed(1), p90: +scores[Math.floor(N_FORCE * 0.9)]!.toFixed(1), max: +scores[N_FORCE - 1]!.toFixed(1) } };

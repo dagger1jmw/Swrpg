@@ -247,6 +247,7 @@ Each sheet: **Core Stats** (6) · **Force Stats** (5) · **Lightsaber Forms/Blad
 * **Summary:** Long dead by the Legacy era, **Luke Skywalker** persists as a **Force ghost**, appearing across the century to guide his struggling descendant **Cade** — a recurring conscience and mentor urging Cade back toward the light and toward his destiny against Krayt. As a spirit he does not fight physically; his influence is guidance, wisdom, and the moral weight of the Skywalker legacy.
 * **Stats:** Use Luke's **absolute-apex sheet (Era 17)** — FOut 138 / FCtrl 130, master of all seven forms + martial arts, strongest realized mortal Force-user in history (second only to Abeloth). As a Force ghost he manifests as counsel and presence, not a combatant.
 * **Tier:** **LEGENDARY — MORTAL APEX** (as a Force-spirit mentor).
+* **First seen as a Force spirit:** 137 ABY, guiding Cade. Note: 137 ABY is the commonly cited date; the Legacy sources give no date of their own for his first appearance as a spirit.
 * **Cross-era note:** Luke's living absolute apex is Era 17; here he is the guiding ghost of the Skywalker line, \~130 years on.
 
 \---

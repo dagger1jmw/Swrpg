@@ -9,7 +9,7 @@ import type { FactionId, NpcRole } from '../data/entities.config';
 import { ROLE_MIN_AGE } from '../data/npcGen.config';
 import { CANON_PLACEMENTS, type CanonPlacement } from '../data/canonPlacements';
 import { FULL_LIFE_H } from '../data/ageing.config';
-import { ARCHETYPE_CLASS, ELITE_TITLES, FORCE_MAX_H, ROLE_CLASS } from '../data/lifespan.config';
+import { ARCHETYPE_CLASS, ELITE_TITLES, FORCE_MAX_H, ROLE_CLASS, SITH_ELITE_FACTIONS } from '../data/lifespan.config';
 import { forceScore, lifespanH, type Lifestyle } from './lifespan';
 
 /** A record past any natural life keeps this many Human-equivalent years past its end (Khem Val; as built, D-727). */
@@ -115,13 +115,15 @@ export function canonLastRecordBby(n: CanonNpc): number {
 }
 
 /**
- * How a canon figure lives (m9-lifespans items 2-3), from the record: a Jedi rank at any time (a former Jedi raised in the Temple too)
- * takes the Jedi lifestyle; a senator, a Sith Lord, a crime lord or an admiral is elite; a smuggler, bounty hunter, criminal, Mandalorian
- * or one of the underworld is frontier; everyone else ordinary.
+ * How a canon figure lives (m9-lifespans items 2-3), from the record: a Jedi rank at any time (a former Jedi raised in the Temple too,
+ * or one trained as an adult: Luke) takes the Jedi lifestyle; a senator, a crime lord or an admiral is elite, and a Sith Lord of an
+ * empire that keeps its Lords (SITH_ELITE_FACTIONS; m9-lifespans2 item 1, D-729); a smuggler, bounty hunter, criminal, Mandalorian or
+ * one of the underworld is frontier; everyone else ordinary. A Sith Lord outside such an empire takes the class of the rest of the record.
  */
 export function canonLifestyle(n: CanonNpc): Lifestyle {
   if (n.ranks.some((r) => JEDI_ROLES.includes(r.role))) return 'jedi';
-  if (ARCHETYPE_CLASS[n.archetype] === 'elite' || n.ranks.some((r) => ROLE_CLASS[r.role] === 'elite' || ELITE_TITLES.test(r.title))) return 'elite';
+  const imperialLord = (r: CanonNpc['ranks'][number]) => r.role === 'sithLord' && SITH_ELITE_FACTIONS.includes(r.faction ?? n.faction);
+  if (ARCHETYPE_CLASS[n.archetype] === 'elite' || n.ranks.some((r) => imperialLord(r) || ROLE_CLASS[r.role] === 'elite' || ELITE_TITLES.test(r.title))) return 'elite';
   if (ARCHETYPE_CLASS[n.archetype] === 'frontier' || n.faction === 'underworld' || n.faction === 'mandalorians' || n.ranks.some((r) => ROLE_CLASS[r.role] === 'frontier')) return 'frontier';
   return 'ordinary';
 }
