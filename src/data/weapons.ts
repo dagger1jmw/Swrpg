@@ -1,6 +1,7 @@
 // Weapons and armor until the equipment spec (M8): STUB_WEAPONS (architecture §15, D-143). The weapon and
 // armor a combatant carries come from path, archetype and role. Items replace this in M8.
 import type { ArmorKind, WeaponKind } from './health.config';
+import { KINETIC_CARRY } from './mundane.config';
 
 export interface Loadout {
   weapon: WeaponKind;
@@ -63,19 +64,14 @@ export const SLUG_SPREAD: Readonly<Partial<Record<WeaponKind, string>>> = { slug
 export const SLUG_SPREAD_DEFENSE = -1;
 
 /**
- * Mandalorians carrying a slugthrower instead of a blaster, by era (D-200; design defaults: a favoured answer to Jedi,
- * more so once fighting them became a trade). `toYear` is exclusive (negative = BBY). The kind is rolled by weight.
+ * A Mandalorian's slugthrower, carried alongside the blaster (m9-mandalorian-kit 5, D-738; replaces D-200's carried-instead share by era):
+ * regulars some of the time, elites usually (mundane.config KINETIC_CARRY), switched to once a Force user deflects bolts back. The kind is
+ * rolled by weight.
  */
-export const MANDALORIAN_SLUGTHROWERS: readonly { toYear: number; share: number; label: string }[] = [
-  { toYear: -1000, share: 0.15, label: 'Old Republic eras' },
-  { toYear: -19, share: 0.2, label: 'the late Republic and the Clone Wars' },
-  { toYear: Infinity, share: 0.25, label: 'the Empire and after' },
-];
 export const MANDALORIAN_SLUG_KINDS: readonly (readonly [WeaponKind, number])[] = [['slugPistol', 0.5], ['slugRifle', 0.3], ['scatterGun', 0.2]];
-export const slugthrowerShareAt = (year: number): number => (MANDALORIAN_SLUGTHROWERS.find((e) => year < e.toYear) ?? MANDALORIAN_SLUGTHROWERS[MANDALORIAN_SLUGTHROWERS.length - 1]!).share;
-/** A Mandalorian's weapon from two uniform draws (the share by era, then the kind), or null to keep the blaster. */
-export function mandalorianSlugthrower(year: number, u1: number, u2: number): WeaponKind | null {
-  if (u1 >= slugthrowerShareAt(year)) return null;
+/** A Mandalorian's slugthrower from two uniform draws (the carry share, then the kind), or null for none. */
+export function mandalorianKinetic(elite: boolean, u1: number, u2: number): WeaponKind | null {
+  if (u1 >= (elite ? KINETIC_CARRY.elite : KINETIC_CARRY.regular)) return null;
   let acc = 0;
   for (const [w, weight] of MANDALORIAN_SLUG_KINDS) {
     acc += weight;

@@ -51,7 +51,7 @@ import {
 import { FORM_MATCHUPS, FORM_STAMINA, type MatchupSituation } from '../data/formMatchups';
 import { FORCE_BASE_LOAD, LOCATION_WEIGHTS, MINION_FOLDS_WHEN_SPENT, NONSABER_MORTAL, PHYSICAL_COLLAPSE, SEVERING, SEVERITIES, SPENT_LEVEL_FACTOR, WEAPON_BASE, WOUND_FIGHTING, type ArmorKind, type BodyPart, type Severity, type WeaponKind } from '../data/health.config';
 import { traitHide } from '../data/speciesTraits';
-import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUG_SPREAD, SLUG_SPREAD_DEFENSE } from '../data/weapons';
+import { BLASTER_WEAPONS, RANGED_WEAPONS, SLUGTHROWERS, SLUG_SPREAD, SLUG_SPREAD_DEFENSE } from '../data/weapons';
 import { applyDamage, bypassFraction, damageOf, isSaber, rollLocation, severityOf, severs } from './damage';
 import { fatigueLevelFactor } from './fatigue';
 import { addFixedLoad, forceFraction, forceWithin } from './forceMeter';
@@ -76,8 +76,9 @@ import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesB
 import { applyForceLoad, rollCollapse } from './forceMeter';
 import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 import { flyingSkill, holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
-import { AIRBORNE, BESKAR, JETPACK_MODELS, JETPACK_RECOVERY, RANGE_HOLD, type InterruptMeans } from '../data/mundane.config';
+import { AIRBORNE, BESKAR, DOCTRINE, JETPACK_MODELS, JETPACK_RECOVERY, RANGE_HOLD, SLUG_BLOCK, VIBROBLADE, WHIPCORD, type BladeMaterial, type InterruptMeans } from '../data/mundane.config';
 import { npcToolTurn, outsideForce as outsideForceFighter } from './mundaneTools';
+import { armForReach, doctrinal, doctrineCoverBand, doctrineRoll, firesSlugs, loseBlade, moltenSpray, ordinaryBladeInHand, saberInHand, switchToKinetic } from './mandoKit';
 
 export type SideId = 'A' | 'B';
 
@@ -258,6 +259,25 @@ export interface Fighter {
   jetpack?: Jetpack;
   /** A partner beside the player (m9-sith-vs-mundane 2b): attacks a Force user who holds the player. Absent = alone. */
   partner?: Partner;
+  /** Mandalorian doctrine against Force users (m9-mandalorian-kit 2, D-738; data/mundane.config DOCTRINE). Absent = none. */
+  doctrine?: 'mandalorian';
+  /**
+   * A vibroblade carried beside a ranged weapon (m9-mandalorian-kit 3): drawn in blade reach (engine/mandoKit.ts armForReach), its melee
+   * level and material; lost once a lightsaber cuts an ordinary one. Absent = none.
+   */
+  blade?: { name: string; material: BladeMaterial; level: number; lost?: boolean };
+  /** Beskar gauntlets and vambraces (m9-mandalorian-kit 3): an ordinary blade's parry holds against a lightsaber. */
+  bladeGuard?: boolean;
+  /** The ranged weapon put away while the blade is drawn (m9-mandalorian-kit 3). Absent = none drawn. */
+  holstered?: { weapon: WeaponKind; skillId: string; level: number; weaponName?: string };
+  /** A slugthrower carried beside the blaster (m9-mandalorian-kit 5): switched to once a Force user deflects bolts back. Absent = none. */
+  kinetic?: WeaponKind;
+  /** Whipcord uses left this fight (m9-mandalorian-kit 4). Absent or 0 = none. */
+  whipcord?: number;
+  /** Arms bound by a whipcord for this exchange (m9-mandalorian-kit 4): no attack, a defence penalty; freed after it. Absent = free. */
+  bound?: { byId: string };
+  /** Too heavy to Push directly (m9-mandalorian-kit 7, a Basilisk war droid): as rooted cover. */
+  immovable?: boolean;
 }
 
 export interface DuelContext {
@@ -347,6 +367,15 @@ export interface ExchangeRecord {
   beskar?: 'held' | 'gaps';
   /** A closing move the defender's Tactics held off this exchange (m9-overnight 4.2b). */
   rangeHeld?: boolean;
+  /** A whipcord thrown this exchange (m9-mandalorian-kit 4): whether it bound, and whose. */
+  whipcord?: { hit: boolean; by: 'A' | 'B' };
+  /** A slug fired at a lightsaber this exchange (m9-mandalorian-kit 5): blocked by the blade, or landed. */
+  slug?: 'blocked' | 'landed';
+  /** A blocked slug's molten spray burned the defender (m9-mandalorian-kit 5). */
+  sprayed?: boolean;
+  /** An ordinary vibroblade cut through by a lightsaber this exchange (m9-mandalorian-kit 3): whose. */
+  bladeLost?: string;
+
   /**
    * The track held back by the reach rule (D-721; m9-overnight 1E11): the player out of reach of the foe, so the track stops at the strike
    * (STRIKE_AT) even on a won roll. The card's header says so instead of "the foe gains ground".
@@ -613,9 +642,12 @@ export function inCover(f: Fighter, isPlayer: boolean, ctx: DuelContext, s: Pick
  * Where a shooter starts behind cover or on a height (D-721): cover at its band (the player's: at hand, engaged or close), and the height
  * its band holds as its position. Melee fighters hold neither: they close.
  */
-export function startCover<F extends Fighter>(f: F, isPlayer: boolean, terrain: BandTerrain | undefined): F {
-  if (!terrain || !isRanged(f)) return f;
-  const bands: Band[] = isPlayer ? ['engaged', 'close'] : f.band ? [f.band] : [];
+export function startCover<F extends Fighter>(f0: F, isPlayer: boolean, terrain: BandTerrain | undefined): F {
+  if (!terrain || !isRanged(f0)) return f0;
+  // Mandalorian doctrine (m9-mandalorian-kit 1): the heaviest cover the place has out of blade reach (the player's at hand).
+  const dBand = doctrineCoverBand(f0, isPlayer, terrain);
+  const f: F = dBand && !isPlayer && f0.band !== undefined && f0.band !== dBand ? { ...f0, band: dBand } : f0;
+  const bands: Band[] = dBand ? [dBand] : isPlayer ? ['engaged', 'close'] : f.band ? [f.band] : [];
   const cover = bands.find((b) => coverAt(terrain, [], b));
   const height = !isPlayer && f.band ? heightAt(terrain, f.band) : 0;
   return { ...f, ...(cover ? { coverBand: cover } : {}), ...(height > f.position ? { position: height } : {}) };
@@ -674,6 +706,8 @@ function sideMods(f: Fighter, opp: Fighter, ctx: DuelContext, numbersBonus: numb
   // Rapid slugthrower fire and scatter shot: more projectiles than a blade can meet (D-200).
   const spread = SLUG_SPREAD[opp.weapon];
   if (spread && hasSaber(f)) defense.push({ source: spread, value: SLUG_SPREAD_DEFENSE });
+  // Solid rounds (m9-mandalorian-kit 5): a lightsaber blocks them at a penalty and never sends them back.
+  if (SLUGTHROWERS.includes(opp.weapon) && hasSaber(f)) defense.push({ source: 'blocking solid rounds', value: SLUG_BLOCK.blockDefence });
   if (f.accuracy) attack.push({ source: 'accuracy', value: f.accuracy });
   // The range band (D-721): a shooter's weapon at the band between the two ("medium range -2", "firing in melee -2").
   if (bx.band && isRanged(f)) {
@@ -1107,7 +1141,19 @@ export interface ExchangeExtras {
   noNpcForce?: boolean;
 }
 
+/**
+ * One exchange (resolveExchangeInner), then the whipcords it used up (m9-mandalorian-kit 4): a fighter bound going into this exchange spent
+ * it cutting or working free, and is free after it, whatever kind of exchange it was.
+ */
 export function resolveExchange(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
+  const out = resolveExchangeInner(initial, ctx, day, extras);
+  const was = new Set([initial.a, ...initial.opponents].filter((f) => f.bound).map((f) => f.id));
+  if (!was.size || out === initial) return out;
+  const free = (f: Fighter): Fighter => (was.has(f.id) && f.bound ? (({ bound: _b, ...rest }) => rest)(f) : f);
+  return { ...out, a: free(out.a), opponents: out.opponents.map(free) };
+}
+
+function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
   if (initial.end) return initial;
   let s = initial;
   const targetNow = currentTarget(s);
@@ -1210,11 +1256,15 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   // Holding a raised barrier or bubble (or a foe in the bubble trap, D-716): the player defends and does not attack, and time runs.
   const holdingShield = extras.duringForce !== true && !!A.defense?.shield;
   // Knocked down by an NPC's strong Push (m9-npc-force B), or an NPC on the player's side that used the Force this exchange: defends only.
-  const defendOnly = extras.duringForce === true || holdingShield || aForce || A.knockedDown === true;
+  // Bound by a whipcord (m9-mandalorian-kit 4): no attack this exchange, and a penalty to defend.
+  const aBound = !!A.bound && !aForce;
+  const bBound = !!B.bound && !(bForce && B.id === npcActorId);
+  const bindMod = { source: 'arms bound by a whipcord', value: WHIPCORD.bindDefence };
+  const defendOnly = extras.duringForce === true || holdingShield || aForce || A.knockedDown === true || aBound;
   // The foe used the Force this exchange or holds a raised shield (m9-npc-force B): it only defends; the track never moves its way.
   const bHoldingShield = B.defense?.shield?.mode === 'self';
   // Only the foe that used the Force (its Push may have left another foe nearest, who fights on as usual).
-  const bDefendOnly = (bForce && B.id === npcActorId) || bHoldingShield;
+  const bDefendOnly = (bForce && B.id === npcActorId) || bHoldingShield || bBound;
   // The defend action (m9-fix-parry): the exchange is the opponent's strike against the player's defence.
   const defending = extras.defend === true && !surprise && !defendOnly && !redirecting && bCan && !bDefendOnly;
   let defendOutcome: DefendOutcome | undefined;
@@ -1237,9 +1287,13 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   const exNo = s.log.length;
   const nOpp = engaged(s).length;
   let beskarMet: 'held' | 'gaps' | null = null;
+  // m9-mandalorian-kit: the blade cut through this exchange (whose), and a slug fired at a lightsaber (blocked or landed; spray).
+  let bladeCut: string | null = null;
+  let slugAt: 'blocked' | 'landed' | null = null;
+  let sprayed = false;
   if (striker === null) {
-    [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false)], termsA);
-    [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false)], termsB);
+    [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false), ...(aBound ? [bindMod] : [])], termsA);
+    [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false), ...(bBound ? [bindMod] : [])], termsB);
     margin = rollA.total - rollB.total;
   } else {
     // An aimed strike costs AIMED_STRIKE.attackPenalty on the strike roll (D-171).
@@ -1262,6 +1316,13 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
         def.push({ source: 'beskar', value: BESKAR.defence });
         beskarMet = 'held';
       }
+    }
+    // Bound by a whipcord (m9-mandalorian-kit 4): the defence at a penalty.
+    if ((striker === 'A' && bBound) || (striker === 'B' && aBound)) def.push(bindMod);
+    // An ordinary vibroblade meeting a lightsaber's strike (m9-mandalorian-kit 3): the parry fails and the blade is cut through.
+    if (!redirectStrike && saberInHand(strikerF) && ordinaryBladeInHand(defenderF)) {
+      def.push({ source: `${defenderF.blade!.name} cut through by the lightsaber (the parry fails)`, value: VIBROBLADE.cutParry });
+      bladeCut = defenderF.id;
     }
     // Build-up rolls use attack AND defense (net); a strike uses attack vs defense.
     if (striker === 'A') {
@@ -1305,12 +1366,12 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     // While using the Force the player only defends (D-204): winning the exchange holds the track, never gains.
     if (defendOnly) {
       advAfter = Math.min(advBefore, advAfter);
-      notes.push(holdingShield ? `${A.name} holds the ${A.defense!.shield!.mode === 'trap' ? 'bubble trap' : A.defense!.shield!.power} and only defends` : A.knockedDown ? `${A.name} is knocked down and only defends` : `${A.name} is using the Force and only defends`);
+      notes.push(holdingShield ? `${A.name} holds the ${A.defense!.shield!.mode === 'trap' ? 'bubble trap' : A.defense!.shield!.power} and only defends` : A.knockedDown ? `${A.name} is knocked down and only defends` : aBound ? `${A.name}'s arms are bound: cutting free, only defends` : `${A.name} is using the Force and only defends`);
     }
     // The same for the foe (m9-npc-force B): using the Force or holding its shield, it only defends.
     if (bDefendOnly) {
       advAfter = Math.max(advBefore, advAfter);
-      notes.push(bHoldingShield && !(bForce && B.id === npcActorId) ? `${B.name} holds the ${B.defense!.shield!.power} and only defends` : `${B.name} is using the Force and only defends`);
+      notes.push(bBound ? `${B.name}'s arms are bound: cutting free, only defends` : bHoldingShield && !(bForce && B.id === npcActorId) ? `${B.name} holds the ${B.defense!.shield!.power} and only defends` : `${B.name} is using the Force and only defends`);
     }
     // Cut-down (D-158): against a minion, a build-up margin of 6+ is already a hit, unless the minion wears
     // saber-resistant armor. Minion groups are mass, not duelists.
@@ -1540,6 +1601,29 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     // The aim is spent on this strike (D-171); a redirect is not that strike.
     if (striker === 'A' && aOut.aim && !redirectStrike) aOut = { ...aOut, aim: null };
     else if (striker === 'B' && bOut.aim) bOut = { ...bOut, aim: null };
+    // An ordinary vibroblade's strike parried by a lightsaber is cut through too (m9-mandalorian-kit 3).
+    if (!bladeCut && !redirectStrike && missed && ordinaryBladeInHand(atkF) && saberInHand(striker === 'A' ? B : A)) bladeCut = atkF.id;
+    if (bladeCut) {
+      if (bladeCut === A.id) aOut = loseBlade(aOut);
+      else bOut = loseBlade(bOut);
+      notes.push(`${bladeCut === A.id ? A.name : B.name}'s ${(bladeCut === A.id ? A : B).blade!.name} is cut through by the lightsaber: lost, back to the ${bladeCut === A.id ? aOut.weapon : bOut.weapon}`.replace(/blasterPistol|blasterRifle/, 'blaster').replace(/slugPistol|slugRifle|scatterGun/, 'slugthrower'));
+    }
+    // A slug at a lightsaber (m9-mandalorian-kit 5): blocked by the blade (no strike margin), or landed. A blocked one may spray at close range.
+    if (!redirectStrike && firesSlugs(atkF) && hasSaber(striker === 'A' ? B : A)) {
+      slugAt = band(margin) >= STRIKE_MIN_MARGIN ? 'landed' : 'blocked';
+      const dSide = striker === 'A' ? 'B' : 'A';
+      const defNow = dSide === 'A' ? aOut : bOut;
+      if (slugAt === 'blocked' && saberInHand(defNow) && !defNow.out) {
+        const sp = moltenSpray(defNow, B.band, rng, day);
+        rng = sp.rng;
+        if (sp.sprayed) {
+          sprayed = true;
+          if (dSide === 'A') aOut = sp.f;
+          else bOut = sp.f;
+          if (sp.note) notes.push(sp.note);
+        }
+      }
+    }
   }
 
   // Exertion for both (rolls §3), by the form's stamina multiplier (D-147).
@@ -1695,6 +1779,17 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     if (bNow && reads(A, B)) next = withSide({ ...next, a: growRead(next.a, B) }, 'B', growRead(bNow, A));
   }
   if (next.opponents.some((o) => o.id === B.id && o.aboveBar && o.out && o.yielded === 'withdrew') && !notes.some((n) => n.includes('withdraws:'))) notes.push(`${B.name} breaks off and gets away: the player cannot beat them, out of the fight`);
+  // Kinetic rounds (m9-mandalorian-kit 5): bolts deflected back are seen; whoever carries a slugthrower switches to it.
+  if (hit?.redirected) {
+    if (hit.by === 'A') {
+      const ops = next.opponents.map((o) => (o.kinetic && !o.out ? switchToKinetic(o) : o));
+      for (const o of ops) if (o !== next.opponents.find((x) => x.id === o.id)) notes.push(`${o.name} has seen the bolts sent back: switches to a slugthrower`);
+      next = { ...next, opponents: ops };
+    } else if (next.a.kinetic && !next.a.out) {
+      next = { ...next, a: switchToKinetic(next.a) };
+      notes.push(`${A.name} has seen the bolts sent back: switches to a slugthrower`);
+    }
+  }
   // Out of reach (D-721): a side presses forward but cannot strike from there; the track holds it at the strike until it reaches.
   const reachCap = !aCan && !redirecting && advAfter > STRIKE_AT;
   if (!aCan && !redirecting) advAfter = Math.min(advAfter, STRIKE_AT);
@@ -1725,6 +1820,9 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     surprise,
     ...(extras.step !== undefined ? { step: extras.step } : {}),
     ...(beskarMet ? { beskar: beskarMet } : {}),
+    ...(bladeCut ? { bladeLost: bladeCut } : {}),
+    ...(slugAt ? { slug: slugAt } : {}),
+    ...(sprayed ? { sprayed } : {}),
     ...(defendOnly ? { duringForce: true } : {}),
     ...(reachCap ? { reachCap: true } : {}),
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
@@ -1795,17 +1893,26 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
   let rangeHeld = false;
   const pcTactics = s.a.tactics ?? 0;
   const pcOutside = (s.a.forceResistance ?? 0) <= 0 && s.a.forceSense < FORCE_USER_MIN_LEVEL;
-  if (pcOutside && pcTactics >= RANGE_HOLD.tacticsFrom && !s.a.out) {
+  // Mandalorian doctrine (m9-mandalorian-kit 2): from close too, with no Tactics threshold, at the doctrine's bonus.
+  const pcDoctrine = s.a.doctrine === 'mandalorian' && pcOutside;
+  if (pcOutside && (pcTactics >= RANGE_HOLD.tacticsFrom || pcDoctrine) && !s.a.out) {
     for (const st of r.steps) {
-      if (st.id === 'pc' || st.picking || st.from === st.to || !RANGE_HOLD.bands.includes(st.from)) continue;
       const o = s.opponents.find((x) => x.id === st.id);
+      const byDoctrine = !!o && pcDoctrine && doctrinal(s.a, o);
+      if (st.id === 'pc' || st.picking || st.from === st.to || !(byDoctrine ? DOCTRINE.bands : RANGE_HOLD.bands).includes(st.from)) continue;
       if (!o || !(o.npcForce || (o.forceResistance ?? 0) > 0)) continue;
-      const cover = inCover(s.a, true, ctx, s) ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [];
+      if (!byDoctrine && pcTactics < RANGE_HOLD.tacticsFrom) continue;
+      const coverOn = inCover(s.a, true, ctx, s);
       let a: BasicRoll;
       let d: BasicRoll;
-      [a, rngHold] = basicRoll(rngHold, pcTactics, cover, [{ source: 'Tactics', value: pcTactics / 10 }]);
-      const lvl = fighterEffectiveLevel(o);
-      [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${o.name}'s fighting level`, value: lvl / 10 }]);
+      if (byDoctrine) {
+        const dr = doctrineRoll(rngHold, s.a, o, coverOn ? RANGE_HOLD.coverBonus : 0);
+        [a, d, rngHold] = [dr.a, dr.d, dr.rng];
+      } else {
+        [a, rngHold] = basicRoll(rngHold, pcTactics, coverOn ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [], [{ source: 'Tactics', value: pcTactics / 10 }]);
+        const lvl = fighterEffectiveLevel(o);
+        [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${o.name}'s fighting level`, value: lvl / 10 }]);
+      }
       if (a.total >= d.total && a.natural !== 'nat1') {
         r.bands[o.id] = st.from as Band;
         st.to = st.from;
@@ -1817,16 +1924,24 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
   }
   // Both directions (m9-overnight-followup 3): a non-Force foe with the Tactics for it holds a Force-user player closing from short or
   // medium range the same way (its Tactics, + cover, against the player's fighting level).
-  const pcStep = r.steps.find((x) => x.id === 'pc' && !x.picking && x.from !== x.to && RANGE_HOLD.bands.includes(x.from));
-  const holder = pcStep && t ? s.opponents.find((o) => o.id === t.id) : undefined;
-  if (pcStep && holder && !holder.out && !holder.knockedDown && (holder.tactics ?? 0) >= RANGE_HOLD.tacticsFrom && outsideForceFighter(holder) && !pcOutside) {
-    const cover = inCover(holder, false, ctx, s) ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [];
+  // Mandalorian doctrine (m9-mandalorian-kit 2): a doctrinal holder holds from close too, regulars and elites alike, at its bonus.
+  const holder0 = t ? s.opponents.find((o) => o.id === t.id) : undefined;
+  const npcDoctrine = !!holder0 && doctrinal(holder0, s.a);
+  const pcStep = r.steps.find((x) => x.id === 'pc' && !x.picking && x.from !== x.to && (npcDoctrine ? DOCTRINE.bands : RANGE_HOLD.bands).includes(x.from));
+  const holder = pcStep ? holder0 : undefined;
+  if (pcStep && holder && !holder.out && !holder.knockedDown && !holder.bound && ((holder.tactics ?? 0) >= RANGE_HOLD.tacticsFrom || npcDoctrine) && outsideForceFighter(holder) && !pcOutside) {
+    const coverOn = inCover(holder, false, ctx, s);
     const tac = holder.tactics ?? 0;
     let a: BasicRoll;
     let d: BasicRoll;
-    [a, rngHold] = basicRoll(rngHold, tac, cover, [{ source: 'Tactics', value: tac / 10 }]);
-    const lvl = fighterEffectiveLevel(s.a);
-    [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${s.a.name}'s fighting level`, value: lvl / 10 }]);
+    if (npcDoctrine) {
+      const dr = doctrineRoll(rngHold, holder, s.a, coverOn ? RANGE_HOLD.coverBonus : 0);
+      [a, d, rngHold] = [dr.a, dr.d, dr.rng];
+    } else {
+      [a, rngHold] = basicRoll(rngHold, tac, coverOn ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [], [{ source: 'Tactics', value: tac / 10 }]);
+      const lvl = fighterEffectiveLevel(s.a);
+      [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${s.a.name}'s fighting level`, value: lvl / 10 }]);
+    }
     if (a.total >= d.total && a.natural !== 'nat1') {
       const ownStep = new Set(r.steps.filter((x) => x.id !== 'pc').map((x) => x.id));
       for (const o of s.opponents) if (o.band === pcStep.from && !ownStep.has(o.id)) r.bands[o.id] = pcStep.from as Band;
@@ -1840,9 +1955,19 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
   // user closes into it, both directions: flying (the mean of Agility and Tactics) / 10 + the pack's thrust against the Force user's
   // fighting level. A skilled flyer (JETPACK_RECOVERY.skillFrom) always tries, others at AIRBORNE.unskilledChance. Out of blade reach it is
   // airborne, so a Push only ever softens as the recovery rules say (never cancelled, never against one that overpowers the thrust).
+  // Mandalorian doctrine (m9-mandalorian-kit 2): they back off when a Force user closes: on a lit jetpack the boost (as above), on foot back to
+  // the next cover on the doctrine's roll (Tactics + its bonus against the Force user's fighting level).
   const boost = (flyer: Fighter, closer: Fighter): boolean => {
     const jp = flyer.jetpack;
-    if (!jp?.lit || flyer.out || flyer.knockedDown || !outsideForceFighter(flyer) || outsideForceFighter(closer)) return false;
+    if (flyer.out || flyer.knockedDown || flyer.bound || !outsideForceFighter(flyer) || outsideForceFighter(closer)) return false;
+    const byDoctrine = doctrinal(flyer, closer);
+    if (!jp?.lit) {
+      if (!byDoctrine || !DOCTRINE.backOff) return false;
+      const dr = doctrineRoll(rngHold, flyer, closer, 0);
+      rngHold = dr.rng;
+      notes.push(dr.ok ? `${flyer.name} falls back to the next cover out of blade reach (Mandalorian doctrine) (${rollLine(dr.a)} vs ${rollLine(dr.d)})` : `${closer.name} gets inside before ${flyer.name} can fall back (${rollLine(dr.a)} vs ${rollLine(dr.d)})`);
+      return dr.ok;
+    }
     let u: number;
     [u, rngHold] = nextFloat(rngHold);
     if (u >= (flyingSkill(flyer) >= JETPACK_RECOVERY.skillFrom ? AIRBORNE.skilledChance : AIRBORNE.unskilledChance)) return false;
@@ -1916,6 +2041,12 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
       rng = c.rng;
       if (c.note) notes.push(c.note);
     }
+  }
+  // A vibroblade drawn in blade reach, the ranged weapon back out of it (m9-mandalorian-kit 3).
+  opponents = opponents.map((o) => (o.blade ? armForReach(o, o.band === 'engaged') : o));
+  if (a.blade) {
+    const tNow = t ? opponents.find((o) => o.id === t.id) : undefined;
+    a = armForReach(a, tNow?.band === 'engaged');
   }
   return { s: { ...s, a, opponents, rng, moveProgress: r.progress }, notes, freeStrikeBy: r.freeStrikeBy };
 }

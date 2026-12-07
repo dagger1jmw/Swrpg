@@ -4,6 +4,7 @@
 import type { HazardType } from './health.config';
 import type { MatchupSituation } from './formMatchups';
 import type { Band } from './bands.config';
+import type { CoverWeight } from './mundane.config';
 
 export const OBJECT_SIZES = ['small', 'medium', 'large'] as const;
 export type ObjectSize = (typeof OBJECT_SIZES)[number];
@@ -34,6 +35,11 @@ export interface TerrainTag {
   positionAttempt?: number;
   /** Ranged fighters here are behind cover: it blocks lightning and thrown objects (D-192). */
   cover?: boolean;
+  /**
+   * The cover's weight against a Push, by the objects' size (m9-mandalorian-kit 1, D-738; data/mundane.config COVER_PUSH): light, heavy or
+   * rooted. Cover with none set is heavy.
+   */
+  coverWeight?: CoverWeight;
   /** A Force-null bubble (ysalamiri, D-192): no Force use works. */
   forceNegation?: boolean;
   /** Difficult ground (m9-distances, D-721): a band step into or out of it takes two exchanges' movement (debris, ice, rubble). */
@@ -60,7 +66,7 @@ export const TERRAIN_TAGS: readonly TerrainTag[] = [
   { id: 'ledge', label: 'ledges and drops', position: 2, hazard: { chance: 0.04, severity: 2, type: 'fall' }, bands: ['medium'], obstacle: true },
   { id: 'floatingPlatforms', label: 'floating platforms', footing: -1, position: 2, hazard: { chance: 0.06, severity: 3, type: 'fall' }, bands: ['short', 'medium'], obstacle: true },
   { id: 'highGround', label: 'high ground', position: 2, bands: ['medium'] },
-  { id: 'cover', label: 'cover', position: 1, cover: true, bands: ['close', 'short'], obstacle: true },
+  { id: 'cover', label: 'cover', position: 1, cover: true, coverWeight: 'heavy', bands: ['close', 'short'], obstacle: true },
   { id: 'zeroGravity', label: 'zero gravity', situation: 'zeroGravity', footing: -1 },
   { id: 'looseRock', label: 'loose rock', objects: { size: 'small', supply: [3, 6] }, hazard: { chance: 0.02, severity: 1, type: 'fall' }, difficult: true },
   { id: 'debris', label: 'debris', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
@@ -68,7 +74,12 @@ export const TERRAIN_TAGS: readonly TerrainTag[] = [
   /** Ice fields, glaciers, Ilum's caves, Hoth (Jared, D-184): chunks of ice to throw. */
   { id: 'iceChunks', label: 'chunks of ice', objects: { size: 'medium', supply: [2, 5] }, difficult: true },
   { id: 'fallenTimber', label: 'fallen branches and logs', objects: { size: 'medium', supply: [2, 4] }, difficult: true },
-  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true, bands: ['close'], obstacle: true },
+  { id: 'crates', label: 'crates and containers', objects: { size: 'medium', supply: [2, 5] }, position: 1, cover: true, coverWeight: 'light', bands: ['close'], obstacle: true },
+  // Cover by weight (m9-mandalorian-kit 1, D-738; invented placement as the cover tag's): light (small crates, barrels, loose debris), heavy
+  // (large crates, stacked cargo, consoles), rooted (shipping containers, walls, pillars, bolted machinery, vehicles).
+  { id: 'lightCover', label: 'light cover (barrels, small crates)', objects: { size: 'small', supply: [2, 5] }, position: 1, cover: true, coverWeight: 'light', bands: ['close', 'short'], obstacle: true },
+  { id: 'heavyCover', label: 'heavy cover (large crates, stacked cargo, consoles)', position: 1, cover: true, coverWeight: 'heavy', bands: ['close', 'short'], obstacle: true },
+  { id: 'rootedCover', label: 'rooted cover (containers, pillars, walls, vehicles)', position: 1, cover: true, coverWeight: 'rooted', bands: ['close', 'short'], obstacle: true },
   { id: 'machinery', label: 'heavy machinery', objects: { size: 'large', supply: [1, 2] }, bands: ['close', 'short'], obstacle: true },
   /** Furniture and fittings in a building, a room, a station or a ship (m9-playtest8 item 3, D-719): chairs, benches, tables. Invented. */
   { id: 'furniture', label: 'furniture and fittings', objects: { size: 'medium', supply: [2, 4] }, bands: ['engaged', 'close', 'short'] },

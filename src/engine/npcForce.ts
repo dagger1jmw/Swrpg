@@ -457,6 +457,8 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
     if (!isRanged(f)) add(k.powers.speed ? 'speed' : 'jump', ACTION_WEIGHTS.close * (x.foeRanged ? 1.5 : 1), x.foeRanged ? 'closing on a shooter with the Force' : 'closing with the Force', reach || x.foeRanged);
     if (x.foeRanged && !f.defense?.shield) add('barrier', ACTION_WEIGHTS.barrier * 0.5, 'a barrier against the shooting', true);
   }
+  // Bound by a whipcord (m9-mandalorian-kit 4): only a Push or a pull on the cord's wielder frees it with the Force; else it cuts free.
+  if (f.bound) for (let i = cands.length - 1; i >= 0; i--) if (cands[i]!.power !== 'push' && cands[i]!.power !== 'pull') cands.splice(i, 1);
   if (!cands.length) return [null, rng];
   let p = closerOn ? Math.min(CLOSER_RELIANCE.max, k.reliance * CLOSER_RELIANCE.mult) : k.reliance * relianceAt(load);
   if (!closerOn && leaning) p = Math.min(SITH_VS_MUNDANE.maxReliance, p * (vsM === 'inquisitor' ? SITH_VS_MUNDANE.inquisitorMult : SITH_VS_MUNDANE.forceFirstMult));
@@ -487,7 +489,7 @@ const fighterIn = (s: DuelState, id: string): Fighter | undefined => (s.a.id ===
 const withState = (f: Fighter, st: Partial<NpcForceState>): Fighter => (f.npcForce ? { ...f, npcForce: { ...f.npcForce, state: { ...f.npcForce.state, ...st } } } : f);
 
 /** The outcomes that count as the foe stopping a power (brief C5: "a power the foe has resisted or blocked twice is used less"). */
-export const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune', 'interrupted']);
+export const BLOCKED: ReadonlySet<string> = new Set(['forceResisted', 'willResisted', 'deflected', 'shielded', 'shieldResisted', 'caught', 'cut', 'dodged', 'absorbed', 'forceImmune', 'immune', 'interrupted', 'coverHeld', 'coverShoved', 'immovable']);
 
 /** The closer's turn at the trigger (D): goes all in, and a Warrior or Guardian shifts into its most aggressive known form. */
 function closerTurn(s: DuelState, side: SideId, f0: Fighter, notes: string[]): DuelState {

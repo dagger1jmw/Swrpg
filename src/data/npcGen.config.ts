@@ -236,6 +236,10 @@ export const MINION_KINDS: readonly MinionKind[] = [
   { id: 'trooper', label: 'line trooper', archetype: 'soldier', weapon: 'blasterRifle', armor: 'medium', grades: [0.1, 0.4, 0.35, 0.13, 0.02], coordination: 0.5, vitalityMult: 1, note: 'clones, Republic troopers, Imperial stormtroopers (Jared: 0.5)' },
   { id: 'eliteTrooper', label: 'elite trooper', archetype: 'soldier', weapon: 'blasterRifle', armor: 'heavy', grades: [0, 0.1, 0.4, 0.4, 0.1], coordination: 1, accuracy: 0.5, vitalityMult: 1, note: 'ARC troopers, commandos, Imperial special forces, Havoc Squad-type units (Jared: 1.0)' },
   { id: 'mandalorian', label: 'Mandalorian warrior', archetype: 'mandalorian', weapon: 'blasterPistol', armor: 'heavy', saberResistant: 'byEra', grades: [0, 0.05, 0.3, 0.45, 0.2], coordination: 1, accuracy: 0.5, vitalityMult: 1, note: 'heavy armor (beskar by era, else durasteel or duraplast) and the highest grades: the most dangerous minion kind (Jared: 1.0)' },
+  // Basilisk war droids (m9-mandalorian-kit 7, D-738; Jared): the Mandalorian war mounts of the Mandalorian Wars era, about 4,017 to 3,960 BBY
+  // (Timeline :176, Characters_04-05). A large armoured war droid with its own cannons (a heavy weapon), heavy armour, tough (x3), too heavy to
+  // Push (engine/mandoKit.ts). Each comes with its rider (BASILISK.rider), a separate target. Mandalorian grades and teamwork. Design default.
+  { id: 'basiliskWarDroid', label: 'Basilisk war droid', eras: [[-4017, -3959]], archetype: 'soldier', weapon: 'heavy', armor: 'heavy', grades: [0, 0.05, 0.3, 0.45, 0.2], coordination: 1, vitalityMult: 3, note: 'design default (D-738): the Mandalorian war mount, ridden; heavy cannons, heavy armour, three times the vitality of a warrior; too heavy to Push, but it can be crippled' },
   { id: 'superBattleDroid', label: 'B2 super battle droid', eras: [[-22, -18]], archetype: 'soldier', weapon: 'heavy', armor: 'heavy', grades: [0.3, 0.5, 0.2, 0, 0], coordination: 0, vitalityMult: 1.2, note: 'design default for Jared: B2s are tougher and better armed than B1s but still droid-brained (0)' },
   { id: 'droideka', label: 'droideka', eras: [[-32, -18]], archetype: 'soldier', weapon: 'heavy', armor: 'heavy', grades: [0.1, 0.4, 0.4, 0.1, 0], coordination: 0.5, vitalityMult: 1.5, note: 'design default for Jared: shielded rollers that work in pairs (0.5); no deflector shield model yet' },
   { id: 'beast', label: 'beast', archetype: 'civilian', weapon: 'melee', armor: 'light', grades: [0.3, 0.4, 0.2, 0.1, 0], coordination: 0, vitalityMult: 1.8, note: 'design default for Jared: predators and war beasts, no teamwork (0), tough hides' },
@@ -291,6 +295,7 @@ export const MINION_WEAPON_PROFILE: Readonly<Record<string, MinionWeaponProfile>
   trooper: { source: 'archetype' },
   eliteTrooper: { source: 'archetype' },
   mandalorian: { source: 'archetype' },
+  basiliskWarDroid: { source: 'archetype' },
   superBattleDroid: { source: 'archetype' },
   droideka: { source: 'archetype' },
   beast: { source: 'kind', skill: 'melee', share: 0.6 },
@@ -310,6 +315,8 @@ export const MINION_WEAPON_PROFILE: Readonly<Record<string, MinionWeaponProfile>
 /** The era-appropriate kind for a kind asked for outside its years (D-213): droids become war droids, troopers line troopers. */
 export const MINION_ERA_FALLBACK: Readonly<Record<string, string>> = {
   battleDroid: 'warDroid',
+  // Outside the Mandalorian Wars' years no Basilisks (m9-mandalorian-kit 7): Mandalorian warriors instead.
+  basiliskWarDroid: 'mandalorian',
   superBattleDroid: 'warDroid',
   droideka: 'warDroid',
   skytrooper: 'warDroid',

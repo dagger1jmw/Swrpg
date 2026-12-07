@@ -15,7 +15,7 @@ import { stubLightPhilosophy, STUB_PLAYER_SHATTERPOINT_PERCEPTION } from '../../
 import { TERRAIN_BY_ID } from '../../data/terrain';
 import { TERRAIN_HAZARD_EVERY } from '../../data/combat.config';
 import type { TerrainHazard } from '../../engine/terrainHazard';
-import { BLADE_COLORS, RANGED_WEAPONS, bladeColorFor, loadoutFor, mandalorianSlugthrower, weaponSkillKind, type Loadout } from '../../data/weapons';
+import { BLADE_COLORS, RANGED_WEAPONS, bladeColorFor, loadoutFor, weaponSkillKind, type Loadout } from '../../data/weapons';
 import { armorNameFromDescription, weaponFromDescription, weaponNameFromDescription } from '../../data/speciesWords';
 import type { WeaponKind } from '../../data/health.config';
 import type { MatchupSituation } from '../../data/formMatchups';
@@ -47,6 +47,7 @@ import { selectApplicationOpen, selectFirstUsePenalty, selectTechniqueStrength }
 import { marauderForm, npcForceKit, type NpcForceKit } from '../../engine/npcForce';
 import { RANK_CI, RANK_CI_DEFAULT } from '../../data/combat.config';
 import { minionMundane, npcMundane, playerMundane } from './mundane';
+import { BASILISK } from '../../data/mundane.config';
 
 /** Sentinels reach Force immunity earlier (D-716 D20; Wookieepedia: Sentinels specialize in Force resistance). */
 const SENTINELS: readonly string[] = ['jediSentinel'];
@@ -183,7 +184,7 @@ export function buildPlayerFighter(s: GameState, live = false): Fighter {
     ...styleFor(selectStyles(s), loadout.weapon, skillId, selectUsableLevel(s, 'melee')),
     ...(playerEdges ? { traits: playerEdges } : {}),
     // What the player can break a Force user's hold with, and a jetpack (m9-sith-vs-mundane 2b, 2c): from what they carry.
-    ...playerMundane(s),
+    ...playerMundane(s, selectPerformance(s, 'melee')),
   };
 }
 
@@ -268,11 +269,7 @@ export function buildNpcFighter(s: GameState, npcId: string, live = true): { fig
   if (archetype === 'mandalorian') {
     const beskar = canon?.armor ? canon.armor === 'beskar' : nextFloat(seedRng(`${gen.seed}:beskar`))[0] < beskarChanceAt(dateFromAbsDay(s.clock.now.day).year);
     loadout = { ...loadout, saberResistant: beskar };
-    // A slugthrower (D-200): the canon weapon, else a seeded roll by era.
-    const sr = seedRng(`${gen.seed}:slug`);
-    const [u1, sr2] = nextFloat(sr);
-    const slug = canon?.weapon ? null : mandalorianSlugthrower(dateFromAbsDay(s.clock.now.day).year, u1, nextFloat(sr2)[0]);
-    if (slug) loadout = { ...loadout, weapon: slug };
+    // A slugthrower is carried alongside the blaster now (m9-mandalorian-kit 5, D-738; was D-200's roll for one instead): npcMundane's kit.
   }
   if (canon?.weapon) loadout = { ...loadout, weapon: canon.weapon };
   // The weapon the description names (D-239): "amphistaff in hand" is a melee fighter, whatever the role's default.
@@ -313,7 +310,11 @@ export function buildNpcFighter(s: GameState, npcId: string, live = true): { fig
   // A Marauder fights in Juyo or Ataru (A7) when known near its best form.
   const mForm = kit?.temperament === 'marauder' && fighter.form ? marauderForm(kit.forms) : null;
   const formed = mForm && mForm !== fighter.form ? { form: mForm, skillId: mForm, level: levels[mForm] ?? fighter.level } : {};
-  return { fighter: { ...fighter, ...formed, ...npcMundane(archetype), ...(kit ? { npcForce: kit } : {}), ...(edges ? { traits: edges } : {}), ...(shield ? { cortosisShield: true } : {}), forceTraits: characterForceTraits(npc.speciesId, canon?.insideForce === true, canon?.ownForceTraits), speciesId: speciesTableId(npc.speciesId), ...(blade ? { bladeColor: blade } : {}), ...(weaponName ? { weaponName } : {}), ...(armorName ? { armorName } : {}), morale, subdue, ...(withdraw > 0 ? { withdraw } : {}) }, rank: gen.rank, archetype };
+  // A Mandalorian's kit (m9-mandalorian-kit, D-738): a canon (named) Mandalorian carries the elite's; the rest the regular's. A canon weapon
+  // that is already a slugthrower carries none beside it.
+  const mando = npcMundane(archetype, { melee: levels['melee'] ?? 0, elite: !!canon, seed: gen.seed });
+  if (canon?.weapon && !RANGED_WEAPONS.includes(canon.weapon)) delete mando.kinetic;
+  return { fighter: { ...fighter, ...formed, ...mando, ...(kit ? { npcForce: kit } : {}), ...(edges ? { traits: edges } : {}), ...(shield ? { cortosisShield: true } : {}), forceTraits: characterForceTraits(npc.speciesId, canon?.insideForce === true, canon?.ownForceTraits), speciesId: speciesTableId(npc.speciesId), ...(blade ? { bladeColor: blade } : {}), ...(weaponName ? { weaponName } : {}), ...(armorName ? { armorName } : {}), morale, subdue, ...(withdraw > 0 ? { withdraw } : {}) }, rank: gen.rank, archetype };
 }
 
 export function buildMinionFighter(s: GameState, kindId: string, grade: number, index: number, fightId: string, beskar = false, weapon: WeaponKind | null = null, number: number = index + 1): Fighter {
@@ -334,7 +335,7 @@ export function buildMinionFighter(s: GameState, kindId: string, grade: number, 
   // A droid kind dodges no better than it shoots (Jared, D-223; pass 2 balance row 7: a B1 dodged a thrown object at
   // +3.6 but shot at +1.4 - 3): its Agility is min(Agility, weapon level).
   const subdue = subdueFor({ archetype: kind.archetype, weapon: loadout.weapon, weaponName: weapon ? null : (kind.weaponName ?? null), forceChoke: levels['forceChoke'], forceLightning: levels['forceLightning'] });
-  return { ...f, ...minionMundane(kind.id), morale: moraleFor(kind.archetype, kind.id), subdue, ...(blade ? { bladeColor: blade } : {}), ...(kind.weaponName && !weapon ? { weaponName: kind.weaponName } : {}), ...(kind.armorName ? { armorName: kind.armorName } : {}), vitality: v, maxVitality: v, coordination: kind.coordination, ...(kind.accuracy ? { accuracy: kind.accuracy } : {}), ...(droid ? { forceTraits: speciesForceTraits('droid'), forceResistance: 0, agility: Math.min(f.agility, f.level) } : {}), ...(vong ? { forceTraits: speciesForceTraits('yuuzhanVong') } : {}), ...(HEAVY_MINION_KINDS.includes(kind.id) ? { bodySize: 'heavy' as const } : {}) };
+  return { ...f, ...minionMundane(kind.id, { melee: levels['melee'] ?? 0, seed: `${fightId}:${kindId}:${index}` }), morale: moraleFor(kind.archetype, kind.id), subdue, ...(blade ? { bladeColor: blade } : {}), ...(kind.weaponName && !weapon ? { weaponName: kind.weaponName } : {}), ...(kind.armorName ? { armorName: kind.armorName } : {}), vitality: v, maxVitality: v, coordination: kind.coordination, ...(kind.accuracy ? { accuracy: kind.accuracy } : {}), ...(droid ? { forceTraits: speciesForceTraits('droid'), forceResistance: 0, agility: Math.min(f.agility, f.level) } : {}), ...(vong ? { forceTraits: speciesForceTraits('yuuzhanVong') } : {}), ...(HEAVY_MINION_KINDS.includes(kind.id) ? { bodySize: 'heavy' as const } : {}), ...(kind.id === BASILISK.kind ? { immovable: true } : {}) };
 }
 
 /** The duel context from the terrain tags and stakes (rolls §5, D-144). */

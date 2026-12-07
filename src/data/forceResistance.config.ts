@@ -80,7 +80,7 @@ export const FORCE_NEGATING_CREATURES: Readonly<Record<string, { effect: 'bubble
 };
 
 /** Minion kinds that are droids (immune to the mind group, no Force resistance). */
-export const DROID_MINION_KINDS: readonly string[] = ['battleDroid', 'superBattleDroid', 'droideka', 'warDroid', 'skytrooper'];
+export const DROID_MINION_KINDS: readonly string[] = ['battleDroid', 'superBattleDroid', 'droideka', 'warDroid', 'skytrooper', 'basiliskWarDroid'];
 
 /**
  * Difficulty ratings (DC = 10 + rating / 10) for moving a mass by telekinesis: a body as a target (Push, grip) by build,
@@ -91,7 +91,7 @@ export type BodySize = (typeof BODY_SIZES)[number];
 export const BODY_DIFFICULTY: Readonly<Record<BodySize, number>> = { humanoid: 10, heavy: 30 };
 export const OBJECT_DIFFICULTY: Readonly<Record<ObjectSize, number>> = { small: 10, medium: 20, large: 50 };
 /** Minion kinds with a heavy build (harder to move). */
-export const HEAVY_MINION_KINDS: readonly string[] = ['superBattleDroid', 'droideka', 'beast'];
+export const HEAVY_MINION_KINDS: readonly string[] = ['superBattleDroid', 'droideka', 'beast', 'basiliskWarDroid'];
 /** Lightning has no mass to move: its difficulty is generating it (rating). */
 export const LIGHTNING_DIFFICULTY = 10;
 

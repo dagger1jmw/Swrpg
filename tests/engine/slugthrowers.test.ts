@@ -1,8 +1,9 @@
 // Slugthrowers (D-200; Legends): a saber blocks slugs but never redirects them; no vs-blaster matchup; rapid fire and
-// scatter shot give a saber defender -1; Mandalorians may carry them by era.
+// scatter shot give a saber defender -1; Mandalorians carry them alongside the blaster (D-738).
 import { describe, expect, it } from 'vitest';
 import { WEAPON_BASE } from '../../src/data/health.config';
-import { MANDALORIAN_SLUGTHROWERS, RANGED_WEAPONS, SLUGTHROWERS, mandalorianSlugthrower, slugthrowerShareAt, weaponSkillKind } from '../../src/data/weapons';
+import { RANGED_WEAPONS, SLUGTHROWERS, mandalorianKinetic, weaponSkillKind } from '../../src/data/weapons';
+import { KINETIC_CARRY } from '../../src/data/mundane.config';
 import { matchupFor, resolveExchange, startDuel, type Fighter } from '../../src/engine/duel';
 import { seedRng } from '../../src/engine/rng';
 import { forceUser, REAL } from '../support/duelSim';
@@ -44,14 +45,13 @@ describe('slugthrowers (D-200)', () => {
     expect(defenseMods('slugPistol')).toEqual([]);
     expect(defenseMods('blasterRifle')).toEqual([]);
   });
-  it('Mandalorians carry them by the era share', () => {
-    expect(slugthrowerShareAt(-3661)).toBe(0.15);
-    expect(slugthrowerShareAt(-22)).toBe(0.2);
-    expect(slugthrowerShareAt(10)).toBe(0.25);
-    expect(MANDALORIAN_SLUGTHROWERS.every((e) => e.share > 0 && e.share < 0.5)).toBe(true);
-    expect(mandalorianSlugthrower(-22, 0.5, 0)).toBeNull();
-    expect(mandalorianSlugthrower(-22, 0.1, 0.1)).toBe('slugPistol');
-    expect(mandalorianSlugthrower(-22, 0.1, 0.7)).toBe('slugRifle');
-    expect(mandalorianSlugthrower(-22, 0.1, 0.95)).toBe('scatterGun');
-  });
+  // m9-mandalorian-kit 5 (D-738): carried alongside the blaster, regulars some of the time and elites usually (was D-200's era share, instead).
+  it('Mandalorians carry one alongside the blaster: regulars some of the time, elites usually', () => {
+    expect(KINETIC_CARRY.regular).toBeGreaterThan(0);
+    expect(KINETIC_CARRY.elite).toBeGreaterThan(KINETIC_CARRY.regular);
+    expect(mandalorianKinetic(false, KINETIC_CARRY.regular + 0.01, 0)).toBeNull();
+    expect(mandalorianKinetic(true, KINETIC_CARRY.regular + 0.01, 0.1)).toBe('slugPistol');
+    expect(mandalorianKinetic(false, 0.01, 0.7)).toBe('slugRifle');
+    expect(mandalorianKinetic(true, 0.01, 0.95)).toBe('scatterGun');
+});
 });

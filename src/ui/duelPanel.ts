@@ -27,10 +27,11 @@ import { el } from './dom';
 import { npcForceStatus } from '../engine/npcForce';
 import { constraintLine, interruptChoices } from '../engine/forceHold';
 import { INTERRUPT_VALUE, JETPACK_MODELS } from '../data/mundane.config';
+import { whipcordReady } from '../engine/mandoKit';
 import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 
 /** Short failure reasons on the roll card (D-192). */
-const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber', absorbed: 'absorbed by Tutaminis', interrupted: 'the hold was broken' };
+const FORCE_OUTCOME_SHORT: Readonly<Record<ForceOutcome, string>> = { success: 'success', outOfRange: 'out of reach', skillTooLow: 'fell short', natural1: 'natural 1', dodged: 'dodged', cover: 'blocked by cover', forceResisted: 'resisted with the Force', willResisted: 'will held', deflected: 'caught by a lightsaber', immune: 'immune', forceInvisible: 'outside the Force', negated: 'Force-null bubble', forceImmune: 'immune (mastered Force resistance)', shielded: 'caught by a Force barrier', shieldResisted: 'held against it', caught: 'caught with the Force', cut: 'cut or parried by a lightsaber', absorbed: 'absorbed by Tutaminis', interrupted: 'the hold was broken', coverHeld: 'held by heavy cover', coverShoved: 'cover shoved aside', immovable: 'too heavy to Push' };
 
 /** One decimal, never "-0.0" (issue 20). */
 const f1 = (n: number): string => {
@@ -595,11 +596,14 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         const ready = areaMeansReady(d.a, tb);
         const charge = facing && (tb === undefined || tb === 'engaged') && areaMeansReady(d.a, 'engaged').some((m) => m === 'thermalDetonator' || m === 'fragGrenade');
         const beskarFoe = (d.a.weapon === 'lightsaber') && d.opponents.some((o) => !o.out && o.saberResistant);
-        if (!ready.length && !charge && !beskarFoe) return null;
+        // The whipcord (m9-mandalorian-kit 4): at a foe at close or short range.
+        const cord = facing ? whipcordReady(d.a, tb) : false;
+        if (!ready.length && !charge && !beskarFoe && !cord) return null;
         return el('div', { class: 'beat-row' }, [
           el('span', { class: 'hint', text: 'Tools' }),
           ...ready.map((m) => act(`${AREA_TEXT[m]}${d.a.interrupts?.left?.[m] !== undefined ? ` (${d.a.interrupts.left[m]} left)` : ''}`, { action: 'area', means: m }, 'small act', 'No lightsaber deflects it: the foe gets clear, raises a barrier, or rarely Pushes a thrown charge back')),
           charge ? act('Point-blank gambit', { action: 'gambit' }, 'small act warn', 'A last-ditch play: set off a charge between you; both take a heavy blast, yours at least as bad') : null,
+          cord ? act(`Whipcord (${d.a.whipcord} left)`, { action: 'whipcord' }, 'small act', 'Bind the arms of the foe for the next exchange: no attack, -3 to defend, until they cut or Push free') : null,
           beskarFoe ? toggle('Precision strikes', d.a.precision === true, p.busy, () => p.act({ kind: 'beat', label: 'Precision strikes', action: { action: 'precision' } as never }), 'Strike at the gaps in the beskar: no +4 for the armour, -2 on the strike (a setting)') : null,
         ]);
       })(),

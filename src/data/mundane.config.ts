@@ -92,7 +92,9 @@ export const MANDALORIAN_KIT = {
  * An elite fights this many fighting-level points above a matched regular (m9-overnight-followup 3, Jared: the elite level step, both
  * directions; invented, tuned): the measured Mandalorian elite type, the player's elite soldier and the NPC elite alike.
  */
-export const ELITE = { step: 8 as number };
+// m9-mandalorian-kit 9 (D-738): 4, was 8. The elite's vambraces and melee (brief 3) made it far stronger in blade reach; at 8 a Knight won
+// 58% against one elite (target 70-75) and 8% against two.
+export const ELITE = { step: 4 as number };
 export const KIT_COUNTS: Readonly<Record<string, Partial<Record<InterruptMeans, number>>>> = { mandalorian: MANDALORIAN_KIT.regular };
 
 /**
@@ -276,3 +278,67 @@ export const NPC_TOOLS = {
   groupAreaChance: 0 as number,
   order: ['thermalDetonator', 'rocket', 'flamethrower', 'fragGrenade'] as readonly AreaMeans[],
 } as const;
+
+// ---------------------------------------------------------------- m9-mandalorian-kit (Jared, 7 Dec 2026; D-738)
+// Lore basis: Mandalorians fight Jedi from range and with tools built for it; Jango Fett kept his distance from Obi-Wan on Kamino and bound
+// his wrists with a whipcord; only elites and named Mandalorians take on a Jedi in melee. Numbers marked "about" are the brief's starting
+// values, tuned within their ranges; the rest are invented.
+
+/** Cover's weight by the object's size, not its type (brief 1): light (small crates, barrels, loose debris), heavy (large crates, stacked cargo, consoles), rooted (shipping containers, walls, pillars, bolted machinery, vehicles). */
+export type CoverWeight = 'light' | 'heavy' | 'rooted';
+export const COVER_RANK: Readonly<Record<CoverWeight, number>> = { light: 0, heavy: 1, rooted: 2 };
+/**
+ * Cover against a Push (brief 1, the D-737 trial version kept for good): a Push meets the cover before the person behind it. Its power is the
+ * Push's level x its effort (FORCE_EFFORT: standard 1, heavy 2, all-out 3.5). Light cover is shoved aside under `driveFrom` (the cover is
+ * gone, the person stays), and from it is driven into the person behind: one band less than a direct Push, no knock-down, an impact one
+ * severity less. Heavy cover stops a Push under `heavyMoves`; rooted cover under `rootedMoves`; a Push that can move it drives it as light
+ * cover is driven (invented, the D-737 values). Both directions.
+ */
+export const COVER_PUSH = { driveFrom: 60, heavyMoves: 100, rootedMoves: 250 } as const;
+
+/**
+ * Mandalorian doctrine against a Force user (brief 2, both directions; the doctrine is Mandalorian only): they hold range at short and
+ * medium (`bands`, the holding-range roll's), regulars and elites alike (no Tactics threshold), at +`rangeBonus` (about 3); and they back off
+ * when a Force user closes into blade reach (`backOff`): on a lit jetpack the boost (AIRBORNE, as it was: a skilled flyer always, others
+ * half the time; tried and dropped: the doctrine always trying it, item 1's regular 14.6% against about 10), on foot back to the next cover
+ * on the same roll. They take the heaviest cover the place has out of blade reach where it has any (brief 1).
+ */
+export const DOCTRINE = { rangeBonus: 3 as number, bands: ['short', 'medium'] as readonly string[], backOff: true as boolean };
+
+/**
+ * Vibroblades (brief 3): standard Mandalorian kit; vibroswords rarer (too bulky for everyone; `swordShare`). A fighter whose primary weapon is
+ * ranged draws its blade in blade reach when its melee is at least as good as firing in melee (the blade's level at least the ranged
+ * level less `drawGap`, the -2 of firing in melee). An ordinary blade (neither cortosis nor beskar) meeting a lightsaber is cut through: its
+ * parry fails (`cutParry` on that defence, about a failed parry; invented -4) and the blade is lost; struck with and parried, it is lost too.
+ * Beskar gauntlets and vambraces (`guard`, elites and named Mandalorians) turn the saber: the parry holds and the blade is kept. Elites carry a
+ * beskar or cortosis blade at `eliteResistantShare`.
+ */
+export const VIBROBLADE = { drawGap: 20, cutParry: -4 as number, swordShare: 0.15, eliteResistantShare: 0.3 } as const;
+export type BladeMaterial = 'ordinary' | 'cortosis' | 'beskar';
+
+/**
+ * The whipcord (brief 4; Jango Fett on Kamino): a gauntlet's ranged entangle at short or close range. The roll: d20 + the thrower's fighting
+ * level / 10 against the target's d20 + fighting level / 10. A hit binds the target's arms (or saber arm) for the next exchange: no attack, and
+ * `bindDefence` (about -3) on its defence. The target frees itself by cutting the cord (that next action, with a lightsaber) or with the
+ * Force: a Push or a pull on the cord's wielder frees it at once. `uses` a fight (one or two). An NPC throws it at a Force user in reach at
+ * `chance` an exchange (invented), before an area weapon; with an ally still standing at `groupChance` (as NPC_TOOLS.groupAreaChance).
+ */
+export const WHIPCORD = { bands: ['close', 'short'] as readonly string[], bindDefence: -3 as number, uses: { regular: 1, elite: 2 }, chance: 0.35 as number, groupChance: 0 as number };
+
+/**
+ * Slugthrowers and kinetic rounds (brief 5): solid rounds cannot be deflected back. A lightsaber still blocks them at `blockDefence` (about
+ * -2; D-200's rapid-fire and scatter-shot -1 on top), and a blocked slug at engaged or close range turns to molten spray: a minor burn at
+ * `sprayChance` (invented). Mandalorians carry one alongside the blaster (regulars `carry.regular` of the time, elites `carry.elite`) and
+ * switch to it once they have seen a Force user deflect bolts back. Not Mandalorian-only: any fighter with one does the same.
+ */
+export const SLUG_BLOCK = { blockDefence: -2 as number, sprayChance: 0.25 as number, sprayBands: ['engaged', 'close'] as readonly string[] };
+// Tuned (m9-mandalorian-kit 9): regular 0.2 and elite 0.6 (first build 0.4 and 0.85: a Knight won 87% against one regular, 49% one elite).
+export const KINETIC_CARRY = { regular: 0.2 as number, elite: 0.6 as number };
+
+/**
+ * Basilisk war droids (brief 7; Mandalorian war mounts of the Mandalorian Wars, about 4,017 to 3,960 BBY): the minion kind
+ * basiliskWarDroid (data/npcGen.config) inside its years only. Each comes with its rider, a Mandalorian minion in its group: two targets. Too
+ * heavy to Push directly (as rooted cover: COVER_PUSH.rootedMoves), but it can be crippled (taken out as a minion is). A named Mandalorian in
+ * those years rides one into a fight at `mountChance` (invented, rare), seeded per fight.
+ */
+export const BASILISK = { kind: 'basiliskWarDroid', rider: 'mandalorian', mountChance: 0.1 as number, eras: [[-4017, -3959]] as readonly (readonly [number, number])[] };

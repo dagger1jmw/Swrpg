@@ -39,6 +39,7 @@ import { RAISED, TORN_THROUGH_SHARE, type ShieldPower, type ThreatKind } from '.
 import { TUTAMINIS } from '../data/npcForce.config';
 import { NON_FORCE_DODGES } from '../data/mundane.config';
 import { holdHarm, holdsOn, jetpackRecovery, startHold, type HoldEvent, type JetpackRecovery } from './forceHold';
+import { coverWeightAt, pushMovesImmovable, pushOnCover } from './mandoKit';
 import type { CiTrack } from './appliedExperience';
 
 /** The CI tracks as the log names them (m9-npc-force2 item 7g). */
@@ -105,7 +106,7 @@ const SHIELD_RAISE_LOAD: Partial<Record<ForceActionKind, number>> = { barrier: 0
 // ---------------------------------------------------------------- the contest (D-192)
 
 /** Why a Force use failed, as the engine decided it (the narrator explains failures only with these; D-192). */
-export type ForceOutcome = 'success' | 'outOfRange' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut' | 'absorbed' | 'interrupted';
+export type ForceOutcome = 'success' | 'outOfRange' | 'skillTooLow' | 'natural1' | 'dodged' | 'cover' | 'forceResisted' | 'willResisted' | 'deflected' | 'immune' | 'forceInvisible' | 'negated' | 'forceImmune' | 'shielded' | 'shieldResisted' | 'caught' | 'cut' | 'absorbed' | 'interrupted' | 'coverHeld' | 'coverShoved' | 'immovable';
 export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   success: 'succeeds',
   outOfRange: 'fails: out of reach (the target is too far away for it)',
@@ -126,6 +127,9 @@ export const FORCE_OUTCOME_TEXT: Record<ForceOutcome, string> = {
   cut: "fails: the target cut it apart or parried it with the lightsaber",
   absorbed: "fails: the target absorbed it with Tutaminis",
   interrupted: "fails: the hold was broken (the user's concentration broke)",
+  coverHeld: 'fails: the Push meets the cover first, too heavy for it to move',
+  coverShoved: 'fails: the Push shoves the light cover aside, and the target behind it is untouched',
+  immovable: 'fails: the target is too heavy to Push',
 };
 
 /** What a Force use reads from its target. Null target = an object or the user's own saber. */
@@ -675,7 +679,15 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
           return [sh.outcome, sh.rng];
         }
       : undefined;
+  // Cover against a Push (m9-mandalorian-kit 1, D-738; COVER_PUSH): the Push meets the cover before the person behind it, its power (level x
+  // effort) against the cover's weight. Stopped by heavy or rooted cover it cannot move; light cover under the drive power shoved aside;
+  // otherwise driven into the person (a lighter throw below). A Basilisk war droid is too heavy to Push directly, as rooted cover. Both ways.
+  const coverWeight = input.kind === 'push' && !area && tgt?.inCover && target.coverBand !== undefined && ctx.bandTerrain ? coverWeightAt(ctx.bandTerrain, s.coverBroken, target.coverBand) : null;
+  const onCover = coverWeight ? pushOnCover(input.level, input.effort, coverWeight) : null;
+  const immovable = (input.kind === 'push' || input.kind === 'pull') && target.immovable === true && !pushMovesImmovable(input.level, input.effort);
   if (outOfReach) contest = { ...contest, outcome: 'outOfRange' };
+  else if (!misfire && !collapse && onCover && onCover.result !== 'driven') contest = { ...contest, outcome: onCover.result === 'stopped' ? 'coverHeld' : 'coverShoved' };
+  else if (!misfire && !collapse && immovable) contest = { ...contest, outcome: 'immovable' };
   else if (!misfire && !collapse && shieldKind) [contest, rng] = shieldActionContest(rng, input, user, target, ctx);
   else if (!misfire && !collapse) {
     // The saber throw's first roll is control: difficulty only (its strikes are rolled per target below).
@@ -698,7 +710,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   let success = contest.success;
   const tornShare = shieldOut === 'tornThrough' ? TORN_THROUGH_SHARE : 1;
   // Backlash mental load goes onto the user's mental meter (health §2 via forceMeter.ts; D-194).
-  let updatedUser: Fighter = { ...user, meters: { ...user.meters, f: fl.meters.f, p: user.meters.p + EXERTION_PER_EXCHANGE, ...(user.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: user.out || collapse, ...(charge && user.defense && !outOfReach && !ctx.forceNegated ? { defense: { ...user.defense, charged: 0 } } : {}) };
+  let updatedUser: Fighter = { ...(user.bound && (input.kind === 'push' || input.kind === 'pull') ? (({ bound: _b, ...rest }) => rest)(user) : user), meters: { ...user.meters, f: fl.meters.f, p: user.meters.p + EXERTION_PER_EXCHANGE, ...(user.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: user.out || collapse, ...(charge && user.defense && !outOfReach && !ctx.forceNegated ? { defense: { ...user.defense, charged: 0 } } : {}) };
   const tutaminis: TutaminisEvent | null = tutPre ? (tutPre as NonNullable<typeof tutPre>).event : null;
   let updatedTarget: Fighter = shieldedTarget ?? (tutPre ? (tutPre as NonNullable<typeof tutPre>).f : target);
   let damage: ForceActionRecord['damage'] = null;
@@ -808,13 +820,25 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         // A lit jetpack in the air (m9-sith-vs-mundane 2c): a skilled flyer rides it out one band less, not knocked down, no impact.
         const by0 = pushBands(input.effort);
         [jetpack, rng] = jetpackRecovery(rng, updatedTarget, false, ci.effectiveLevel, input.effort, input.level);
-        const by = jetpack.success ? by0 - 1 : by0;
+        // Cover driven into the person behind it (m9-mandalorian-kit 1): one band less, no knock-down, an impact one severity less.
+        const driven = onCover?.result === 'driven';
+        const by = (jetpack.success ? by0 - 1 : by0) - (driven ? 1 : 0);
         const fromBand = updatedTarget.band;
         if (by > 0) updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(fromBand, input.kind === 'push' ? by : -by) };
         thrownBands = { from: fromBand, to: updatedTarget.band! };
+        if (driven) {
+          const sev = by0 >= PUSH_BANDS.strong && !jetpack.success ? landingSeverity(input.level, false) - 1 : 0;
+          if (sev >= 1) {
+            const h0 = hazardDamage('impact', sev as 1 | 2 | 3);
+            const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
+            rng = h.rng;
+            damage = h.damage;
+            updatedTarget = h.f;
+          }
+        }
         // A strong Push's foe lands hard (m9-distances2, D-722): knocked down, and an impact that grows with the user's strength, one
         // severity worse into an obstacle in its path.
-        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
+        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success && !driven) {
           landedOn = obstacleInPath(ctx.bandTerrain, fromBand, updatedTarget.band!);
           const h0 = hazardDamage('impact', landingSeverity(input.level, landedOn !== null));
           const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
@@ -860,11 +884,23 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         const by0 = pushBands(input.effort);
         // The player's lit jetpack (m9-sith-vs-mundane 2c), as an NPC's above.
         [jetpack, rng] = jetpackRecovery(rng, updatedTarget, true, ci.effectiveLevel, input.effort, input.level);
-        const by = jetpack.success ? by0 - 1 : by0;
+        // The player's cover driven into them (m9-mandalorian-kit 1), as an NPC's above.
+        const driven = onCover?.result === 'driven';
+        const by = (jetpack.success ? by0 - 1 : by0) - (driven ? 1 : 0);
         const userFrom = updatedUser.band;
         if (by > 0) updatedUser = { ...updatedUser, band: stepBand(updatedUser.band, input.kind === 'push' ? by : -by) };
         thrownBands = { from: userFrom, to: updatedUser.band! };
-        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
+        if (driven) {
+          const sev = by0 >= PUSH_BANDS.strong && !jetpack.success ? landingSeverity(input.level, false) - 1 : 0;
+          if (sev >= 1) {
+            const h0 = hazardDamage('impact', sev as 1 | 2 | 3);
+            const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
+            rng = h.rng;
+            damage = h.damage;
+            updatedTarget = { ...leavesPlace(h.f) };
+          } else updatedTarget = leavesPlace(updatedTarget);
+        }
+        if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success && !driven) {
           const h0 = hazardDamage('impact', landingSeverity(input.level, false));
           const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
           rng = h.rng;
@@ -968,7 +1004,8 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   }
   // Cover broken by a throw or a blast (D-192 as amended by D-721): a throw stopped by the cover, or a Push landing on a foe behind it,
   // smashes the cover at that band.
-  const coverHit = input.side === 'A' && ctx.bandTerrain && target.coverBand !== undefined && tgt?.inCover && (contest.outcome === 'cover' || (success && input.kind === 'push')) ? target.coverBand : null;
+  // m9-mandalorian-kit 1: a Push stopped by heavy or rooted cover leaves it standing; light cover shoved aside or cover driven is gone (both ways).
+  const coverHit = ctx.bandTerrain && target.coverBand !== undefined && tgt?.inCover && ((input.side === 'A' && contest.outcome === 'cover') || contest.outcome === 'coverShoved' || (success && input.kind === 'push' && (input.side === 'A' || onCover?.result === 'driven'))) ? target.coverBand : null;
   if (coverHit) s = { ...s, coverBroken: [...new Set([...(s.coverBroken ?? []), coverHit])] as Band[] };
   // The hold (m9-sith-vs-mundane 2b): a landed choke or lightning on a non-Force fighter is held, exchange after exchange, until broken.
   // A choke's first exchange is this action (an opening as before) and its first harm; lightning's first harm is the hit above.
@@ -1041,7 +1078,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   const bowlLine = bowled.length
     ? `; ${target.name} bowls into ${bowled.map((b) => nameOf(b.id)).join(' and ')}: ${bowled.map((b) => `${nameOf(b.id)} ${b.held ?? `${b.damage?.severity ? woundHitText(b.damage.severity, b.damage.part, b.damage.vitalityLost) : windedText(b.damage?.vitalityLost ?? 0)}${s.opponents.find((o) => o.id === b.id)?.out ? '' : ', knocked down (loses the next attack)'}`}`).join('; ')}`
     : '';
-  const coverLine = coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
+  const coverLine = onCover ? `; the Push meets ${target.name}'s ${coverWeight} cover first (power ${onCover.power.toFixed(0)}): ${onCover.result === 'stopped' ? 'it holds' : onCover.result === 'shoved' ? 'shoved aside, the person behind it untouched' : `driven into ${target.name} (a lighter throw, no knock-down)`}${coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is gone` : ''}` : coverHit ? `; the cover at ${BAND_TEXT[coverHit]} is smashed` : '';
   const victimName = input.side === 'A' ? target.name : s0.a.name;
   const holdLine = holdNow
     ? `; ${input.kind === 'choke' ? 'the choke takes hold' : 'the lightning holds'} on ${victimName} (no Force to resist it: held each exchange until broken, by Willpower and a weapon, a partner's attack, or what the user protects)${input.kind === 'choke' && damage ? `: ${damage.severity ? woundHitText(damage.severity, damage.part, damage.vitalityLost) : windedText(damage.vitalityLost)}` : ''}${updatedTarget.out ? `; ${victimName} is out of the fight` : ''}`

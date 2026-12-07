@@ -13,9 +13,9 @@ import { afterBout, newSession, runSession, sessionOutcome, type SparSessionStat
 import { roundStats } from '../../engine/tournamentStats';
 import { hazardOnAll, rollBoutHazards } from '../../engine/terrainHazard';
 import { BODY_PARTS, EFFORT_INPUTS, normalizeEffort, WEAPON_KINDS, type BodyPart, type EffortInput, type HazardType, type WeaponKind } from '../../data/health.config';
-import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindPlausible, minionKindPlural } from '../../data/npcGen.config';
+import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindInEra, minionKindPlausible, minionKindPlural } from '../../data/npcGen.config';
 import { dateFromAbsDay, toAbsSecond } from '../../engine/calendar';
-import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
+import { WEAPON_NAMES } from '../../data/weapons';
 import { COMBAT_STAKES, type CombatOutcome, type CombatStakes } from '../../data/progression.config';
 import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.config';
 import { FORM_IDS, SKILL_BY_ID } from '../../data/skills';
@@ -25,6 +25,7 @@ import { groupAsMinions, isGroupNpc } from './groups';
 import { ciTargetOf, FORCE_ACTION_ABILITY, forceShareText, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
 import { beatAfter, cannotDuel, cannotStandText, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
+import { whipcordAttack, whipcordReady } from '../../engine/mandoKit';
 import { MOVE_KINDS, MOVE_VIA, type MoveKind, type MoveVia } from '../../data/bands.config';
 import { rollMinionGrade } from '../../engine/npcGen';
 import { basicRoll } from '../../engine/rolls';
@@ -45,7 +46,7 @@ import { fightConstraint, partnerOf } from './mundane';
 import { areaAttack, areaMeansReady, outsideForce, pointBlankGambit } from '../../engine/mundaneTools';
 import type { AreaMeans } from '../../data/mundane.config';
 import { exploitConstraint } from '../../engine/forceHold';
-import { INTERRUPT_MEANS, PARTNER, type InterruptMeans } from '../../data/mundane.config';
+import { BASILISK, INTERRUPT_MEANS, PARTNER, type InterruptMeans } from '../../data/mundane.config';
 import { stopAt as npcStopAt } from '../../engine/npcForce';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
 import { holdAgainst } from '../../engine/who';
@@ -106,6 +107,20 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     if (!selectNpc(s, id)!.gen) emit.push({ type: 'npcGenerated', npcRef: id });
   }
   const year = dateFromAbsDay(s.clock.now.day).year;
+  // A named Mandalorian rides a Basilisk war droid into the fight, rarely, in the Mandalorian Wars' years (m9-mandalorian-kit 7, D-738):
+  // seeded per fight and rider, so the campaign's dice do not move. The droid is its own target.
+  if (spec.stakes !== 'spar' && minionKindInEra(BASILISK.kind, year)) {
+    for (const id of spec.opponentRefs) {
+      const o = opponents.find((x) => x.id === id);
+      if (!o || o.doctrine !== 'mandalorian' || o.engagedElsewhere) continue;
+      if (nextFloat(seedRng(`basilisk:${s.meta.campaignId}:${fightId}:${id}`))[0] >= BASILISK.mountChance) continue;
+      const [grade] = rollMinionGrade(seedRng(`basilisk-grade:${fightId}:${id}`), BASILISK.kind);
+      const droid = buildMinionFighter(s, BASILISK.kind, grade, opponents.length, fightId, false, null, opponents.filter((x) => meta[x.id]?.minionKind === BASILISK.kind).length + 1);
+      opponents.push({ ...droid, name: `${o.name}'s ${droid.name}`, intent: strikeIntentFor('soldier', spec.stakes, false, null) });
+      meta[droid.id] = { npcId: null, minionKind: BASILISK.kind, rank: null };
+      notes.push(`${o.name} rides a Basilisk war droid into the fight: the droid is its own target`);
+    }
+  }
   for (const [gi, g] of spec.minionGroups.entries()) {
     // Minion kinds are era-gated (D-213): a kind asked for outside its years becomes its era's kind.
     const era0 = minionKindForYear(MINION_KIND_IDS.includes(g.kind) ? g.kind : 'trooper', year);
@@ -124,23 +139,21 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
         [u, rng] = nextFloat(rng);
         beskar = u < beskarChanceAt(dateFromAbsDay(s.clock.now.day).year);
       }
-      // Mandalorians may carry a slugthrower, by era (D-200).
-      let slug: ReturnType<typeof mandalorianSlugthrower> = null;
-      if (kind === 'mandalorian') {
-        let u1: number;
-        let u2: number;
-        [u1, rng] = nextFloat(rng);
-        [u2, rng] = nextFloat(rng);
-        slug = mandalorianSlugthrower(dateFromAbsDay(s.clock.now.day).year, u1, u2);
-      }
+      // A Mandalorian's slugthrower is carried alongside the blaster (m9-mandalorian-kit 5, D-738): the minion's kit, seeded by its id.
       // Numbered within its kind (pass 2: "B1 battle droid 2" was the first droid, after the duelist).
       const number = opponents.filter((o) => meta[o.id]?.minionKind === kind).length + 1;
       // A dev /fight weapon for the group (D-215) overrides the kind's weapon and the Mandalorian slugthrower roll.
-      const f = buildMinionFighter(s, kind, grade, opponents.length, fightId, beskar, g.weapon ?? slug, number);
+      const f = buildMinionFighter(s, kind, grade, opponents.length, fightId, beskar, g.weapon ?? null, number);
       // A minion strikes with its kind's archetype's intent (D-260); a group sent to take the player alive captures
       // when its loadout can subdue (D-262).
       opponents.push({ ...f, group: `g${gi}`, intent: strikeIntentFor(MINION_KINDS.find((k) => k.id === kind)?.archetype ?? 'soldier', spec.stakes, g.wantAlive === true, f.subdue ?? null) });
       meta[f.id] = { npcId: null, minionKind: kind, rank: null };
+      // A Basilisk war droid comes with its rider (m9-mandalorian-kit 7, D-738): a Mandalorian minion of the same grade, a separate target.
+      if (kind === BASILISK.kind) {
+        const rider = buildMinionFighter(s, BASILISK.rider, grade, opponents.length, fightId, beskar, null, opponents.filter((o) => meta[o.id]?.minionKind === BASILISK.rider).length + 1);
+        opponents.push({ ...rider, name: `${rider.name} (riding ${f.name})`, group: `g${gi}`, intent: strikeIntentFor('mandalorian', spec.stakes, g.wantAlive === true, rider.subdue ?? null) });
+        meta[rider.id] = { npcId: null, minionKind: BASILISK.rider, rank: null };
+      }
     }
   }
   // A spar's stakes: the session's story-event choice (D-172; academy stakes only on the Sith path), else the default.
@@ -938,7 +951,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         // posture / clarify: natural combat words read from the player's text, or a question back when none (D-179).
         // A stance is a setting, not an action (D-182): stanceSet, outside the turn.
         // acceptTruce: the player accepts the narrator's truce offer (D-181). target: a setting now (targetSet, D-182).
-        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move', 'interrupt', 'exploit', 'area', 'gambit', 'precision']),
+        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move', 'interrupt', 'exploit', 'area', 'gambit', 'precision', 'whipcord']),
         /** interrupt (m9-sith-vs-mundane 6): the means the held player breaks the Force user's concentration with this exchange. */
         means: z.enum(INTERRUPT_MEANS).optional(),
         /** move (m9-distances, D-721): close one band on the target, back off one from everyone, or hold; by foot, Force Speed or Force Jump. */
@@ -1044,6 +1057,21 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           const on = duel.a.precision !== true;
           const d2 = { ...duel, a: { ...duel.a, precision: on } };
           return { slice: { ...slice, active: { ...active, duel: d2 } }, notes: [on ? 'precision strikes at the gaps in the armour: no beskar bonus to beat, -2 on the strike' : 'ordinary strikes'] };
+        }
+        // Bound by a whipcord (m9-mandalorian-kit 4): only a Push or a pull on the cord's wielder frees the player with the Force.
+        if (duel.a.bound && action === 'force') {
+          const fk = (e['force'] as { kind?: string } | undefined)?.kind;
+          if (fk !== 'push' && fk !== 'pull') return { reject: 'your arms are bound by a whipcord: cut free (fight on), or Push or pull its wielder' };
+        }
+        // The whipcord (m9-mandalorian-kit 4): a ranged entangle at short or close range; the cord is the exchange.
+        if (action === 'whipcord') {
+          const t0 = duel.opponents[duel.target] ?? null;
+          if (!whipcordReady(duel.a, t0?.band)) return { reject: (duel.a.whipcord ?? 0) > 0 ? 'the whipcord reaches only a foe at close or short range' : 'no whipcord left' };
+          duel = whipcordAttack(duel, 'A').s;
+          const last = duel.log[duel.log.length - 1];
+          if (last) notes.push(...last.notes);
+          const settledW = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
+          return { slice: settledW.slice, emit: settledW.emit, notes: settledW.notes, rng: settledW.rng };
         }
         if (action === 'area' || action === 'gambit') {
           const t0 = duel.opponents[duel.target] ?? null;

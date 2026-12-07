@@ -17,7 +17,10 @@ import { runFight, type Pattern } from '../support/fightHarness';
 import { TEST_START_DATE } from '../support/dates';
 import * as MUNDANE from '../../src/data/mundane.config';
 import { MANDALORIAN_KIT } from '../../src/data/mundane.config';
-import { PARTNER } from '../../src/data/mundane.config';
+import { PARTNER, VIBROBLADE, WHIPCORD } from '../../src/data/mundane.config';
+import { mandalorianKinetic } from '../../src/data/weapons';
+import { kitDraws } from '../../src/features/combat/mundane';
+import { whipcordReady } from '../../src/engine/mandoKit';
 
 // Exploring values (tuning only): TUNE='{"AREA_ATTACK.severity.fragGrenade":2,"BESKAR.defence":5}' sets config values for this run.
 for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') as Record<string, unknown>)) {
@@ -28,14 +31,22 @@ for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') a
 }
 
 const N = Number(process.env['N'] ?? 20);
+/**
+ * The measured elite type's Melee against its fighting level (m9-mandalorian-kit 9; a measure kit value, as its Tactics 75): 8 below. Trained
+ * in the blade, but the blaster is its weapon; at its full level a Knight won 58% against one (target 70-75), at 20 below 94%.
+ */
+const ELITE_MELEE = -8;
+// The place (m9-mandalorian-kit): open ground by default; PLACE=heavy (the cover tag) or light (crates).
+const TERRAIN = ({ open: ['flatFloor'], heavy: ['cover'], light: ['crates'] } as Record<string, string[]>)[process.env['PLACE'] ?? 'open']!;
+const KIND_LIST = process.env['KINDS']?.split(',');
 const TOOLS = process.env['TOOLS'] !== 'off';
 
-interface Kind { id: string; label: string; step?: boolean; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean }
+interface Kind { id: string; label: string; step?: boolean; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean; mando?: 'regular' | 'elite' }
 const KINDS: Kind[] = [
   { id: 'ordinary', label: 'ordinary soldier (low Tactics, no area weapons)', tactics: 25, armor: 'medium', beskar: false, means: [], counts: {}, jetpack: false },
   { id: 'veteran', label: 'veteran (good kit, area weapons, Tactics 60)', tactics: 60, armor: 'heavy', beskar: false, means: ['thermalDetonator', 'fragGrenade'], counts: { thermalDetonator: 2, fragGrenade: 2 }, jetpack: false },
-  { id: 'mando', label: 'regular Mandalorian (Mandalorian kit, Tactics 45)', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.regular }, jetpack: true },
-  { id: 'elite', step: true, label: 'Mandalorian elite (full kit, Tactics 75)', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.elite }, jetpack: true },
+  { id: 'mando', label: 'regular Mandalorian (Mandalorian kit, Tactics 45)', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.regular }, jetpack: true, mando: 'regular' },
+  { id: 'elite', step: true, label: 'Mandalorian elite (full kit, Tactics 75)', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.elite }, jetpack: true, mando: 'elite' },
 ];
 const FOES: { id: string; label: string; role: string; faction: string; archetype?: string; age: number; gap: number | null }[] = [
   { id: 'acolyte', label: 'Sith acolyte (its own level)', role: 'sithAcolyte', faction: 'sithEmpire', age: 18, gap: null },
@@ -61,10 +72,18 @@ function addFoe(base: GameState, f: (typeof FOES)[number], j: number, level: num
   return { s, id };
 }
 
-const kitted = (k: Kind, partner: boolean, level: number) => (d: DuelState): DuelState => {
+const kitted = (k: Kind, partner: boolean, level: number, seed: string) => (d: DuelState): DuelState => {
   const up = k.step ? MUNDANE.ELITE.step : 0;
+  // The Mandalorian kit (m9-mandalorian-kit, both directions): the doctrine, a vibroblade at the matched level (an elite's vambraces and its
+  // beskar blade by share), a whipcord, a slugthrower by KINETIC_CARRY.
+  const u = kitDraws(seed);
+  const elite = k.mando === 'elite';
+  const kin = k.mando ? mandalorianKinetic(elite, u[2], u[3]) : null;
+  const material = elite && u[1] < VIBROBLADE.eliteResistantShare ? 'beskar' : 'ordinary';
+  const mando = k.mando ? { doctrine: 'mandalorian' as const, blade: { name: `${material === 'ordinary' ? '' : 'beskar '}vibroblade`, material, level: d.a.level + up + (elite ? Number(process.env['ELITE_MELEE'] ?? ELITE_MELEE) : 0) }, ...(elite ? { bladeGuard: true } : {}), whipcord: elite ? WHIPCORD.uses.elite : WHIPCORD.uses.regular, ...(kin ? { kinetic: kin } : {}) } : {};
   const a: Fighter = {
     ...d.a,
+    ...mando,
     level: d.a.level + up,
     tactics: k.tactics,
     armor: k.armor,
@@ -76,7 +95,7 @@ const kitted = (k: Kind, partner: boolean, level: number) => (d: DuelState): Due
   return { ...d, a };
 };
 
-const stats = { area: 0, areaHit: 0, areaClear: 0, areaBarrier: 0, areaTorn: 0, pushedBack: 0, gambit: 0, gambitOk: 0, gambitHurtPc: 0, rangeHeld: 0, rangeTried: 0, beskarHeld: 0, beskarHeldMiss: 0, precision: 0, precisionHit: 0, holds: 0, broken: 0, regripBlocked: 0 };
+const stats = { whipThrown: 0, whipBound: 0, slugBlocked: 0, slugLanded: 0, sprays: 0, bladesLost: 0, backOffs: 0, backOffFails: 0, pushHeld: 0, pushShoved: 0, pushDriven: 0, area: 0, areaHit: 0, areaClear: 0, areaBarrier: 0, areaTorn: 0, pushedBack: 0, gambit: 0, gambitOk: 0, gambitHurtPc: 0, rangeHeld: 0, rangeTried: 0, beskarHeld: 0, beskarHeldMiss: 0, precision: 0, precisionHit: 0, holds: 0, broken: 0, regripBlocked: 0 };
 
 /** The player with tools: break a hold first; a last-ditch gambit in blade reach when badly hurt; an area weapon every other turn when one reaches; else fight on. */
 const toolPattern: Pattern = (t, d) => {
@@ -86,6 +105,9 @@ const toolPattern: Pattern = (t, d) => {
   const hurt = d.a.vitality <= 0.35 * d.a.maxVitality;
   const charges = (['thermalDetonator', 'fragGrenade'] as const).some((m) => (d.a.interrupts?.left?.[m] ?? 0) > 0);
   if (TOOLS && hurt && charges && (band === undefined || band === 'engaged') && (d.a.tactics ?? 0) >= 45) return { action: 'gambit' };
+  // The whipcord (m9-mandalorian-kit 4), by the NPC's policy (WHIPCORD.chance, about one exchange in three, here every third turn; none with a
+  // partner beside it, as an NPC keeps fire on the Force user with an ally standing): at a Force user at close or short range.
+  if (TOOLS && t % 3 === 1 && !d.a.partner && whipcordReady(d.a, band) && !foe?.bound) return { action: 'whipcord' };
   if (TOOLS && t % 2 === 0 && d.a.interrupts) {
     const order = ['thermalDetonator', 'rocket', 'flamethrower', 'fragGrenade'] as const;
     for (const m of order) {
@@ -102,16 +124,16 @@ it('a soldier against Force users', async () => {
   const pcLevel = buildPlayerFighter(base).level;
   const rows: string[] = [`player fighting level ${pcLevel.toFixed(1)}; tools ${TOOLS ? 'on' : 'off'}; ${N} foes x 2 fights a row`, '| type | foe | alone win % | partner win % | alone: fights ending in escape |', '|---|---|---|---|---|'];
   const summary: string[] = ['| type | matched Knight-level foes, alone % | with a partner % |', '|---|---|---|'];
-  for (const k of KINDS) {
+  for (const k of KINDS.filter((x) => !KIND_LIST || KIND_LIST.includes(x.id))) {
     const matched = { alone: 0, partner: 0, n: 0 };
-    for (const f of FOES) {
+    for (const f of FOES.filter((x) => process.env['MATCHED'] !== '1' || x.gap === 0)) {
       const cell = (partner: boolean): { win: number; n: number } => {
         let win = 0;
         let n = 0;
         for (let j = 0; j < N; j++) {
           const { s, id } = addFoe(base, f, j, pcLevel);
           for (let rep = 0; rep < 2; rep++) {
-            const r = runFight(s, { opponentRefs: [id], stakes: 'lethal', setup: kitted(k, partner, pcLevel) }, toolPattern, `m2:${k.id}:${f.id}:${partner}:${j}:${rep}`, 300);
+            const r = runFight(s, { opponentRefs: [id], stakes: 'lethal', terrainTags: TERRAIN, setup: kitted(k, partner, pcLevel, `m2:${k.id}:${j}`) }, toolPattern, `m2:${k.id}:${f.id}:${partner}:${j}:${rep}`, 300);
             n++;
             if (r.outcome === 'won') win++;
             for (const rec of r.log) {
@@ -123,6 +145,20 @@ it('a soldier against Force users', async () => {
                 if (ar.result === 'barrier') stats.areaBarrier++;
                 if (ar.result === 'torn') stats.areaTorn++;
                 if (ar.result === 'pushedBack') stats.pushedBack++;
+              }
+              if (rec.whipcord?.by === 'A') {
+                stats.whipThrown++;
+                if (rec.whipcord.hit) stats.whipBound++;
+              }
+              if (rec.slug && rec.striker === 'A') stats[rec.slug === 'blocked' ? 'slugBlocked' : 'slugLanded']++;
+              if (rec.sprayed) stats.sprays++;
+              if (rec.bladeLost === 'pc') stats.bladesLost++;
+              if (rec.force?.side === 'B' && rec.force.outcome === 'coverHeld') stats.pushHeld++;
+              if (rec.force?.side === 'B' && rec.force.outcome === 'coverShoved') stats.pushShoved++;
+              if (rec.force?.side === 'B' && rec.notes[0]?.includes('driven into')) stats.pushDriven++;
+              for (const nt of rec.notes) {
+                if (/^Trooper falls back to the next cover/.test(nt)) stats.backOffs++;
+                if (/gets inside before Trooper can fall back/.test(nt)) stats.backOffFails++;
               }
               const g = (rec as { gambit?: { ok: boolean } }).gambit;
               if (g) {

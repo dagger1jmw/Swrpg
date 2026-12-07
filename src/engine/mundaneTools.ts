@@ -2,7 +2,8 @@
 // lightsaber deflects, and the point-blank gambit. Holding range and beskar are read in engine/duel.ts; re-gripping in engine/npcForce.ts.
 // Pure: the dice continue the duel's stream.
 import { CIRCUMSTANCE, EXCHANGE_SECONDS } from '../data/combat.config';
-import { AREA_ATTACK, AREA_TEXT, GAMBIT, NPC_TOOLS, SINGLE_USE_MEANS, type AreaMeans, type InterruptMeans } from '../data/mundane.config';
+import { AREA_ATTACK, AREA_TEXT, GAMBIT, NPC_TOOLS, SINGLE_USE_MEANS, WHIPCORD, type AreaMeans, type InterruptMeans } from '../data/mundane.config';
+import { whipcordAttack, whipcordReady } from './mandoKit';
 import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 import { harmByForce, type ForceActionRecord } from './combatForce';
 import { hazardDamage } from './damage';
@@ -219,24 +220,36 @@ export function pointBlankGambit(s0: DuelState, day: number, by: 'A' | 'B' = 'A'
 export function npcToolTurn(s0: DuelState, day: number, foeId: string): { s: DuelState; used: boolean } | null {
   const foe = s0.opponents.find((o) => o.id === foeId);
   if (!foe || foe.out || foe.knockedDown || foe.engagedElsewhere || s0.a.out || s0.hold) return null;
-  if (!outsideForce(foe) || outsideForce(s0.a) || !foe.interrupts) return null;
+  if (!outsideForce(foe) || outsideForce(s0.a)) return null;
+  // The whipcord first (m9-mandalorian-kit 4): at a Force user in its reach, not already bound, nor behind a raised shield; it kills no one,
+  // so a capture uses it too.
+  let rng0 = s0.rng;
+  // With an ally still standing it keeps fire on the Force user, as with the area weapons (WHIPCORD.groupChance).
+  const allyUp = s0.opponents.some((o) => o.id !== foe.id && !o.out && !o.engagedElsewhere);
+  if (whipcordReady(foe, foe.band) && !s0.a.bound && !s0.a.defense?.shield) {
+    let w: number;
+    [w, rng0] = nextFloat(rng0);
+    if (w < (allyUp ? WHIPCORD.groupChance : WHIPCORD.chance)) return { s: whipcordAttack({ ...s0, rng: rng0 }, 'B', foe.id).s, used: true };
+  }
+  const s1: DuelState = rng0 === s0.rng ? s0 : { ...s0, rng: rng0 };
+  if (!foe.interrupts) return s1 === s0 ? null : { s: s1, used: false };
   // Sent to take the player alive (D-262) or to disarm: no blast or charge that would kill them.
-  if (foe.intent === 'capture' || foe.intent === 'disarm') return null;
+  if (foe.intent === 'capture' || foe.intent === 'disarm') return s1 === s0 ? null : { s: s1, used: false };
   const inReach = foe.band === undefined || foe.band === 'engaged';
   const hurt = foe.vitality <= NPC_TOOLS.gambitHurt * foe.maxVitality;
   if (inReach && hurt && (foe.tactics ?? 0) >= NPC_TOOLS.gambitTacticsFrom && areaMeansReady(foe, 'engaged').some((m) => SINGLE_USE_MEANS.includes(m))) {
-    return { s: pointBlankGambit(s0, day, 'B', foe.id).s, used: true };
+    return { s: pointBlankGambit(s1, day, 'B', foe.id).s, used: true };
   }
   const ready = areaMeansReady(foe, foe.band);
-  if (!ready.length) return null;
+  if (!ready.length) return s1 === s0 ? null : { s: s1, used: false };
   // No blast into a barrier the player holds up (m9-overnight-followup 3): the charge is kept for when it is down; the blaster wears it.
-  if (NPC_TOOLS.holdForShield && s0.a.defense?.shield) return { s: s0, used: false };
-  const [u, rng] = nextFloat(s0.rng);
+  if (NPC_TOOLS.holdForShield && s0.a.defense?.shield) return { s: s1, used: false };
+  const [u, rng] = nextFloat(s1.rng);
   // With an ally still standing the soldier keeps fire on the Force user and uses its charges less often (m9-overnight-followup 3).
   const withAlly = s0.opponents.some((o) => o.id !== foe.id && !o.out && !o.engagedElsewhere);
-  if (u >= (withAlly ? NPC_TOOLS.groupAreaChance : NPC_TOOLS.areaChance)) return { s: { ...s0, rng }, used: false };
+  if (u >= (withAlly ? NPC_TOOLS.groupAreaChance : NPC_TOOLS.areaChance)) return { s: { ...s1, rng }, used: false };
   const means = NPC_TOOLS.order.find((m) => ready.includes(m)) ?? ready[0]!;
-  return { s: areaAttack({ ...s0, rng }, 'B', means, day, foe.id).s, used: true };
+  return { s: areaAttack({ ...s1, rng }, 'B', means, day, foe.id).s, used: true };
 }
 
 /** Whether a fighter is outside the Force (holding range and the area weapons' value read it). */
