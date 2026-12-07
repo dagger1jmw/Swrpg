@@ -41,6 +41,13 @@ export const HILT_DESIGN = {
   length: ['short', 'standard', 'long'] as const,
   emitter: ['plain', 'shrouded', 'crowned', 'forked'] as const,
 } as const;
+/**
+ * Rare and prestige hilt materials (m9-overnight 3.5; playtest 9d: an Initiate was offered cortosis-laced alloy and electrum): they need a
+ * Knight's rank or better (access through one's own standing). An Initiate or Padawan builds from the Temple's standard training materials.
+ */
+export const HILT_RARE_MATERIALS: readonly string[] = ['cortosis-laced alloy', 'electrum'];
+export const HILT_RARE_FROM_RANKS: readonly string[] = ['knight', 'master', 'lord', 'darth'];
+export const hiltMaterialsFor = (rank: string): readonly string[] => (HILT_RARE_FROM_RANKS.includes(rank) ? HILT_DESIGN.material : HILT_DESIGN.material.filter((m) => !HILT_RARE_MATERIALS.includes(m)));
 export type HiltDesign = { style: (typeof HILT_DESIGN.style)[number]; material: (typeof HILT_DESIGN.material)[number]; length: (typeof HILT_DESIGN.length)[number]; emitter: (typeof HILT_DESIGN.emitter)[number] };
 
 /** A curved hilt adds this to the Makashi level the duel reads (read as levels, not d20 points; to confirm). */

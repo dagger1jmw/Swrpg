@@ -3,7 +3,7 @@
 // selectors, sends player events back to the app.
 import { decayedExchanges, familiarityBonus, familiarityWord, styleName, type FamiliarityEntry } from '../engine/reads';
 import { CAVE_APPROACHES, selectAfterTrialsLine, selectCorpsEncounter, selectGathering, selectLastMasterReason, selectLastTemperNote, selectMasterStatusLine, selectTournamentOpen, selectTournamentRun } from '../features/padawanPath/selectors';
-import { CORPS_APPROACHES, HILT_DESIGN } from '../data/padawanPath.config';
+import { CORPS_APPROACHES, HILT_DESIGN, hiltMaterialsFor } from '../data/padawanPath.config';
 import { formPlanEditor } from './formPlanEditor';
 import { DEFAULT_FORM_PLAN, PADAWAN_PLAN_HOURS } from '../features/character/selectors';
 import type { ContextReport, SectionReport } from '../turn/context';
@@ -331,8 +331,10 @@ function ordersCard(p: SidePanelProps): HTMLElement[] {
     const hideButton = t !== 'initiate' && block !== null;
     // The block's reason as visible text (A9, D-599): a tablet never shows a hover tooltip.
     return el('div', {}, [
-      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed || hideButton ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => playTrial(`Attempt ${TRIALS[t].name}`, { type: 'trialAttempted', trial: t }, 90) } })]),
-      !rec?.passed && block ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
+      // While the build is under way, no Attempt (m9-overnight 3.4: pressing it was rejected): the hilt is designed below.
+      el('div', { class: 'kv' }, [el('span', { class: 'k', text: `${TRIALS[t].name}: ` }), `${status} `, rec?.passed || hideButton || between ? null : el('button', { text: 'Attempt', attrs: { ...(block || p.busy ? { disabled: 'true' } : {}), title: block ?? TRIALS[t].note }, on: { click: () => playTrial(`Attempt ${TRIALS[t].name}`, { type: 'trialAttempted', trial: t }, 90) } })]),
+      !rec?.passed && block && !between ? el('div', { class: 'hint', text: `Not yet: ${block}` }) : null,
+      between ? el('div', { class: 'hint', text: 'Next: design the hilt and build the lightsaber (below).' }) : null,
     ]);
   };
   const select = (label: string, list: typeof npcs, onPick: (id: string) => void): HTMLElement | null => {
@@ -801,7 +803,8 @@ function padawanPathRows(s: GameState, send: (e: GameEvent) => void, busy: boole
   if (g && (g.status === 'crystal' || g.status === 'rebuild' || g.status === 'trialBuild')) {
     const pick = (label: string, options: readonly string[]): HTMLSelectElement => el('select', { attrs: { 'aria-label': label } }, options.map((o) => el('option', { text: o, attrs: { value: o } }))) as HTMLSelectElement;
     const style = pick('Hilt style', HILT_DESIGN.style);
-    const material = pick('Material', HILT_DESIGN.material);
+    // Rare materials need rank (m9-overnight 3.5): an Initiate or Padawan has the Temple's standard training materials.
+    const material = pick('Material', hiltMaterialsFor(s.ranks.rank));
     const length = pick('Length', HILT_DESIGN.length);
     const emitter = pick('Emitter', HILT_DESIGN.emitter);
     rows.push(

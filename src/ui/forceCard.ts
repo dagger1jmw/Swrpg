@@ -50,15 +50,17 @@ export function techniquePracticeRows(s: GameState, send: (events: GameEvent[]) 
   const plan = Object.fromEntries(Object.entries(selectTechniquePlan(s)).filter(([id]) => !later.has(id)));
   const own = s.progression.techniquePlan && Object.keys(s.progression.techniquePlan).length > 0;
   const trainee = CURRICULUM_PHASE_OF_ROW[s.ranks.rank] !== undefined;
+  // Sith terms for a Sith (m9-overnight 3.2): an apprentice, the Academy.
+  const sith = s.character.path === 'sith';
   const words = Object.entries(plan).filter(([, w]) => w > 0).map(([id, w]) => `${TECHNIQUE_BY_ID.get(id)?.name ?? id} ${w}`).join(', ');
   const rows: HTMLElement[] = [
     el('div', { class: 'hint', text: `Technique practice (${own ? 'your plan' : 'the curriculum'}): ${words || 'none'}` }),
     // The curriculum's later techniques (m9-playtest8 item 16): named with the phase that teaches them.
-    ...(later.size ? [el('div', { class: 'hint', text: `Taught from Padawan: ${[...later].map((id) => TECHNIQUE_BY_ID.get(id)?.name ?? id).join(', ')}` })] : []),
+    ...(later.size ? [el('div', { class: 'hint', text: `Taught from ${sith ? 'apprentice' : 'Padawan'}: ${[...later].map((id) => TECHNIQUE_BY_ID.get(id)?.name ?? id).join(', ')}` })] : []),
     el('div', {
       class: 'hint',
       text: trainee
-        ? `The Order's Force blocks give ${Math.round(ORDER_TECHNIQUE_SHARE * 100)}% of their hours to these; a "Force technique practice" block gives all of its hours.`
+        ? `${sith ? "The Academy's" : "The Order's"} Force blocks give ${Math.round(ORDER_TECHNIQUE_SHARE * 100)}% of their hours to these; a "Force technique practice" block gives all of its hours.`
         : `Technique block: the first ${KNIGHT_TECHNIQUE_HOURS} h of each day's Force work also practises the techniques you know (x${KNOWN_PRACTICE_MULT} without a teacher). A "Force technique practice" block in the routine (or the Train list) gives all its hours; use in play adds 0.25 h a use.`,
     }),
   ];

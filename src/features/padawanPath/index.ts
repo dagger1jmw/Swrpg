@@ -4,7 +4,7 @@
 // panel (before the Reformation the selection day on the record), the master's choosing, an absent master's early choice and the
 // Service Corps encounter. Engine-owned: the narrator tells it and may log a temper moment, never changes it.
 import { z } from 'zod';
-import { CORPS_APPROACHES, CORPS_ENCOUNTER, EARLY_SELECTION, GATHERING, TEMPER_TRACK, TOURNAMENT, preRuusan, type JediType } from '../../data/padawanPath.config';
+import { CORPS_APPROACHES, CORPS_ENCOUNTER, EARLY_SELECTION, GATHERING, TEMPER_TRACK, TOURNAMENT, hiltMaterialsFor, preRuusan, type JediType } from '../../data/padawanPath.config';
 import { dateFromAbsDay, formatDate, fromAbsSecond } from '../../engine/calendar';
 import { CRYSTALS } from '../../data/crystals';
 import type { RngState } from '../../engine/rng';
@@ -173,6 +173,8 @@ export const padawanPathFeature: FeatureModule<PadawanPathSlice, GameState> = {
       handle: (slice, e, ctx): R => {
         const g = slice.gathering;
         const design = hiltDesignSchema.parse(e['design']);
+        // Rare materials need rank (m9-overnight 3.5): the Temple's standard training materials for an Initiate or Padawan.
+        if (!hiltMaterialsFor(ctx.state.ranks.rank).includes(design.material)) return { reject: `${design.material} is not to hand: a ${ctx.state.ranks.rank} builds from the standard training materials` };
         if (g.status === 'rebuild') return { slice: { ...slice, gathering: { ...g, design } }, notes: [`the new design waits for the rebuild on ${formatDate(g.rebuildDay ?? ctx.state.clock.now.day)}`] };
         if ((g.status !== 'crystal' && g.status !== 'trialBuild') || !g.crystalId) return { reject: 'there is no crystal waiting for a hilt' };
         const b = buildRoll(ctx.state, ctx.state.meta.rngState);

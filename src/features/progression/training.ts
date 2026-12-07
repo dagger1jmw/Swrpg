@@ -456,6 +456,12 @@ export interface TrainOption {
   why?: string;
 }
 
+/** An academy or the Temple (m9-overnight 3.1): Initiates or acolytes are always there to spar with. */
+const ACADEMY_PLACE = /\b(?:temple|academy|enclave|praxeum|training (?:yard|hall|grounds|salle))\b/i;
+export function atAcademy(s: GameState): boolean {
+  return selectLocationChain(s, selectCurrentLocationId(s)).some((l) => ACADEMY_PLACE.test(l.name) || l.aliases.some((x) => ACADEMY_PLACE.test(x)));
+}
+
 /** Places that keep instructors (the Temple, an academy, a training hall): a session there has a teacher at hand. */
 const INSTRUCTOR_PLACE = /temple|academy|enclave|praxeum|barracks|training/i;
 
@@ -510,12 +516,16 @@ export function selectTrainOptions(s: GameState): TrainOption[] {
     // A student's session (the Padawan's with the master) is not shown once the character has moved past the student ranks.
     const rankGate = a.unlock.find((u): u is Extract<Unlock, { kind: 'rank' }> => u.kind === 'rank');
     if (rankGate && rankGate.ranks.every((r) => STUDENT_RANKS.includes(r)) && !STUDENT_RANKS.includes(selectRank(s))) continue;
+    // An option that cannot apply is hidden (m9-overnight 3.2: "Teaching a Padawan (not now)" on a Sith acolyte): teaching needs a student
+    // of one's own; a Sith teaches an apprentice.
+    if (a.unlock.some((u) => u.kind === 'hasApprentice') && !s.ranks.apprenticeId) continue;
+    const name = path === 'sith' ? a.name.replace(/\ba Padawan\b/g, 'an apprentice').replace(/^Padawan\b/, 'Apprentice').replace(/\bPadawan\b/g, 'apprentice').replace(/\bthe Order\b/g, 'the Academy') : a.name;
     const plan = resolveTraining(s, { activityId: a.id, hours: 1, source });
-    if (plan.ok) out.push({ id: a.id, name: a.name, group: a.group, open: true });
+    if (plan.ok) out.push({ id: a.id, name, group: a.group, open: true });
     else {
       const raw = plan.reason.replace(new RegExp(`^${a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: is locked)?: `), '');
       const why = /is not known yet$/.test(raw) && power && SKILL_BY_ID.get(power)?.kind === 'forceAbility' ? 'needs a teacher who knows it' : raw;
-      out.push({ id: a.id, name: a.name, group: a.group, open: false, why });
+      out.push({ id: a.id, name, group: a.group, open: false, why });
     }
   }
   return out;
@@ -535,8 +545,13 @@ export function resolveTraining(initial: GameState, req: TrainingRequest): Train
   // The saber gate covers all of a Jedi Initiate's lightsaber training, free training included (D-459, D-460).
   if (Object.keys(prim).some((id) => SKILL_BY_ID.get(id)?.kind === 'form') && selectPath(s) === 'jedi' && selectRank(s) === 'initiate' && !saberGateOpen((id) => selectLevelExact(s, id)))
     return { ok: false, reason: `${a.name}: the Initiate saber classes are not open yet (basic Force Control and study first)` };
-  const source: TrainingSource | null =
-    req.source ?? (req.teacherId ? { kind: 'npc', id: req.teacherId } : req.partnerId ? { kind: 'partner', id: req.partnerId } : null);
+  // An academy always has students to spar with (m9-overnight 3.1; playtest 9d: "I challenge another acolyte in the training yard" was
+  // "locked: needs a training partner present"): a session that needs a partner, with none named, pairs with the peers there.
+  const needsPartner = a.unlock.some((u) => u.kind === 'partner');
+  const peersHere = needsPartner && !req.partnerId && (req.source === undefined || (req.source.kind !== 'partner' && req.source.kind !== 'peers' && req.source.kind !== 'record')) && atAcademy(s);
+  const source: TrainingSource | null = peersHere
+    ? { kind: 'peers' }
+    : (req.source ?? (req.teacherId ? { kind: 'npc', id: req.teacherId } : req.partnerId ? { kind: 'partner', id: req.partnerId } : null));
   const teacherId = source?.kind === 'npc' ? source.id : null;
   const partnerId = source?.kind === 'partner' ? source.id : req.source === undefined ? (req.partnerId ?? null) : null;
   const record = source?.kind === 'record' ? TRAINING_RECORD_BY_ID.get(source.id) : undefined;
