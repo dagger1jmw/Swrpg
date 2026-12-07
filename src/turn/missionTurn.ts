@@ -527,7 +527,14 @@ export function missionChoices(s: GameState): Choice[] {
       : null;
     // Invariant (m9-playtest5 item 2): an open stage always has a choice that can resolve it; only a fight or battle under way holds it.
     if (!st || (st.fightId && stageFightLive(s, st.fightId)) || st.battleFrom !== null) return out;
-    const withLapse = (cs: Choice[]): Choice[] => (lapse ? [...cs, lapse] : cs);
+    // Routine duty turned into something mid-skip (m9-overnight-followup 4): played through the stage's own choices, or resolved as duty.
+    const asDuty: Choice[] = MISSION_TYPES[m.type]?.incident && skipLeft >= 1
+      ? [
+          { label: `Resolve it as duty, then skip on (${skipLeft} day${skipLeft === 1 ? '' : 's'} left)`, intent: { actionType: 'other', missionApproach: 'asDuty' } },
+          { label: 'Resolve missions as duty for the rest of the skip', intent: { actionType: 'other', missionApproach: 'asDutyAlways' } },
+        ]
+      : [];
+    const withLapse = (cs: Choice[]): Choice[] => [...cs, ...asDuty, ...(lapse && !asDuty.length ? [lapse] : [])];
     if (st.kind === 'travel' && st.world) return [travel(`${st.label[0]!.toUpperCase()}${st.label.slice(1)}: travel to ${st.world}`, st.world)];
     if (st.kind === 'fight') return withLapse([{ label: `Go in: ${st.label} (a fight)`, intent: { actionType: 'other', missionApproach: 'go' } }]);
     if (st.kind === 'battle') return withLapse([{ label: `Take your place: ${st.label} (${st.battle === 'ship' ? 'a fleet action' : 'a battle'})`, intent: { actionType: 'other', missionApproach: 'battle' } }]);

@@ -84,6 +84,12 @@ export const MISSION_ROLES: Readonly<Record<string, { posted: MissionRoleDef; ho
   investigation: { posted: ALONE, home: ALONE },
   diplomacy: { posted: ALONE, home: ALONE },
   joinMaster: { posted: ALONE, home: ALONE },
+  // m9-overnight-followup 4: the duty incidents at a posting.
+  patrolAmbush: {
+    posted: { kind: 'alongside', unit: 'the patrol out of the post', officer: "the patrol's sergeant", why: 'the Jedi is out with a patrol from the post; its sergeant leads it' },
+    home: { kind: 'alongside', unit: 'the patrol out of the post', officer: "the patrol's sergeant", why: 'the Jedi is out with a patrol from the post; its sergeant leads it' },
+  },
+  postIncident: { posted: ALONE, home: ALONE },
 };
 
 /** A front posting's role (m9-jedi-command2): the Jedi is sent to help hold the front; its officers command. */

@@ -5,7 +5,7 @@
 // constraint (the casket rule, brief 3) stops the NPC's reckless blows and lethal Force, and a non-Force fighter can exploit it. Both
 // directions: the player's choke on a soldier holds the same way. Every number is data/mundane.config.ts. Pure; the dice continue the duel's
 // stream. Every roll names its terms (D-708).
-import { CIRCUMSTANCE, EXCHANGE_SECONDS } from '../data/combat.config';
+import { CIRCUMSTANCE, EXCHANGE_SECONDS, STRIKE_MIN_MARGIN } from '../data/combat.config';
 import { FORCE_BASE_LOAD, FORCE_EFFORT, LIGHTNING_PER_OUTPUT, type ForceEffort } from '../data/health.config';
 import {
   AREA_MEANS,
@@ -277,7 +277,10 @@ export function holdTick(s0: DuelState, ctx: DuelContext, day: number): { s: Due
     const [atk, r1] = basicRoll(rng, p.level, meansValue(m) ? [{ source: meansText(m), value: meansValue(m) }] : [], [{ source: `${p.name}'s attack`, value: p.level / 10 }]);
     const [def, r2] = basicRoll(r1, fighterEffectiveLevel(holder), [], fighterLevelTerms(holder));
     rng = r2;
-    if (atk.total >= def.total && atk.natural !== 'nat1') {
+    // Only an attack that lands or forces a move breaks it (m9-overnight-followup 1): an area weapon's blast or fire in its position on a
+    // won roll; a shot or a blow only when it hits (wins by the strike margin).
+    const need = m !== 'strike' && AREA_MEANS.includes(m) ? 0 : STRIKE_MIN_MARGIN;
+    if (atk.total - def.total >= need && atk.natural !== 'nat1') {
       ev.result = 'broken';
       ev.by = 'partner';
       ev.means = m;
@@ -287,7 +290,7 @@ export function holdTick(s0: DuelState, ctx: DuelContext, day: number): { s: Due
       tried.push({ name: p.name, means: m, broke: true });
       break;
     }
-    lines.push(`${p.name} attacks ${holder.name} with ${meansText(m)} but cannot break ${holdName(h.kind)} (${rollLine(atk)} vs ${rollLine(def)})`);
+    lines.push(`${p.name} attacks ${holder.name} with ${meansText(m)} but cannot break ${holdName(h.kind)}${atk.total >= def.total && atk.natural !== 'nat1' ? ': it does not land, and nothing forces a move' : ''} (${rollLine(atk)} vs ${rollLine(def)})`);
     tried.push({ name: p.name, means: m, broke: false });
   }
   if (tried.length) ev.partners = tried;

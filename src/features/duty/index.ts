@@ -611,6 +611,22 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         notices.push(`Duty: leave from ${p.front}: a trip home.`);
         return { slice: next, rng, emit, notices, ...(step.longJump ? {} : { interrupt: 'Leave: a trip home' }) };
       }
+      // Routine duty that turns into something (m9-overnight-followup 4): in a long skip at the posting, a patrol ambushed or trouble at the
+      // post becomes a real event on the spot: the skip stops, to play it or resolve it as duty, like a mission.
+      if (step.longJump && !next.leave && p.arrived !== false && atBase && canBeAssigned(s)) {
+        [u, rng] = nextFloat(rng);
+        if (u < POSTING.incidentChance) {
+          let v: number;
+          [v, rng] = nextFloat(rng);
+          const ids = POSTING.incidentTypes;
+          const type = MISSION_TYPES[ids[Math.min(ids.length - 1, Math.floor(v * ids.length))]!]!;
+          const built = buildMission(sx, { type, world: p.base.planet, base: { name: p.base.name, planet: p.base.planet }, id: `m${next.seq + 1}`, here: selectCurrentWorld(sx) }, rng);
+          rng = built.rng;
+          emit.push({ type: 'threadOpened', title: built.mission.threadTitle, stakes: `Routine duty at ${p.front} turned into something.`, entityRefs: [] }, { type: 'missionAssigned', mission: built.mission });
+          notices.push(`Duty: routine duty at ${p.base.name} turns into something: ${short(built.mission)}.`);
+          return { slice: next, rng, emit, notices, interrupt: `An incident on duty: ${short(built.mission)}` };
+        }
+      }
     } else if (postingEligible(s) && canBeAssigned(s) && !injuryBlock(selectWounds(s), false)) {
       let v: number;
       [u, rng] = nextFloat(rng);

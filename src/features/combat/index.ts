@@ -42,10 +42,10 @@ import { selectAbilityTerm, selectApplicationOpen, selectApplicationWhyNot, sele
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
 import { fightConstraint, partnerOf } from './mundane';
-import { areaAttack, areaMeansReady, pointBlankGambit } from '../../engine/mundaneTools';
+import { areaAttack, areaMeansReady, outsideForce, pointBlankGambit } from '../../engine/mundaneTools';
 import type { AreaMeans } from '../../data/mundane.config';
 import { exploitConstraint } from '../../engine/forceHold';
-import { INTERRUPT_MEANS, type InterruptMeans } from '../../data/mundane.config';
+import { INTERRUPT_MEANS, PARTNER, type InterruptMeans } from '../../data/mundane.config';
 import { stopAt as npcStopAt } from '../../engine/npcForce';
 import { combatSliceSchema, emptyCombat, pendingFightSchema, type ActiveFight, type CombatSlice, type FightSummary, type PendingFight } from './combat';
 import { holdAgainst } from '../../engine/who';
@@ -153,7 +153,9 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   // ally on the player's rolls, at most +4. Never in a spar (a lesson, one on one), never someone the player is fighting.
   const allies = spec.stakes === 'spar' ? [] : selectCompanionIds(s).filter((id) => !spec.opponentRefs.includes(id) && selectNpc(s, id)?.status === 'active');
   if (allies.length) {
-    const value = Math.min(STAGE_RULES.allyBonusMax, allies.length * STAGE_RULES.allyBonus);
+    // Between two non-Force fighters a partner's help is about +1 (m9-overnight-followup 1); beside or as a Force user, +2.
+    const each = (id: string): number => (outsideForce(player) && selectNpcGen(s, id) && outsideForce(buildNpcFighter(s, id).fighter) ? PARTNER.helpBetweenMundane : STAGE_RULES.allyBonus);
+    const value = Math.min(STAGE_RULES.allyBonusMax, allies.reduce((a, id) => a + each(id), 0));
     player = { ...player, help: { source: `help from ${allies.map((id) => selectNpc(s, id)!.name).join(' and ')}`, value } };
     notes.push(`${allies.map((id) => selectNpc(s, id)!.name).join(' and ')} fight${allies.length === 1 ? 's' : ''} beside the player: +${value} help on the player's rolls`);
     // An ally who knows Barrier may put one over the player (m9-npc-force B): the strongest such ally, with its own meter for the fight.

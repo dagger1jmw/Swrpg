@@ -122,6 +122,8 @@ export interface FighterDefense {
   forceBreach?: number;
   /** Move Object strength (the Force catch against a single thrown object, D-717); absent = none. */
   catchStrength?: number;
+  /** The player's Push strength, for Pushing a thrown charge back (m9-overnight-followup 3; an NPC's is its kit's). Absent = none. */
+  push?: number;
   /** The exchange of the last reflex attempt: at most one a fighter an exchange (D-717). */
   reflexAt?: number;
   /** Tutaminis strength (the forceAbsorb skill; m9-npc-force A4, E): absorbs lightning and energy attacks. Absent or 0 = none. */

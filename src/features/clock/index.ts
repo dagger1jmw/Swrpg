@@ -49,6 +49,16 @@ export const clockFeature: FeatureModule<ClockSlice, GameState> = {
         };
       },
     },
+    /**
+     * Engine only (m9-overnight-followup 5): the travel time of a narrator's move to another part of the same world (selectLocalTrip),
+     * what the turn had not already passed. Not clamped to the pacing range: the trip takes what it takes.
+     */
+    localTravel: {
+      schema: z.object({ type: z.literal('localTravel'), seconds: z.number().int().min(1).max(86_400), reason: z.string().max(200) }),
+      sources: ['engine'],
+      phase: 'time',
+      handle: (slice, e) => ({ slice, advance: { seconds: Number(e['seconds']), reason: String(e['reason']), source: 'timeElapsed', requested: Number(e['seconds']) } }),
+    },
   },
   selectors: { now: selectNow, lastAdvance: selectLastAdvance },
 };

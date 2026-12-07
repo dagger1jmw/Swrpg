@@ -15,6 +15,16 @@ import { testStartInput } from '../../src/turn/testStart';
 import { buildPlayerFighter } from '../../src/features/combat/build';
 import { runFight, type Pattern } from '../support/fightHarness';
 import { TEST_START_DATE } from '../support/dates';
+import * as MUNDANE from '../../src/data/mundane.config';
+import { PARTNER } from '../../src/data/mundane.config';
+
+// Exploring values (tuning only): TUNE='{"AREA_ATTACK.severity.fragGrenade":2,"BESKAR.defence":5}' sets config values for this run.
+for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') as Record<string, unknown>)) {
+  const keys = path.split('.');
+  let o = MUNDANE as unknown as Record<string, Record<string, unknown>>;
+  for (const k of keys.slice(0, -1)) o = o[k] as unknown as Record<string, Record<string, unknown>>;
+  (o as Record<string, unknown>)[keys[keys.length - 1]!] = v;
+}
 
 const N = Number(process.env['N'] ?? 20);
 const TOOLS = process.env['TOOLS'] !== 'off';
@@ -58,7 +68,7 @@ const kitted = (k: Kind, partner: boolean, level: number) => (d: DuelState): Due
     saberResistant: k.beskar,
     ...(k.means.length ? { interrupts: { means: [...k.means, 'blaster'] as never, left: { ...k.counts } as never } } : {}),
     ...(k.jetpack ? { jetpack: { model: 'twinThruster', thrust: 6, lit: true } } : {}),
-    ...(partner ? { partner: { name: 'Partner', level, weapon: 'blasterRifle', means: k.means as never }, help: { source: 'help from Partner', value: 2 } } : {}),
+    ...(partner ? { partner: { name: 'Partner', level, weapon: 'blasterRifle', means: k.means as never }, help: { source: 'help from Partner', value: PARTNER.helpBetweenMundane } } : {}),
   } as Fighter;
   return { ...d, a };
 };
@@ -88,7 +98,9 @@ it('a soldier against Force users', async () => {
   const base = await soldier();
   const pcLevel = buildPlayerFighter(base).level;
   const rows: string[] = [`player fighting level ${pcLevel.toFixed(1)}; tools ${TOOLS ? 'on' : 'off'}; ${N} foes x 2 fights a row`, '| type | foe | alone win % | partner win % | alone: fights ending in escape |', '|---|---|---|---|---|'];
+  const summary: string[] = ['| type | matched Knight-level foes, alone % | with a partner % |', '|---|---|---|'];
   for (const k of KINDS) {
+    const matched = { alone: 0, partner: 0, n: 0 };
     for (const f of FOES) {
       const cell = (partner: boolean): { win: number; n: number } => {
         let win = 0;
@@ -141,8 +153,15 @@ it('a soldier against Force users', async () => {
       const alone = cell(false);
       const withP = cell(true);
       rows.push(`| ${k.label} | ${f.label} | ${((100 * alone.win) / alone.n).toFixed(1)} | ${((100 * withP.win) / withP.n).toFixed(1)} | |`);
+      if (f.gap === 0) {
+        matched.alone += alone.win;
+        matched.partner += withP.win;
+        matched.n += alone.n;
+      }
     }
+    summary.push(`| ${k.label} | ${((100 * matched.alone) / matched.n).toFixed(1)} | ${((100 * matched.partner) / matched.n).toFixed(1)} |`);
   }
+  console.log(summary.join('\n'));
   console.log(rows.join('\n'));
   console.log(`STATS ${JSON.stringify(stats)}`);
   console.log(`runtime ${((Date.now() - t0) / 1000).toFixed(0)} s`);

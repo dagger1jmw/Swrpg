@@ -19,7 +19,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled' | 'rangeWrong' | 'pushUntold';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled' | 'rangeWrong' | 'pushUntold' | 'moveNotStored';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -648,6 +648,11 @@ export interface KnownWounds {
   locationChanged?: boolean;
   /** The stored place's name, for the travel check's text. */
   placeName?: string;
+  /**
+   * The reply being checked moves the character with a location event (m9-overnight-followup 5): locationChanged, or locationIntroduced
+   * with moveHere. Absent: not read (the move check is off).
+   */
+  moveRecorded?: boolean;
   /** A new master's meeting the narration must tell (m9-playtest2 item 6, D-639): the master's name. */
   masterMeeting?: MasterMeetingCheck | string | null;
   /**
@@ -1029,7 +1034,28 @@ const DEPART_ARRIVE = /\b(?:board(?:s|ed|ing)?\s+(?:the|a|an)\s+(?:\w+\s+){0,2}(
 function travelIssues(narrative: string, draft: TurnDraft, known: KnownWounds): NarrationIssue[] {
   if (known.locationChanged !== false || (draft.travel && draft.travel.ok)) return [];
   const text = `the character did not travel: the stored place is still ${known.placeName ?? 'where they were'}; narrate no boarding, lift-off, hyperspace jump or arrival elsewhere`;
-  return sentencesOf(narrative).filter((s) => DEPART_ARRIVE.test(s)).map((sentence) => ({ kind: 'travelNotStored' as const, text, sentence }));
+  // Boarding a ship on this world with its location event (m9-overnight-followup 5) is a move, not a departure.
+  const boardedOnly = (s: string): boolean => known.moveRecorded === true && BOARDING.test(s) && !DEPART_ARRIVE.test(s.replace(BOARDING_G, ''));
+  return sentencesOf(narrative).filter((s) => DEPART_ARRIVE.test(s) && !boardedOnly(s)).map((sentence) => ({ kind: 'travelNotStored' as const, text, sentence }));
+}
+
+const BOARDING_SRC = String.raw`\bboard(?:s|ed|ing)?\s+(?:the|a|an)\s+(?:\w+\s+){0,2}(?:transport|shuttle|ship|freighter|cruiser|vessel|liner|starship|gunship)\b`;
+const BOARDING = new RegExp(BOARDING_SRC, 'i');
+const BOARDING_G = new RegExp(BOARDING_SRC, 'gi');
+
+/**
+ * The character moved to a new place in the prose (m9-overnight-followup 5; invented list): "you" (alone or with others) going, heading,
+ * descending, riding, entering or boarding to a named kind of place: the lower levels, a hangar, a cantina, a district, a ship. The stored
+ * place must follow: a location event in the same reply, or the code's own move this turn.
+ */
+const MOVE_PLACES = String.raw`(?:lower levels|underlevels|undercity|levels below|hangar(?: bay)?|docking bay|landing pad|spaceport|cantina|market(?:place)?|bazaar|plaza|district|sector|quarter|barracks|armou?ry|palace|senate|embassy|warehouse|factory|archives|enclave|academy|outpost|camp|command (?:center|centre)|medbay|med bay|medcenter|infirmary|ship|shuttle|freighter|transport|gunship|starship)`;
+const MOVE_VERBS = String.raw`(?:head(?:s|ed|ing)?|walk(?:s|ed|ing)?|go(?:es|ing)?|went|make|makes|made|descend(?:s|ed|ing)?|ride(?:s|rode|riding)?|rode|take(?:s|n)?|took|enter(?:s|ed|ing)?|step(?:s|ped|ping)?|climb(?:s|ed|ing)?|board(?:s|ed|ing)?|hurr(?:y|ies|ied)|slip(?:s|ped)?|move(?:s|d)?|return(?:s|ed)?)`;
+const MOVED = new RegExp(String.raw`\byou\b(?:\s+(?:and|with)\s+[^.!?]{1,40}?)?\s+(?:\w+\s+){0,2}?${MOVE_VERBS}\b[^.!?]{0,40}?\b(?:to|into|down to|up to|toward|towards|aboard|inside|across)?\s*(?:the|a|an|your)\s+(?:[\w-]+\s+){0,3}?${MOVE_PLACES}\b`, 'i');
+
+function moveIssues(narrative: string, draft: TurnDraft, known: KnownWounds): NarrationIssue[] {
+  if (known.moveRecorded === undefined || known.moveRecorded || known.locationChanged !== false || draft.combat || (draft.travel && draft.travel.ok)) return [];
+  const text = `the narration moves the character to a new place, but the stored place is still ${known.placeName ?? 'where they were'}: add the location event in this reply (locationChanged to a known place on this world, or locationIntroduced with moveHere true, its kind, region and parentRef), or keep them where they are`;
+  return sentencesOf(narrative).filter((s) => MOVED.test(s)).map((sentence) => ({ kind: 'moveNotStored' as const, text, sentence }));
 }
 
 const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -1326,6 +1352,7 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...stageFailedIssues(narrative, known.stageFailed));
   issues.push(...earthMonthIssues(narrative));
   issues.push(...travelIssues(narrative, draft, known));
+  issues.push(...moveIssues(narrative, draft, known));
   issues.push(...dayCountIssues(narrative, draft, known.future ?? [], known.past ?? []));
   issues.push(...spanIssues(narrative, draft));
   issues.push(...masterIssues(narrative, known.masterMeeting));

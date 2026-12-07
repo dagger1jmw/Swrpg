@@ -2,7 +2,7 @@
 // lightsaber deflects, and the point-blank gambit. Holding range and beskar are read in engine/duel.ts; re-gripping in engine/npcForce.ts.
 // Pure: the dice continue the duel's stream.
 import { CIRCUMSTANCE, EXCHANGE_SECONDS } from '../data/combat.config';
-import { AREA_ATTACK, AREA_TEXT, GAMBIT, SINGLE_USE_MEANS, type AreaMeans, type InterruptMeans } from '../data/mundane.config';
+import { AREA_ATTACK, AREA_TEXT, GAMBIT, NPC_TOOLS, SINGLE_USE_MEANS, type AreaMeans, type InterruptMeans } from '../data/mundane.config';
 import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 import { harmByForce, type ForceActionRecord } from './combatForce';
 import { hazardDamage } from './damage';
@@ -75,7 +75,7 @@ export function areaAttack(s0: DuelState, by: 'A' | 'B', means: AreaMeans, day: 
     }
   }
   // 2. A thrown charge Pushed back, rarely (a Push user, a Push roll against the throw at a penalty).
-  const push = victim.npcForce?.powers.push?.level ?? 0;
+  const push = victim.npcForce?.powers.push?.level ?? victim.defense?.push ?? 0;
   if (result === 'hit' && push > 0 && SINGLE_USE_MEANS.includes(means)) {
     let u: number;
     [u, rng] = nextFloat(rng);
@@ -95,7 +95,7 @@ export function areaAttack(s0: DuelState, by: 'A' | 'B', means: AreaMeans, day: 
   if (harmWho) {
     const h0 = hazardDamage(AREA_ATTACK.hazard[means], AREA_ATTACK.severity[means]);
     const who = harmWho === 'attacker' ? attacker : victim;
-    const h = harmByForce(who, h0.D * factor, h0.bypass, rng, day, means);
+    const h = harmByForce(who, h0.D * factor * AREA_ATTACK.harm, h0.bypass, rng, day, means);
     rng = h.rng;
     damage = h.damage;
     if (harmWho === 'attacker') attacker = h.f;
@@ -140,51 +140,97 @@ export function areaAttack(s0: DuelState, by: 'A' | 'B', means: AreaMeans, day: 
 }
 
 /**
- * The point-blank gambit (brief 2d): in blade reach, the player sets off a charge between them. Tactics against the Force user's fighting
- * level; a success: both take a heavy blast, the player's wound at least as bad as the foe's; a failure: knocked aside, an opening for the foe.
+ * The point-blank gambit (brief 2d): in blade reach, a non-Force fighter sets off a charge between it and a Force user: the player ('A', at
+ * the target) or an NPC ('B', at the player; m9-overnight-followup 3). Tactics against the Force user's fighting level; a success: both take
+ * a heavy blast, the one who set it off at least as badly hurt; a failure: knocked aside, an opening for the Force user.
  */
-export function pointBlankGambit(s0: DuelState, day: number): { s: DuelState; ok: boolean } {
-  const foe0 = currentTarget(s0);
-  const pc0 = s0.a;
-  const charge = areaMeansReady(pc0, 'engaged').find((m) => SINGLE_USE_MEANS.includes(m));
-  if (!foe0 || !charge || foe0.band !== undefined && foe0.band !== 'engaged') return { s: s0, ok: false };
+export function pointBlankGambit(s0: DuelState, day: number, by: 'A' | 'B' = 'A', attackerId?: string): { s: DuelState; ok: boolean } {
+  const self0 = by === 'A' ? s0.a : (s0.opponents.find((o) => o.id === attackerId) ?? currentTarget(s0));
+  const foe0 = by === 'A' ? currentTarget(s0) : s0.a;
+  const band = by === 'A' ? foe0?.band : self0?.band;
+  const charge = self0 ? areaMeansReady(self0, 'engaged').find((m) => SINGLE_USE_MEANS.includes(m)) : undefined;
+  if (!foe0 || !self0 || !charge || (band !== undefined && band !== 'engaged')) return { s: s0, ok: false };
   let rng = s0.rng;
-  const tactics = pc0.tactics ?? 0;
+  const tactics = self0.tactics ?? 0;
   const lvl = fighterEffectiveLevel(foe0);
   const [a, rA] = basicRoll(rng, tactics, [], [{ source: 'Tactics', value: tactics / 10 }]);
   const [d, rD] = basicRoll(rA, lvl, [], [{ source: `${foe0.name}'s fighting level`, value: lvl / 10 }]);
   rng = rD;
   const ok = a.total >= d.total && a.natural !== 'nat1';
-  let pc = spend(pc0, charge);
+  let self = spend(self0, charge);
   let foe = foe0;
   const notes: string[] = [];
+  const dir = by === 'A' ? 1 : -1;
   let advAfter = s0.advantage;
   if (ok) {
     const h0 = hazardDamage('explosion', GAMBIT.severity);
     const hf = harmByForce(foe, h0.D, h0.bypass, rng, day, 'gambit');
     rng = hf.rng;
     foe = hf.f;
-    let hp = harmByForce(pc, h0.D, h0.bypass, rng, day, 'gambit');
+    let hp = harmByForce(self, h0.D, h0.bypass, rng, day, 'gambit');
     rng = hp.rng;
-    // The player's wound at least as bad as the foe's.
+    // The one who set it off is hurt at least as badly as the Force user.
     const sevF = SEVERITIES.indexOf((hf.damage.severity ?? 'minor') as (typeof SEVERITIES)[number]);
     const sevP = SEVERITIES.indexOf((hp.damage.severity ?? 'minor') as (typeof SEVERITIES)[number]);
     if (hf.damage.severity && (!hp.damage.severity || sevP < sevF)) {
-      hp = harmByForce(pc, h0.D * 1.5, Math.min(1, h0.bypass * 1.5), rng, day, 'gambit', hp.damage.part as never);
+      hp = harmByForce(self, h0.D * 1.5, Math.min(1, h0.bypass * 1.5), rng, day, 'gambit', hp.damage.part as never);
       rng = hp.rng;
     }
-    pc = hp.f;
-    notes.push(`point-blank gambit: ${pc.name} sets off a ${AREA_TEXT[charge]} between them: ${foe.name} takes ${harmText(hf.damage)}; ${pc.name} takes ${harmText(hp.damage)} (${rollLine(a)} vs ${rollLine(d)})`);
+    self = hp.f;
+    notes.push(`point-blank gambit: ${self.name} sets off a ${AREA_TEXT[charge]} between them: ${foe.name} takes ${harmText(hf.damage)}; ${self.name} takes ${harmText(hp.damage)} (${rollLine(a)} vs ${rollLine(d)})`);
   } else {
-    advAfter = Math.max(-5, s0.advantage - CIRCUMSTANCE.openingAdvantage);
+    advAfter = Math.max(-5, Math.min(5, s0.advantage - dir * CIRCUMSTANCE.openingAdvantage));
     notes.push(`point-blank gambit: ${foe.name} knocks the ${AREA_TEXT[charge]} aside before it goes off: an opening (${rollLine(a)} vs ${rollLine(d)})`);
   }
   const [secs, r2] = nextInt(rng, EXCHANGE_SECONDS.min, EXCHANGE_SECONDS.max);
   rng = r2;
-  const rec: ExchangeRecord = { n: s0.exchange + 1, kind: 'buildUp', targetId: foe.id, rollA: a, rollB: d, margin: a.total - d.total, advBefore: s0.advantage, advAfter, striker: null, hit: null, maneuver: null, effA: tactics, effB: lvl, seconds: secs, notes, surprise: false, gambit: { ok } };
-  let s: DuelState = withFighter(withFighter({ ...s0, rng }, pc), foe);
+  const rec: ExchangeRecord = {
+    n: s0.exchange + 1,
+    kind: 'buildUp',
+    targetId: by === 'A' ? foe.id : self.id,
+    rollA: by === 'A' ? a : d,
+    rollB: by === 'A' ? d : a,
+    margin: dir * (a.total - d.total),
+    advBefore: s0.advantage,
+    advAfter,
+    striker: null,
+    hit: null,
+    maneuver: null,
+    effA: by === 'A' ? tactics : lvl,
+    effB: by === 'A' ? lvl : tactics,
+    seconds: secs,
+    notes,
+    surprise: false,
+    gambit: { ok, ...(by === 'B' ? { by: 'B' as const } : {}) },
+  };
+  let s: DuelState = withFighter(withFighter({ ...s0, rng }, self), foe);
   s = { ...s, advantage: advAfter, exchange: s0.exchange + 1, seconds: s0.seconds + secs, log: [...s0.log, rec], spentNow: null };
   return { s: settleEnd(s), ok };
+}
+
+/**
+ * A non-Force NPC's tools against a Force-user player (m9-overnight-followup 3; NPC_TOOLS): before the exchange's blows, the foe in reach
+ * sets off the point-blank gambit when badly hurt in blade reach with a charge and the Tactics for it, else throws or fires an area weapon
+ * that reaches the player at NPC_TOOLS.areaChance. The tool is the exchange (as the player's own). `used` false: none this exchange (the
+ * state carries the dice drawn for the choice); null when it has none to use.
+ */
+export function npcToolTurn(s0: DuelState, day: number, foeId: string): { s: DuelState; used: boolean } | null {
+  const foe = s0.opponents.find((o) => o.id === foeId);
+  if (!foe || foe.out || foe.knockedDown || foe.engagedElsewhere || s0.a.out || s0.hold) return null;
+  if (!outsideForce(foe) || outsideForce(s0.a) || !foe.interrupts) return null;
+  // Sent to take the player alive (D-262) or to disarm: no blast or charge that would kill them.
+  if (foe.intent === 'capture' || foe.intent === 'disarm') return null;
+  const inReach = foe.band === undefined || foe.band === 'engaged';
+  const hurt = foe.vitality <= NPC_TOOLS.gambitHurt * foe.maxVitality;
+  if (inReach && hurt && (foe.tactics ?? 0) >= NPC_TOOLS.gambitTacticsFrom && areaMeansReady(foe, 'engaged').some((m) => SINGLE_USE_MEANS.includes(m))) {
+    return { s: pointBlankGambit(s0, day, 'B', foe.id).s, used: true };
+  }
+  const ready = areaMeansReady(foe, foe.band);
+  if (!ready.length) return null;
+  const [u, rng] = nextFloat(s0.rng);
+  if (u >= NPC_TOOLS.areaChance) return { s: { ...s0, rng }, used: false };
+  const means = NPC_TOOLS.order.find((m) => ready.includes(m)) ?? ready[0]!;
+  return { s: areaAttack({ ...s0, rng }, 'B', means, day, foe.id).s, used: true };
 }
 
 /** Whether a fighter is outside the Force (holding range and the area weapons' value read it). */

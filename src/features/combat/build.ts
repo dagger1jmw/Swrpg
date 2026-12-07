@@ -68,6 +68,8 @@ export function playerDefense(s: GameState, reflexOff = false): FighterDefense |
     forceControl: fc,
     // The Force catch against a single thrown object (D-717): Move Object's strength (the telekinesis ability skill).
     ...(selectLevelExact(s, 'telekinesis') > 0 ? { catchStrength: selectLevelExact(s, 'telekinesis') } : {}),
+    // A thrown charge Pushed back (m9-overnight-followup 3): the Push technique's strength.
+    ...(push > 0 ? { push } : {}),
     ...(isImmune(fc, SENTINELS.includes(selectArchetype(s))) ? { immune: true } : {}),
     ...(reflexOff ? { reflexOff: true } : {}),
     // Tutaminis against lightning and energy attacks (m9-npc-force E): the forceAbsorb skill's strength. Dissipating (the default).

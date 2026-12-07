@@ -17,7 +17,7 @@ import { AiError, type CallOptions, type CallType, type Message, type ModelProvi
 import { composeNarrativeSchema, narrativeEventTypes, type Choice, type NarrativeReply } from '../ai/schemas/compose';
 import { APPROACHES } from '../data/missions.config';
 import { currentStage, mapWorldName, selectCurrentWorld, selectWorldOf } from '../features/duty/selectors';
-import { selectLocationChain } from '../features/locations/selectors';
+import { selectLocalTrip, selectLocationChain } from '../features/locations/selectors';
 import { intentSchema, normalizeIntent, type Intent } from '../ai/schemas/intent';
 import { summaryReplySchema } from '../ai/schemas/summary';
 import type { Settings } from '../ai/settings';
@@ -607,7 +607,9 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     // Gear in the prose needs its event in the same reply (m9-playtest5 item 12): read from the reply being checked.
-    const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, { ...known, gearRecorded: draft.applied.some((a) => a.event.type === 'itemAcquired') || (reply?.events ?? []).some((e) => e.type === 'trade' && e['dir'] !== 'sell') }, previous);
+    // A move in the prose needs its location event in the same reply (m9-overnight-followup 5): read from the reply being checked.
+    const moveRecorded = (): boolean => (reply?.events ?? []).some((e) => e.type === 'locationChanged' || (e.type === 'locationIntroduced' && e['moveHere'] === true));
+    const recheck = (text: string): NarrationIssue[] => checkNarration(text, draft, woundedOrHealing, { ...known, moveRecorded: moveRecorded(), gearRecorded: draft.applied.some((a) => a.event.type === 'itemAcquired') || (reply?.events ?? []).some((e) => e.type === 'trade' && e['dir'] !== 'sell') }, previous);
     const kindsOf = (list: readonly NarrationIssue[]): string => list.map((i) => i.kind).join(', ');
     let issues = codeOnly ? [] : recheck(reply.narrative);
     // Each "repeated" flag with its earlier sentence (m9-playtest5 ruling c), so the next playtest can judge them.
@@ -752,7 +754,12 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // Canon figures the narration names in the scene join People (m9-overnight 2C10).
   const metCanon = quiet || codeOnly ? { events: [], notes: [] } : canonInProse(result.state, reply.narrative);
   modelNotes.push(...metCanon.notes);
-  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state), ...metCanon.events, ...(named ? [{ type: 'pendingMinionsArmed', weapon: named }] : [])];
+  // A narrator's move to another part of the world takes its travel time (m9-overnight-followup 5): what the turn had not passed already.
+  const trip = result.state.locations.currentId !== resolved.locations.currentId ? selectLocalTrip(result.state, resolved.locations.currentId, result.state.locations.currentId) : null;
+  const passed = (result.state.clock.now.day - session.state.clock.now.day) * 86_400 + (result.state.clock.now.second - session.state.clock.now.second);
+  const tripLeft = trip ? Math.round(trip.seconds - Math.max(0, passed)) : 0;
+  if (trip && tripLeft > 0) modelNotes.push(`location: the move ${trip.why} takes ${Math.round(trip.seconds / 60)} min; ${Math.round(tripLeft / 60)} min added`);
+  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state), ...metCanon.events, ...(named ? [{ type: 'pendingMinionsArmed', weapon: named }] : []), ...(trip && tripLeft > 0 ? [{ type: 'localTravel', seconds: tripLeft, reason: `the way ${trip.why}` }] : [])];
   let state: GameState = result.state;
   if (followUps.length) {
     const f = applyEvents(deps.registry, state, followUps, { source: 'engine' });

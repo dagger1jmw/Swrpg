@@ -184,6 +184,11 @@ export const AREA_ATTACK = {
   hazard: { thermalDetonator: 'explosion', fragGrenade: 'explosion', flamethrower: 'fire', rocket: 'explosion' } as Readonly<Record<AreaMeans, 'explosion' | 'fire'>>,
   reach: { thermalDetonator: ['engaged', 'close', 'short', 'medium'], fragGrenade: ['engaged', 'close', 'short', 'medium'], flamethrower: ['engaged', 'close'], rocket: ['engaged', 'close', 'short', 'medium', 'long'] } as Readonly<Record<AreaMeans, readonly string[]>>,
   pushBack: { chance: 0.15, penalty: -4 },
+  /**
+   * A hit's damage times this (m9-overnight-followup 1, invented): tuned so the soldier rows reach their targets alone (1.0 and 1.3 left a
+   * veteran at 4.2% against a matched Knight-level foe, target 5-8; 1.6 and 1.7 measured alike; 1.8 jumped to 28% and is past a cliff).
+   */
+  harm: 1.6 as number,
   /** A hit moves the track this many steps toward the thrower (invented). */
   advantage: 1,
   /** Uses carried of the weapons that are not single-use charges (invented): wrist rockets, flamethrower bursts of fuel. */
@@ -214,3 +219,26 @@ export const BESKAR = { defence: 4, precisionPenalty: -2 } as const;
 
 /** Re-gripping (brief 4): after a hold is broken, the Force user cannot grip that target again for about this many exchanges. */
 export const REGRIP_WAIT = 2;
+
+/**
+ * A partner between two non-Force fighters (m9-overnight-followup 1, Jared, 7 Dec 2026): its help on the player's rolls is about +1 (not
+ * the +2 of an ally beside a Force user, STAGE_RULES.allyBonus), and it breaks a Force user's hold only with an attack that lands or forces
+ * a move: an area weapon's blast or fire in the Force user's position on a won roll, or a blaster shot or a blow that hits (wins by the
+ * strike margin, STRIKE_MIN_MARGIN), never any attack.
+ */
+export const PARTNER = { helpBetweenMundane: 1 } as const;
+
+/**
+ * Both directions (m9-overnight-followup 3, Jared, 7 Dec 2026): a non-Force NPC uses the soldier's tools against a Force-user player by the
+ * same rules and skill. Before the exchange's blows, badly hurt (Vitality at most `gambitHurt` of its maximum) in blade reach with a charge
+ * and Tactics from `gambitTacticsFrom`, it sets off the point-blank gambit; else, with an area weapon that reaches the player, it throws or
+ * fires it at `areaChance` an exchange, the first of `order` it has (invented: the measure's player soldier uses one every other exchange
+ * and the gambit at 35% Vitality from Tactics 45). Holding range, beskar and precision strikes, the jetpack's recovery and the victim's
+ * interrupts on the player's holds read the NPC's own Tactics, armour, pack and kit as they read the player's.
+ */
+export const NPC_TOOLS = {
+  areaChance: 0.5,
+  gambitHurt: 0.35,
+  gambitTacticsFrom: 45,
+  order: ['thermalDetonator', 'rocket', 'flamethrower', 'fragGrenade'] as readonly AreaMeans[],
+} as const;

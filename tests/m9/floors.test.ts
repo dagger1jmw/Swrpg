@@ -60,7 +60,8 @@ describe('1. the Initiate push hour', () => {
     expect(interp(BUDGET.push, 12.5)).toBeCloseTo(6.5, 9);
     expect(interp(BUDGET.push, 15)).toBe(7);
     expect(interp(BUDGET.push, 20)).toBe(8);
-    expect(BUDGET.easy).toEqual([[10, 3], [15, 4], [20, 4]]);
+    // m9-overnight-followup 2a: easy is the Temple's 4 h class day through childhood (was 3 h to 10).
+    expect(BUDGET.easy).toEqual([[10, 4], [15, 4], [20, 4]]);
     expect(BUDGET.standard).toEqual([[10, 4], [15, 6], [20, 6]]);
   });
 });

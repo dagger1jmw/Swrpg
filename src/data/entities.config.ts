@@ -110,3 +110,11 @@ export const RELATIONSHIP_DRIFT = {
  * `reviewClosedMax` closed items (the oldest dismissed or mapped go).
  */
 export const COLD_STORE = { afterDays: 368, threadNotesKept: 3, reviewClosedMax: 100 } as const;
+
+/**
+ * A narrator's move to another part of the same world (m9-overnight-followup 5, Jared, 7 Dec 2026; invented): the time it takes when the
+ * turn has not already passed it. The part of a world a place is in is its nearest district or city (else the wilds); a move between two
+ * districts of one city takes `district` seconds, to another city or the wilds `city` seconds. Rooms and buildings within one district,
+ * and boarding a ship at the same port, take no travel time.
+ */
+export const LOCAL_TRAVEL = { district: 1800, city: 3 * 3600 } as const;

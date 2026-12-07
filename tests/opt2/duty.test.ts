@@ -77,7 +77,8 @@ describe('D1: duty status, owned by the code', () => {
   it("a skip runs to the day the roll comes up; the mission and its thread are the code's", () => {
     const { s, reason } = untilAssigned(base());
     expect(s.duty.status).toBe('mission');
-    expect(reason).toMatch(/^A mission assignment: /);
+    // A duty incident at a posting is the code's own mission too (m9-overnight-followup 4).
+    expect(reason).toMatch(/^(?:A mission assignment|An incident on duty): /);
     expect(missionThreadId(s)).toBeTruthy();
     expect(selectDutyLine(s)).toMatch(/^On a mission: /);
   });

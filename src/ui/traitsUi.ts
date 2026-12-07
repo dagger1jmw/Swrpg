@@ -33,6 +33,16 @@ export type SuggestFromBackstory = (backstory: string, ctx: TraitContext | null)
 /** The origin that fits each path (m9-overnight 3.3): the Temple for a Jedi, the Academy for a Sith; a career or outsider starts on a frontier world. */
 const PATH_ORIGIN: Readonly<Record<string, string>> = { jedi: 'templeRaised', sith: 'academyRaised', career: 'frontierWorld', outsider: 'frontierWorld' };
 
+/**
+ * The origin after the lists are refilled (m9-overnight 3.3; tested, m9-overnight-followup 6): on a path change, or on the first fill with
+ * nothing picked, the path's own origin when it is open, else the first open one; otherwise null (keep the pick as it stands). Pure.
+ */
+export function originAfterRefresh(lastPath: string | null, path: string, current: string, open: readonly string[]): string | null {
+  if (!((lastPath !== null && lastPath !== path) || (lastPath === null && !current))) return null;
+  const own = PATH_ORIGIN[path];
+  return own !== undefined && open.includes(own) ? own : (open[0] ?? '');
+}
+
 export function traitsStep(ctxOf: () => TraitContext | null, suggestFn: SuggestFromBackstory): TraitsStep {
   const backstory = el('textarea', { attrs: { rows: '5', maxlength: String(BACKSTORY_MAX), placeholder: "Optional: the character's past (family, where they grew up, who trained them, what marked them). The narrator treats it as true; \"Suggest from my backstory\" reads it.", 'aria-label': 'Backstory' } });
   const origin = el('select', { attrs: { 'aria-label': 'Origin' } });
@@ -72,14 +82,16 @@ export function traitsStep(ctxOf: () => TraitContext | null, suggestFn: SuggestF
     const c = ctxOf();
     if (!c) return;
     // On a path change, and on the first fill with nothing picked (the first open origin was the list's first, the underlevels for a Sith).
-    const want = (lastPath !== null && lastPath !== c.path) || (lastPath === null && !origin.value) ? (PATH_ORIGIN[c.path] ?? null) : null;
+    const prevPath = lastPath;
+    const before = origin.value;
     lastPath = c.path;
     const full = { ...c, origin: origin.value || undefined, ...(homeworld.value.trim() ? { homeworld: homeworld.value.trim() } : {}) } as TraitContext;
     const of = (k: TraitKind[]): TraitDef[] => k.flatMap((x) => eligibleTraits(full, x));
     const greyed = (k: TraitKind[]): { def: TraitDef; why: string }[] => TRAITS.filter((t) => k.includes(t.kind)).map((def) => ({ def, why: traitGreyReason(def.id, full) ?? '' })).filter((g) => g.why);
     fill(origin, of(['origin']), undefined, greyed(['origin']));
     // The path's own origin when it is open; closed, the first open one.
-    if (want !== null) origin.value = [...origin.options].some((o) => o.value === want && !o.disabled) ? want : (of(['origin'])[0]?.id ?? '');
+    const want = originAfterRefresh(prevPath, c.path, before, of(['origin']).map((t) => t.id));
+    if (want !== null) origin.value = want;
     fill(temperament, of(['temperament']), undefined, greyed(['temperament']));
     fill(scarOrTie, of(['scar', 'tie']), undefined, greyed(['scar', 'tie']));
     fill(fourth, of(['temperament', 'scar', 'tie']).filter((t) => t.flawHeavy), 'None', greyed(['temperament', 'scar', 'tie']).filter((g) => g.def.flawHeavy));

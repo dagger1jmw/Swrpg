@@ -1,4 +1,4 @@
-import { CHAPTER_PLACE_KINDS } from '../../data/entities.config';
+import { CHAPTER_PLACE_KINDS, LOCAL_TRAVEL } from '../../data/entities.config';
 import { uniqueAliasMatch } from '../../engine/aliases';
 import type { GameState } from '../../state/gameState';
 import type { Location } from './locations';
@@ -28,3 +28,21 @@ export const resolveLocationRef = (s: GameState, ref: string): string | null => 
   if (ref.startsWith('loc:')) return s.locations.byId[ref] ? ref : null;
   return uniqueAliasMatch(selectLocations(s), (l) => [l.name, ...l.aliases], ref)?.id ?? null;
 };
+
+/**
+ * The travel time of a move between two places on the same world (m9-overnight-followup 5; LOCAL_TRAVEL), or null for none: another
+ * district of the same city, or another city or the wilds. Places with no district or city in their chain take none (unknown, kept near).
+ */
+export function selectLocalTrip(s: GameState, fromId: string | null, toId: string | null): { seconds: number; why: string } | null {
+  if (!fromId || !toId || fromId === toId) return null;
+  const part = (id: string): { district: Location | null; city: Location | null } => {
+    const chain = selectLocationChain(s, id);
+    return { district: chain.find((l) => l.kind === 'district') ?? null, city: chain.find((l) => l.kind === 'city' || l.kind === 'wilderness') ?? null };
+  };
+  const a = part(fromId);
+  const b = part(toId);
+  const to = s.locations.byId[toId]?.name ?? 'the place';
+  if (a.city && b.city && a.city.id !== b.city.id) return { seconds: LOCAL_TRAVEL.city, why: `across the world to ${to} (${b.city.name})` };
+  if (a.district && b.district && a.district.id !== b.district.id) return { seconds: LOCAL_TRAVEL.district, why: `across the city to ${to} (${b.district.name})` };
+  return null;
+}

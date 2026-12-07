@@ -75,7 +75,8 @@ describe('A4: an Initiate always has free hours', () => {
     const s = (await jared('a4')).state;
     const many = ['telekinesis', 'forcePush', 'forceJump', 'forceSpeed', 'mindTrick', 'meditation', 'djemSo', 'ataru', 'strength', 'agility'].map((skillId) => ({ skillId, weight: 1 }));
     const pv = previewRoutine(REGISTRY, s, routine('easy', many));
-    expect(pv.split).toMatch(/^Order 3 h · locked 0 h · your priorities 0 h$/);
+    // m9-overnight-followup 2a: the easy day is 4 h, so an Initiate with priorities of their own has 1 h for them (was 0 at 3 h).
+    expect(pv.split).toMatch(/^Order 3 h · locked 0 h · your priorities 1 h$/);
     expect(pv.warnings.join(' ')).toMatch(/Under 1 h a week each for your priorities: .*Telekinesis/);
   });
 });

@@ -77,6 +77,7 @@ import { applyForceLoad, rollCollapse } from './forceMeter';
 import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 import { holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
 import { BESKAR, RANGE_HOLD, type InterruptMeans } from '../data/mundane.config';
+import { npcToolTurn, outsideForce as outsideForceFighter } from './mundaneTools';
 
 export type SideId = 'A' | 'B';
 
@@ -341,7 +342,7 @@ export interface ExchangeRecord {
   /** An area weapon used this exchange (m9-overnight 4.2a): the means and how it went. */
   area?: { means: string; result: string };
   /** A point-blank gambit this exchange (m9-overnight 4.2d): whether it went off. */
-  gambit?: { ok: boolean };
+  gambit?: { ok: boolean; by?: 'B' };
   /** Beskar met a lightsaber strike this exchange (m9-overnight 4.2f): 'held' (+4 on the defence), or 'gaps' (a precision strike at the gaps). */
   beskar?: 'held' | 'gaps';
   /** A closing move the defender's Tactics held off this exchange (m9-overnight 4.2b). */
@@ -1155,6 +1156,14 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       foe = exchangeFoe(s, null);
     }
   }
+  // A non-Force NPC's tools against a Force-user player (m9-overnight-followup 3): the gambit or an area weapon is the exchange.
+  if (foe && !foe.out && !bForce && !aForce && !mv.freeStrikeBy && extras.duringForce !== true && ctx.sparring === null && s.surprise === null) {
+    const t = npcToolTurn(s, day, foe.id);
+    if (t) {
+      s = t.s;
+      if (t.used) return clearKnockdowns(withNotes(s, notes));
+    }
+  }
   if (!foe || foe.out) return closingExchange(s, notes, extras);
   const retargeted = foe.id !== currentTarget(s)?.id;
   if (retargeted) s = { ...s, target: s.opponents.findIndex((o) => o.id === foe.id) };
@@ -1805,6 +1814,27 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
         notes.push(`${s.a.name} keeps ${o.name} at ${BAND_TEXT[st.from as Band]}: the closing move is held off (${rollLine(a)} vs ${rollLine(d)})`);
       } else notes.push(`${o.name} closes despite ${s.a.name}'s fire and footwork (${rollLine(a)} vs ${rollLine(d)})`);
     }
+  }
+  // Both directions (m9-overnight-followup 3): a non-Force foe with the Tactics for it holds a Force-user player closing from short or
+  // medium range the same way (its Tactics, + cover, against the player's fighting level).
+  const pcStep = r.steps.find((x) => x.id === 'pc' && !x.picking && x.from !== x.to && RANGE_HOLD.bands.includes(x.from));
+  const holder = pcStep && t ? s.opponents.find((o) => o.id === t.id) : undefined;
+  if (pcStep && holder && !holder.out && !holder.knockedDown && (holder.tactics ?? 0) >= RANGE_HOLD.tacticsFrom && outsideForceFighter(holder) && !pcOutside) {
+    const cover = inCover(holder, false, ctx, s) ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [];
+    const tac = holder.tactics ?? 0;
+    let a: BasicRoll;
+    let d: BasicRoll;
+    [a, rngHold] = basicRoll(rngHold, tac, cover, [{ source: 'Tactics', value: tac / 10 }]);
+    const lvl = fighterEffectiveLevel(s.a);
+    [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${s.a.name}'s fighting level`, value: lvl / 10 }]);
+    if (a.total >= d.total && a.natural !== 'nat1') {
+      const ownStep = new Set(r.steps.filter((x) => x.id !== 'pc').map((x) => x.id));
+      for (const o of s.opponents) if (o.band === pcStep.from && !ownStep.has(o.id)) r.bands[o.id] = pcStep.from as Band;
+      pcStep.to = pcStep.from;
+      r.playerMoved = false;
+      rangeHeld = true;
+      notes.push(`${holder.name} keeps ${s.a.name} at ${BAND_TEXT[pcStep.from as Band]}: the closing move is held off (${rollLine(a)} vs ${rollLine(d)})`);
+    } else notes.push(`${s.a.name} closes despite ${holder.name}'s fire and footwork (${rollLine(a)} vs ${rollLine(d)})`);
   }
   s = { ...s, rng: rngHold };
   void rangeHeld;

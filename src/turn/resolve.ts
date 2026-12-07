@@ -859,7 +859,7 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       if (reached) report.push(`${level} reached its goal on day ${j.report.daysCompleted}: ${j.run.interrupted!.reason}`);
       else if (j.run.interrupted) report.push(`${level} interrupted on day ${j.report.daysCompleted} of ${j.days}: ${j.run.interrupted.reason}`);
       // The standing choice (m9-overnight 2C11): a mission that stops the skip is resolved as duty and the skip goes on.
-      if (j.run.interrupted && state.duty.autoDuty === true && state.duty.status === 'mission' && /^A mission assignment/.test(j.run.interrupted.reason)) {
+      if (j.run.interrupted && state.duty.autoDuty === true && state.duty.status === 'mission' && /^(?:A mission assignment|An incident on duty)/.test(j.run.interrupted.reason)) {
         const here = finish();
         const more = resolveAsDuty(registry, here.state, false);
         return { ...more, draft: { ...more.draft, report: [...here.draft.report, ...more.draft.report], applied: [...here.draft.applied, ...more.draft.applied] } };

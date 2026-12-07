@@ -230,8 +230,11 @@ export const TRAINING_MODE = { solo: 0.9, partner: 1.0, weakPartner: 0.95, partn
 
 // ---- Training budget (training-routines §2, D-25) ----
 export const BUDGET: Record<'easy' | 'standard' | 'push', readonly (readonly [number, number])[]> = {
+  // m9-overnight-followup 2a (Jared, 7 Dec 2026): a child's easy day is the Temple's class day, 4 h (the Order's 3 h and the saber class's
+  // full hours, D-592's give-back): at 3 h the survey year left Forms II-VI under the competence floor (18) and the Initiate Trials never
+  // opened by 16; 3.5 h, or 3 h to 9.5 rising to 4 at 10, still never opened. Easy differs from standard from 10 on (4 h against 4 to 6).
   easy: [
-    [10, 3],
+    [10, 4],
     [15, 4],
     [20, 4],
   ],

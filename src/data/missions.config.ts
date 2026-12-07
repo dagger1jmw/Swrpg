@@ -67,6 +67,8 @@ export interface MissionTypeDef {
   deadlineDays?: number;
   /** Complication lines by stage kind (B3: failure brings complications rather than ending the mission). */
   complications: readonly string[];
+  /** Routine duty turned into something (m9-overnight-followup 4): only the code raises it, at a posting in a long skip; never drawn or proposed. */
+  incident?: boolean;
 }
 
 const S = (id: string, label: string, kind: StageKind, more: Omit<StageDef, 'id' | 'label' | 'kind'> = {}): StageDef => ({ id, label, kind, ...more });
@@ -183,9 +185,29 @@ export const MISSION_TYPES: Readonly<Record<string, MissionTypeDef>> = {
     ],
     complications: ['the escort is delayed', 'the master is called away for a day', 'the work is harder than it looked'],
   },
+  /**
+   * Routine duty that turns into something during a long skip (m9-overnight-followup 4, Jared, 7 Dec 2026; invented): an ambush on a
+   * patrol out of the post, or trouble at the post itself. Local to the posting's world; raised only by the code (POSTING.incidentChance).
+   */
+  patrolAmbush: {
+    id: 'patrolAmbush', name: 'an ambush on patrol', objective: 'come through the ambush on the patrol out of the post on {world}', fromPosting: true, incident: true,
+    stages: [
+      S('ambush', 'the ambush on the patrol', 'fight', { foes: { grade: 2, count: [2, 5] } }),
+      S('back', 'bring the patrol and its wounded back', 'check', { approaches: ['tactics', 'athletics', 'endure', 'sense'], rating: 15, hours: [1, 4] }),
+    ],
+    complications: ['the patrol is cut off', 'a trooper is badly hurt', 'the comlink is jammed'],
+  },
+  postIncident: {
+    id: 'postIncident', name: 'an incident at the post', objective: 'settle the trouble at the post on {world}', fromPosting: true, incident: true,
+    stages: [
+      S('trouble', 'find out what is wrong', 'check', { approaches: ['investigate', 'persuade', 'sense', 'influence'], rating: 20, hours: [1, 4] }),
+      S('settle', 'settle it', 'fight', { foes: { grade: 2, count: [1, 3] } }),
+    ],
+    complications: ['the trouble spreads to the barracks', 'an officer takes the wrong side', 'the infiltrators are armed'],
+  },
 };
-/** The types the code draws and the narrator may propose (joinMaster is only ever sent by the code). */
-export const MISSION_TYPE_IDS = Object.keys(MISSION_TYPES).filter((id) => id !== 'joinMaster');
+/** The types the code draws and the narrator may propose (joinMaster and the duty incidents are only ever raised by the code). */
+export const MISSION_TYPE_IDS = Object.keys(MISSION_TYPES).filter((id) => id !== 'joinMaster' && !MISSION_TYPES[id]!.incident);
 
 /**
  * Which types come to whom, by path and war (weights; invented). A posting's missions are drawn from the types launched from a
@@ -304,6 +326,12 @@ export const POSTING = {
   leaveDays: [7, 14] as readonly [number, number],
   /** Worlds within this many grid squares of the front's world are local to it (a posting's missions are launched there). */
   localSquares: 2,
+  /**
+   * Routine duty turning into something (m9-overnight-followup 4; invented): the chance each midnight of a long skip at the posting (reached,
+   * not on leave) that a patrol is ambushed or trouble breaks out at the post (about one in six weeks); the skip stops for it.
+   */
+  incidentChance: 1 / 45,
+  incidentTypes: ['patrolAmbush', 'postIncident'] as readonly string[],
 } as const;
 
 /** A front: one campaign of a total war, with its forward base or flagship (B5b). Years in BBY (negative = ABY). */
