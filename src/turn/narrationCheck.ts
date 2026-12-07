@@ -19,7 +19,7 @@ import type { CombatDraft } from './combatTurn';
 import { careApplied } from './context';
 import type { TurnDraft } from './resolve';
 
-export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled' | 'rangeWrong';
+export type NarrationIssueKind = 'sever' | 'hitNotInLog' | 'minionNotHit' | 'stepNotReached' | 'healingNotApplied' | 'woundOmitted' | 'woundMisplaced' | 'repeated' | 'slipNoHazard' | 'mechanicalTerms' | 'gearNotInBlock' | 'stepFailed' | 'groundReversed' | 'survivorCount' | 'lastingState' | 'captorsWrong' | 'missionOffered' | 'stageNarrated' | 'intentDropped' | 'travelNotStored' | 'dayCountWrong' | 'spanWrong' | 'masterNotTold' | 'summonsLeft' | 'rankContradicted' | 'riteWrong' | 'missionEndUntold' | 'gearGranted' | 'stageFailedTold' | 'earthMonth' | 'harmNotRolled' | 'rangeWrong' | 'pushUntold';
 export interface NarrationIssue {
   kind: NarrationIssueKind;
   /** The correction for the retry, and the log line. */
@@ -361,8 +361,8 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
       // 1. Severing with no sever.
       if (!facts.anySevered && !anyLost && SEVER.test(cl)) add('sever', 'no limb was severed in this passage: do not describe any severing or lost limb', s);
       // 2. Hits that are not in the log.
-      if (!playerHitSomeone && PLAYER_LANDS.some((re) => re.test(cl))) add('hitNotInLog', `${c.fighters[0]?.name ?? 'the player character'} hit nobody in this passage (every strike was NO HIT): the blade must not land, cut or score a touch`, s);
-      if (!facts.playerHit && PLAYER_IS_HIT.some((re) => re.test(cl))) add('hitNotInLog', `nobody hit ${c.fighters[0]?.name ?? 'the player character'} in this passage: describe no hit, graze or burn on them`, s);
+      if (!playerHitSomeone && !HIT_NEGATED.test(cl) && PLAYER_LANDS.some((re) => re.test(cl))) add('hitNotInLog', `${c.fighters[0]?.name ?? 'the player character'} hit nobody in this passage (every strike was NO HIT): the blade must not land, cut or score a touch`, s);
+      if (!facts.playerHit && !HIT_NEGATED.test(cl) && PLAYER_IS_HIT.some((re) => re.test(cl))) add('hitNotInLog', `nobody hit ${c.fighters[0]?.name ?? 'the player character'} in this passage: describe no hit, graze or burn on them`, s);
       // 3. A numbered minion that was not hit and still stands, cut down or carved through.
       for (const o of facts.unhitOpponents) {
         if (o.out || !o.minion) continue;
@@ -442,7 +442,7 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
       }
     }
     // 2b. A touch or a hit scored when nobody was hit at all (whole sentence, no near-miss words in it).
-    if (facts.hits.length === 0 && !c.narrate.some((r) => r.hit?.point) && !NOT_AN_EVENT.test(s) && ANY_TOUCH.test(s)) add('hitNotInLog', 'nobody was hit or touched in this passage (every exchange was NO HIT): describe no touch, hit or point scored', s);
+    if (facts.hits.length === 0 && !c.narrate.some((r) => r.hit?.point) && !NOT_AN_EVENT.test(s) && !HIT_NEGATED.test(s) && ANY_TOUCH.test(s)) add('hitNotInLog', 'nobody was hit or touched in this passage (every exchange was NO HIT): describe no touch, hit or point scored', s);
   }
   // 6. A wounding hit on the player or a named opponent that the narration never places (the wound left out).
   const lower = narrative.toLowerCase();
@@ -455,6 +455,56 @@ function combatIssues(narrative: string, c: CombatDraft, facts: CombatFacts): Na
   }
   out.push(...intentIssues(narrative, c, facts));
   out.push(...rangeIssues(narrative, c));
+  out.push(...pushIssues(narrative, c));
+  return out;
+}
+
+/** An attack or a shot in prose: the foe as its subject acts. */
+const ATTACKS = /\b(?:fires?|fired|firing|shoots?|shot at|opens? fire|loos\w+|strikes?|struck at|slash\w*|swings?|swung|lunges?|lunged|thrusts?|attacks?|attacked|hacks?|stabs?)\b/i;
+/** A foe going over in prose: a bowled-over mate told without its name ("bowling the two behind him off their feet"). */
+const BOWLED_WORDS = /\b(?:bowl\w*|knock\w* (?:\w+ ){0,4}?(?:over|down|flat|off (?:their|his|her|its) feet)|toppl\w*|sprawl\w*|tumbl\w*|crash\w* into|slam\w* into|careen\w* into|bowling|scatter\w*|off (?:their|his|her|its) feet|down in a heap|in a heap)\b/i;
+
+/**
+ * A strong Push told against its facts (m9-overnight 1A2; playtest 9): the foe it knocked down attacks or fires in the passage although it
+ * made no attack after the Push, or a group-mate it bowled over goes unmentioned. Conservative: an attempt or a negation is no attack, and a
+ * mate is mentioned by its name, by "the second trooper", or by a bowled-over sentence that names its kind or "others".
+ */
+export function pushIssues(narrative: string, c: CombatDraft): NarrationIssue[] {
+  const out: NarrationIssue[] = [];
+  const sentences = sentencesOf(narrative);
+  const lower = narrative.toLowerCase();
+  for (const r of c.narrate) {
+    const f = r.force;
+    if (!f?.success || !f.thrown || f.side !== 'A') continue;
+    const foe = c.fighters.find((x) => x.id === r.targetId);
+    if (!foe) continue;
+    // Knocked down: no attack of its own later in this passage, so none in prose.
+    const actedAfter = c.narrate.some((x) => x.n > r.n && x.targetId === foe.id && (x.striker === 'B' || x.hit?.by === 'B' || x.kind === 'buildUp'));
+    if (f.thrown.down && !actedAfter) {
+      const esc = foe.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const nameRe = new RegExp(`\\b${esc}\\b`, 'i');
+      for (const s of sentences) {
+        const hit = clausesOf(s).some((cl) => {
+          const m = nameRe.exec(cl);
+          const a = ATTACKS.exec(cl);
+          return m && a && m.index < a.index && !NEGATED.test(cl) && !ATTEMPT_WORDS.test(cl) && !/\b(?:tries|struggl\w*|scrambl\w*|claw\w*)\b/i.test(cl);
+        });
+        if (hit) out.push({ kind: 'pushUntold', text: `${foe.name} was knocked down by the Push (#${r.n}) and loses its next attack: it does not strike or fire in this passage; tell it down, thrown from ${f.thrown.from} to ${f.thrown.to}`, sentence: s });
+      }
+    }
+    // Each mate bowled over is told.
+    for (const b of f.bowled ?? []) {
+      if (b.held) continue;
+      const mate = c.fighters.find((x) => x.id === b.targetId);
+      if (!mate) continue;
+      const m = /^(.*\S)\s+(\d+)$/.exec(mate.name);
+      const noun = (m ? m[1]! : mate.name).split(/\s+/).pop()!.toLowerCase();
+      const ordinal = m ? ORDINALS[Number(m[2]) - 1] : undefined;
+      const named = lower.includes(mate.name.toLowerCase()) || (ordinal !== undefined && new RegExp(`\\b${ordinal}\\b(?:\\s+\\w+){0,3}\\s+${noun}`).test(lower));
+      const told = named || sentences.some((s) => BOWLED_WORDS.test(s) && new RegExp(`\\b(?:${noun}s|others?|two|both|comrades?|squadmates?|mates?|the rest|behind (?:him|her|it))\\b`, 'i').test(s));
+      if (!told) out.push({ kind: 'pushUntold', text: `#${r.n}: ${foe.name} was thrown into ${mate.name} and bowled them over (knocked down, no attack this exchange): tell it`, sentence: '' });
+    }
+  }
   return out;
 }
 
@@ -545,6 +595,11 @@ export function intentIssues(narrative: string, c: CombatDraft, facts: CombatFac
 }
 
 /** A touch or hit scored, whoever the subject is. */
+/**
+ * A sentence that says no hit landed (m9-overnight 1G19; "Neither of you manage to land a wounding blow", "neither of you lands a touch"):
+ * never a hit told. Narrow on purpose: "neither", "nor", "nobody", "not a single", "fails to", "without landing", "does not land".
+ */
+const HIT_NEGATED = /\b(?:neither|nor|nobody|no one|none of|not a single|not one|fail\w* to|without (?:landing|scoring|touching|connecting)|(?:(?:does|do|did|could|can)(?:n't| not)|cannot) (?:quite )?(?:land|touch|score|connect|find)|never (?:lands?|touch\w*|connects?|scores?|finds?)|no (?:blow|hit|touch|cut|strike) (?:lands|land|landed|connects))\b/i;
 const ANY_TOUCH = /\b(score|scores|scoring|land|lands|landing)\s+(a|an|the)\s+(?:[\w-]+[ ,]+){0,4}(touch|hit|point)\b/i;
 /** How a wounded location shows up in prose. */
 const PART_PROSE: Readonly<Record<string, RegExp>> = {

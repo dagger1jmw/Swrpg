@@ -111,7 +111,8 @@ export function fightView(s: GameState, last: { choices: readonly Choice[]; draf
 export function fightCalls(history: readonly { calls?: readonly unknown[]; draft: { combat?: CombatDraft | null } }[], fightId: string): number {
   const counts = (c: unknown): boolean => {
     const o = (c as { outcome?: string }).outcome ?? 'ok';
-    return !['http', 'timeout', 'network', 'noKey'].includes(o);
+    // As the meter (m9-overnight 1E14): a timeout reached the API and counts.
+    return !['http', 'network', 'noKey'].includes(o);
   };
   return history.reduce((n, r) => n + (r.draft.combat?.fightId === fightId ? (r.calls ?? []).filter(counts).length : 0), 0);
 }

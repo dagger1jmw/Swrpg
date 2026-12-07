@@ -40,6 +40,16 @@ export const COMBAT_WORD_GROUPS: readonly CombatWordGroup[] = [
  * - `withBolt`: other verbs (send, return, bat, turn, bounce, knock, swat, angle) need a bolt word and a "back" phrase.
  * Lightning is never a bolt here (Tutaminis is not this action).
  */
+/**
+ * How hard a Force action is pushed, in the player's words (m9-overnight 1A1): all-out first, then strong (the heavy effort), then light.
+ * "An all-out Force Push, holding nothing back" was read as a redirect; these words are effort, never a redirect.
+ */
+export const EFFORT_WORDS: readonly (readonly [RegExp, 'allOut' | 'heavy' | 'light'])[] = [
+  [/\ball[- ]out\b|\bwith (?:everything|all) (?:i have|i've got|i got|i can muster)\b|\bhold(?:s|ing)? nothing back\b|\beverything i(?:'ve| have) got\b|\bevery ounce\b|\bfull power\b|\ball my (?:power|strength|might)\b/, 'allOut'],
+  [/\b(?:heavy|heavily|strong|powerful|mighty|hard|full-force|forceful|massive|huge|great)\s+(?:force\s+)?(?:push|shove|blast|wave)\b|\bpush(?:es|ing)? (?:hard|harder|with real force)\b|\b(?:heavy|strong) effort\b|\bstrongly\b|\bwith all my might\b|\bwith full force\b/, 'heavy'],
+  [/\b(?:light|gentle|soft|small|little)\s+(?:force\s+)?(?:push|shove|nudge)\b|\bgently\b|\bnudge\b/, 'light'],
+];
+
 export const REDIRECT_WORDS = {
   always: /\b(?:redirect|redirects|redirecting|reflect|reflects|reflecting)\b/,
   deflect: /\b(?:deflect|deflects|deflecting)\b/,

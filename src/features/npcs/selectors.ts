@@ -81,7 +81,7 @@ export function selectNpcGen(s: GameState, id: string): NpcGen | null {
   if (n.gen) return n.gen.faction !== undefined ? n.gen : { ...n.gen, faction: n.factionId };
   const year = dateFromAbsDay(s.clock.now.day).year;
   // The generator reads the training age (D-474; D-603): its start ages and war years are a Human's stages.
-  return rollNpcInputs({ campaignSeed: s.meta.campaignId, npcId: id, role: n.role, ...(n.rankRole ? { rankRole: n.rankRole } : {}), faction: n.factionId, age: trainingAge(speciesDef(creationSpecies(n.speciesId)), selectNpcAgeOrDefault(s, id)), year, species: n.speciesId, ...(n.standout ? { standout: true } : {}) });
+  return rollNpcInputs({ campaignSeed: s.meta.campaignId, npcId: id, role: n.role, ...(n.rankRole ? { rankRole: n.rankRole } : {}), faction: n.factionId, age: trainingAge(speciesDef(creationSpecies(n.speciesId)), selectNpcAgeOrDefault(s, id)), year, species: n.speciesId, ...(n.standout ? { standout: true } : {}), ...(n.archetypeHint ? { archetype: n.archetypeHint } : {}) });
 }
 
 const levelCache = new Map<string, Readonly<Record<string, number>>>();

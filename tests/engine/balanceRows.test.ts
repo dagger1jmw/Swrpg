@@ -162,11 +162,12 @@ describe('rows 13 and 15, D-225 and D-227: capture and surrender', () => {
   });
 });
 
-describe('row 14, D-226: the usage meter counts 2xx replies and 429s only', () => {
+describe('row 14, D-226: the usage meter counts 2xx replies, 429s and timeouts only', () => {
   it.each([
     [new AiError('http', 'Gemini error 503', { status: 503 }), false],
     [new AiError('http', 'Gemini error 500', { status: 500 }), false],
-    [new AiError('timeout', 'no reply'), false],
+    // A timeout reached the API and was billed (m9-overnight 1E14, amends D-226): it counts.
+    [new AiError('timeout', 'no reply'), true],
     [new AiError('network', 'down'), false],
     [new AiError('noKey', 'no key'), false],
     [new AiError('rateLimit', 'quota', { status: 429 }), true],

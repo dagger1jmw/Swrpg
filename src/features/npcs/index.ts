@@ -27,7 +27,7 @@ import { selectLocationChain } from '../locations/selectors';
 const OFF_BOARD_WORDS: Readonly<Record<OffBoard, string>> = { unborn: 'not yet born', dead: 'dead', unavailable: 'out of sight', imprisoned: 'imprisoned' };
 import { inferSpecies, speciesFromWords } from '../../data/speciesWords';
 import { apprenticeRole, factionFromWords, roleFromWords } from '../../data/entityWords';
-import { roleForYear } from '../../data/npcGen.config';
+import { archetypeFromWords, roleForYear } from '../../data/npcGen.config';
 import { migrateNpcsSex, migrateNpcsV1, npcHealthSchema, npcsSliceSchema, type Npc, type NpcHealth, type NpcsSlice } from './npcs';
 import { resolveNpcRef, selectNpcAgeOrDefault, selectNpcGen, selectNpcLevels, selectNpcs } from './selectors';
 import { selectTraitorMark } from './allegiance';
@@ -50,6 +50,8 @@ export const npcIntroducedSchema = z.object({
   // The person's sex in plain words (m9-playtest4 item 9): male, female, man, woman, he, she. The code keeps it unless the name's pool
   // marks the other (the name and the sex never clash), the NPC is a droid (it) or a canon figure (the lore's).
   sex: z.string().max(20).optional(),
+  // The archetype in plain words when the narrator or the player names one (m9-overnight 2B7): "Inquisitor", "Guardian", "Sentinel".
+  archetype: z.string().max(40).optional(),
 });
 
 const npcRefKinds = { npcRef: ['npc'] } as const;
@@ -97,6 +99,7 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
   const speciesId = draw?.species && !words.trim() && (inferred.species === 'other' || inferred.species === 'unknown') ? draw.species : inferred.species;
   const sex = sexAtIntroduction(id, name, speciesId, String(e['description'] ?? ''), typeof e['sex'] === 'string' ? e['sex'] : undefined, draw?.sex);
   const standout = culture !== null && rareInCommand(culture, sex, speciesId);
+  const hint = archetypeFromWords(role ?? 'other', typeof e['archetype'] === 'string' ? e['archetype'] : undefined, name, String(e['description'] ?? ''));
   const npc: Npc = {
     id,
     name,
@@ -116,6 +119,7 @@ function introduce(slice: NpcsSlice, e: GameEvent, state: GameState): { slice: N
     health: null,
     sex,
     ...(standout ? { standout: true } : {}),
+    ...(hint ? { archetypeHint: hint } : {}),
   };
   return { slice: { ...slice, byId: { ...slice.byId, [id]: npc } }, id, existing: false, note: inferred.note, unread };
 }

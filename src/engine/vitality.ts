@@ -14,6 +14,16 @@ export function maxVitality(i: VitalityInputs): number {
 }
 
 /**
+ * Max Vitality as the body ages (m9-overnight 1F16; playtest 9: a created Master of 105 had 115 against a Knight of 28 at 76): the base,
+ * plus the body part (Endurance, Strength and the body ability, each before the decline) times what the body keeps (1 - the Endurance
+ * loss share, the same share Endurance's own level loses). The Force boost and the body ability decline with the body now, as Endurance does.
+ */
+export function maxVitalityAged(i: VitalityInputs, enduranceLoss: number): number {
+  const keep = 1 - Math.max(0, Math.min(1, enduranceLoss));
+  return VITALITY.base + (maxVitality(i) - VITALITY.base) * keep;
+}
+
+/**
  * Max Vitality with the lasting injuries' Endurance penalty (Jared, D-255, design default): max x (1 - the combined
  * lasting Endurance penalty), each injury's P x (1 - adaptation) (a lost leg 0.15, burns or lung damage 0.4).
  */

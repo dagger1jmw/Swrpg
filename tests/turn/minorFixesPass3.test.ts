@@ -143,9 +143,9 @@ describe('engine and turn fixes (issues 15-22)', () => {
     expect(r.notes).toEqual(['intent target "npc:line-trooper-1" is Line trooper 1, a minion of this fight: not an NPC, not sent to review']);
     expect((r.intent as { unknownNames: string[] }).unknownNames).toEqual([]);
   });
-  it('21: the fight\'s AI-call count leaves out 503s and timeouts, as the meter does', () => {
+  it('21: the fight\'s AI-call count leaves out 503s, as the meter does (a timeout reached the API and counts, m9-overnight 1E14)', () => {
     const turn = (outcomes: string[]) => ({ calls: outcomes.map((outcome) => ({ outcome })), draft: { combat: { fightId: 'f' } as CombatDraft } });
-    expect(fightCalls([turn(['http', 'http', 'ok']), turn(['timeout', 'ok', 'rateLimit:minute'])], 'f')).toBe(3);
+    expect(fightCalls([turn(['http', 'http', 'ok']), turn(['timeout', 'ok', 'rateLimit:minute'])], 'f')).toBe(4);
   });
   it('22: the XP line shows the surrender factor; a severed limb in words; the dev line names the kind fielded', async () => {
     let s = dev(dev(await knight('xp'), '/fight 1 duelist at -40 stakes serious'), '/exchanges 2');

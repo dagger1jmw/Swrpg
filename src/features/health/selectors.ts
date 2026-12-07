@@ -5,9 +5,9 @@ import type { GameState } from '../../state/gameState';
 import { SKILL_BY_ID, SKILL_IDS } from '../../data/skills';
 import { SEVERITIES } from '../../data/health.config';
 import { aidCap, lastingAffects, lastingPenalty, type LastingInjury } from '../../engine/lasting';
-import { maxVitality, maxVitalityWithLasting } from '../../engine/vitality';
+import { maxVitalityAged, maxVitalityWithLasting } from '../../engine/vitality';
 import { isDying, isIncapacitated, locationPenalty, statusLabel, woundLabel, woundPenalty, type Wound } from '../../engine/wounds';
-import { selectBodyAbilityLevel, selectCapacities, selectLevelExact, selectPerformance } from '../progression/selectors';
+import { selectAgeing, selectBodyAbilityLevel, selectCapacities, selectLevelExact, selectPerformanceUnaged } from '../progression/selectors';
 import type { HealthSlice } from './health';
 
 export const selectMeters = (s: GameState): Meters => s.health.meters;
@@ -39,7 +39,8 @@ export const selectMaxFraction = (s: GameState): number => {
 // ---- Vitality, wounds and status (health §3-6; M5). All derived; nothing here is stored. ----
 
 export function selectMaxVitality(s: GameState): number {
-  const base = maxVitality({ endurance: selectPerformance(s, 'endurance'), strength: selectPerformance(s, 'strength'), bodyAbility: selectBodyAbilityLevel(s) });
+  // The body's age (m9-overnight 1F16): the decline taken once on the body part, as Endurance takes it.
+  const base = maxVitalityAged({ endurance: selectPerformanceUnaged(s, 'endurance'), strength: selectPerformanceUnaged(s, 'strength'), bodyAbility: selectBodyAbilityLevel(s) }, selectAgeing(s).loss.endurance ?? 0);
   // The lasting injuries' Endurance penalty (D-255).
   return maxVitalityWithLasting(base, lastingPenalty(s.health.lasting as readonly LastingInjury[], 'endurance'));
 }

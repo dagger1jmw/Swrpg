@@ -83,6 +83,18 @@ export const FORCE_SCORE = { forceControl: 0.6, meditation: 0.4 } as const;
 
 /** Narration (item 6): a body past this Human-equivalent age reads as old. */
 export const OLD_BODY_H = 80;
+/** A body only a little past its prime (m9-overnight 1F17): within this many Human-equivalent years of PRIME_H it reads "just past its prime". */
+export const JUST_PAST_PRIME_YEARS = 10;
+
+/**
+ * Old by years lived (m9-overnight 1F15; playtest 9: a Jedi of 105 never read as old): past OLD_BODY_H Human-equivalent years, with the body
+ * beside it: "old (82), but hale: body reads as a Human of 65", or "old (105): body reads as a Human of 86". Empty below.
+ */
+export function oldWords(humanAge: number, bodyAge: number): string {
+  if (humanAge < OLD_BODY_H) return '';
+  const years = Math.floor(humanAge);
+  return bodyAge < OLD_BODY_H ? `old (${years}), but hale: body reads as a Human of ${Math.round(bodyAge)}` : `old (${years}): body reads as a Human of ${Math.round(bodyAge)}`;
+}
 
 /**
  * The player's class by start option (item 2; data/startOptions.ts), else by path and archetype. Jedi starts take the Jedi term.

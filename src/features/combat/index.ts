@@ -12,7 +12,7 @@ import { STRIKE_AT, strikeIntentFor, INTERRUPT_CATEGORIES, INTERRUPT_CAUSES, INT
 import { afterBout, newSession, runSession, sessionOutcome, type SparSessionState } from '../../engine/sparSession';
 import { roundStats } from '../../engine/tournamentStats';
 import { hazardOnAll, rollBoutHazards } from '../../engine/terrainHazard';
-import { BODY_PARTS, WEAPON_KINDS, type BodyPart, type HazardType, type WeaponKind } from '../../data/health.config';
+import { BODY_PARTS, EFFORT_INPUTS, normalizeEffort, WEAPON_KINDS, type BodyPart, type EffortInput, type HazardType, type WeaponKind } from '../../data/health.config';
 import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindPlural } from '../../data/npcGen.config';
 import { dateFromAbsDay, toAbsSecond } from '../../engine/calendar';
 import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
@@ -611,6 +611,8 @@ const stepSchema = z.object({
   aim: z.enum(BODY_PARTS).optional(),
   power: z.enum(['barrier', 'bubble']).optional(),
   trigger: z.enum([...THREATS, 'any']).optional(),
+  /** How hard (m9-overnight 1A1): the panel's light / normal / strong / all-out, or the engine's names; strong is heavy. */
+  effort: z.enum(EFFORT_INPUTS).optional(),
   /** A named application (m9-playtest8 item 3): "Force Wave" on a Push. */
   appId: z.string().max(40).optional(),
 });
@@ -620,7 +622,7 @@ function toStep(x: z.infer<typeof stepSchema>): SequenceStep | null {
   if (x.kind === 'stance' && x.stance) return { kind: 'stance', stance: x.stance };
   if (x.kind === 'tactic' && x.tactic) return { kind: 'tactic', tactic: x.tactic };
   if (x.kind === 'maneuver' && x.maneuver) return { kind: 'maneuver', maneuver: x.maneuver };
-  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(x.objectTag ? { objectTag: x.objectTag } : {}), ...(x.appId ? { appId: x.appId } : {}), ...(x.action === 'ready' ? { readyPower: x.power ?? 'barrier', trigger: x.trigger ?? 'any' } : {}) };
+  if (x.kind === 'forceAction' && x.action) return { kind: 'forceAction', action: x.action, ...(normalizeEffort(x.effort) ? { effort: normalizeEffort(x.effort)! } : {}), ...(x.objectTag ? { objectTag: x.objectTag } : {}), ...(x.appId ? { appId: x.appId } : {}), ...(x.action === 'ready' ? { readyPower: x.power ?? 'barrier', trigger: x.trigger ?? 'any' } : {}) };
   if (x.kind === 'strike') return x.aim ? { kind: 'strike', aim: x.aim } : { kind: 'strike' };
   if (x.kind === 'redirect') return { kind: 'redirect' };
   if (x.kind === 'defend') return { kind: 'defend' };
@@ -941,7 +943,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         tactic: z.enum(TACTICS).optional(),
         maneuver: z.enum(MANEUVERS).optional(),
         form: z.string().optional(),
-        force: z.object({ kind: z.enum(FORCE_ACTION_KINDS as unknown as [ForceActionKind, ...ForceActionKind[]]), effort: z.enum(['light', 'standard', 'heavy', 'allOut']).optional(), objectTag: z.string().optional(), power: z.enum(['barrier', 'bubble']).optional(), trigger: z.enum([...THREATS, 'any']).optional() }).optional(),
+        force: z.object({ kind: z.enum(FORCE_ACTION_KINDS as unknown as [ForceActionKind, ...ForceActionKind[]]), effort: z.enum(EFFORT_INPUTS).optional(), objectTag: z.string().optional(), power: z.enum(['barrier', 'bubble']).optional(), trigger: z.enum([...THREATS, 'any']).optional() }).optional(),
         targetRef: z.string().optional(),
         steps: z.array(stepSchema).max(SEQUENCE_SCHEMA_MAX).optional(),
       }),
@@ -1094,7 +1096,9 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             }
           }
         } else if (action === 'force') {
-          const f = e['force'] as { kind: ForceActionKind; effort?: 'light' | 'standard' | 'heavy' | 'allOut'; objectTag?: string; power?: ShieldPower; trigger?: ThreatKind | 'any' };
+          const f0 = e['force'] as { kind: ForceActionKind; effort?: EffortInput; objectTag?: string; power?: ShieldPower; trigger?: ThreatKind | 'any' };
+          const fe = normalizeEffort(f0.effort);
+          const f = { ...f0, effort: fe };
           // An ability the character does not know: the step line "FAILED (you don't know X)", a quiet no-effect beat with
           // no exchange and no AI call (D-210), never a rejected event that leaves the narrator nothing to tell.
           const r0 = runSequence({ duel, patternUses: active.patternUses, objects: active.objects }, ctxD, day, [{ kind: 'forceAction', action: f.kind, ...(f.effort ? { effort: f.effort } : {}), ...(f.objectTag ? { objectTag: f.objectTag } : {}), ...(f.kind === 'ready' ? { readyPower: f.power ?? 'barrier', trigger: f.trigger ?? 'any' } : {}) }], 1, active.objectSizes, forceProfile(s));

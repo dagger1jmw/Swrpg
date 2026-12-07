@@ -43,7 +43,7 @@ import {
 import type { ForceEffort } from '../data/health.config';
 import { CONSTRAINT_FORBIDS, FORCE_FIRST, PRIDE, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
 import { bandIndex, forceBandMod, stepBand } from './bands';
-import { combatIntegration, forceActionOnly, type ForceActionKind, type ForceActionRecord } from './combatForce';
+import { CI_TRACK_TEXT, ciTargetOf, combatIntegration, forceActionOnly, type ForceActionKind, type ForceActionRecord } from './combatForce';
 import { applyForceLoad, forceFraction, forceLoadPerUse, healSelfLoad, rollCollapse } from './forceMeter';
 import { breachContest } from './forceDefense';
 import { disciplineLevels } from './forceTechniques';
@@ -280,6 +280,8 @@ interface Situation {
   engaged: boolean;
   /** The track against the NPC, in steps (positive = losing). */
   against: number;
+  /** Ahead on the body (m9-overnight 1C4): its Vitality share above its foe's. Losing the track while ahead on the body is no danger. */
+  aheadOnBody: boolean;
   hurt: boolean;
   foeBeaten: boolean;
   foeSpamming: boolean;
@@ -303,6 +305,7 @@ function situation(s: DuelState, ctx: DuelContext, side: SideId, f: Fighter, foe
     dist,
     engaged: dist === 'engaged',
     against: side === 'B' ? s.advantage : -s.advantage,
+    aheadOnBody: f.vitality / Math.max(1e-9, f.maxVitality) > foe.vitality / Math.max(1e-9, foe.maxVitality),
     hurt: f.vitality <= SITUATION.badlyHurt * f.maxVitality || (worst !== null && SEVERITIES.indexOf(worst) >= SEVERITIES.indexOf('severe')),
     foeBeaten: foe.vitality <= SITUATION.foeBeaten * foe.maxVitality,
     foeSpamming: recent.length >= SITUATION.spamming,
@@ -392,7 +395,9 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   if (load >= stop && !closerOn) {
     const em: NpcDecision[] = [];
     if (x.lethal && has('barrier') && !f.defense?.shield) em.push({ power: 'barrier', effort: 'standard', why: 'a barrier against a lethal Force attack' });
-    if (x.engaged && x.against >= SITUATION.losingBadly && has('push')) em.push({ power: 'push', effort: 'standard', why: 'an escape Push, losing badly in blade reach' });
+    // Only in real danger (m9-overnight 1C4; playtest 9: Vorn's "escape Push, losing badly in blade reach" while she led): in blade reach,
+    // the track at least losingBadly against it, and not ahead on the body. The reason names the track.
+    if (x.engaged && x.against >= SITUATION.losingBadly && !x.aheadOnBody && has('push')) em.push({ power: 'push', effort: 'standard', why: `an escape Push, losing badly in blade reach (track ${x.against} against)` });
     if (x.hurt && has('heal')) em.push({ power: 'heal', effort: 'heavy', why: 'Heal Self to stay up' });
     const first = em[0];
     if (!first) return [null, rng];
@@ -539,7 +544,7 @@ function npcOnlyAction(s0: DuelState, side: SideId, user0: Fighter, foe0: Fighte
     // One severity step of the worst wound a use (A3): d20 + Heal Self (CI cut named) vs the wound's difficulty; a heavy Push's load.
     const worst = user.wounds.filter((w) => w.healProgress < 1).sort((a, b) => SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity))[0];
     dc = dcForRating(HEAL_SELF.dcRating[worst?.severity ?? 'minor'] ?? 10);
-    [roll, rng] = basicRoll(rng, ci.effectiveLevel, [], [{ source: def.label, value: def.level / 10 }, ...(ci.effectiveLevel !== def.level ? [{ source: 'combat integration', value: (ci.effectiveLevel - def.level) / 10 }] : [])]);
+    [roll, rng] = basicRoll(rng, ci.effectiveLevel, [], [{ source: def.label, value: def.level / 10 }, ...(ci.effectiveLevel !== def.level ? [{ source: `combat integration (${CI_TRACK_TEXT[ciTargetOf(foe, 'push').forceUser ? 'force' : 'other']})`, value: (ci.effectiveLevel - def.level) / 10 }] : [])]);
     success = !!worst && roll.natural !== 'nat1' && roll.total >= dc;
     outcome = !worst ? 'skillTooLow' : roll.natural === 'nat1' ? 'natural1' : success ? 'success' : 'skillTooLow';
     load = healSelfLoad(def.level, 1, ci.strainMult);
@@ -756,12 +761,17 @@ export function npcForceStatus(f: Fighter): string[] {
   const st = k.state;
   const load = loadOf(f);
   const out: string[] = [];
-  if (st.spent) out.push('spent');
+  // The states by load (m9-overnight 1C5; playtest 9: Vorn read "straining" from exchange 30 to 93 at 87-99%): "spent" at 1.0, "nearly
+  // spent" from its stopping point (its voluntary Force use is over), "straining" from STRAIN_SHOWN_AT; a closer "going all in" instead.
+  const spent = st.spent || (load >= 1 - 1e-9 && !st.deeper);
+  const nearly = !spent && !st.triggered && load >= stopAt(k);
+  if (spent) out.push('spent');
   else if (st.triggered) out.push('going all in');
-  if (st.deeper) out.push(`draws deeper than ${pronounOf(k)} should`);
-  else if (!st.spent && load >= STRAIN_SHOWN_AT) out.push('straining');
-  else if (!st.spent && (st.uses ?? 0) > 0) out.push('drawing on the Force');
-  if (st.backlashed && !st.spent) out.push('backlash: no more Force this fight');
+  else if (nearly) out.push('nearly spent');
+  if (st.deeper && !spent) out.push(`draws deeper than ${pronounOf(k)} should`);
+  else if (!spent && !nearly && !st.triggered && load >= STRAIN_SHOWN_AT) out.push('straining');
+  else if (!spent && !nearly && !st.triggered && (st.uses ?? 0) > 0) out.push('drawing on the Force');
+  if (st.backlashed && !spent) out.push('backlash: no more Force this fight');
   if (st.switchedTo) out.push(`shifted into ${FORM_NAME[st.switchedTo] ?? st.switchedTo}`);
   return out;
 }

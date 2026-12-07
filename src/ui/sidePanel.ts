@@ -25,11 +25,13 @@ import { selectFatigue } from '../features/health/selectors';
 import { selectAbilityTerm, selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
 import { dateFromAbsDay, formatClock, formatDate, timeOfDayLabel } from '../engine/calendar';
-import { selectAgeWords, selectBirthDay, selectCharacterName } from '../features/character/selectors';
+import { selectAgeWords, selectBirthDay, selectCharacterName, selectHumanAge } from '../features/character/selectors';
+import { JUST_PAST_PRIME_YEARS, oldWords } from '../data/lifespan.config';
 import { selectNow } from '../features/clock/selectors';
 import { selectCurrentLocationId, selectLocationChain, selectLocations } from '../features/locations/selectors';
 import { selectArc, selectChapters, selectCurrentChapter, selectFacts, selectOpenReview, selectPlayerPins } from '../features/memory/selectors';
-import { selectNpcAge, selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
+import { selectNpcAge, selectNpcGen, selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
+import { ROLE_ARCHETYPES } from '../data/npcGen.config';
 import { selectCompanionIds } from '../features/duty/selectors';
 import { selectPacingLevel, selectPresentNpcIds } from '../features/pacing/selectors';
 import { selectRelationship, selectRelationshipLabel } from '../features/relationships/selectors';
@@ -403,10 +405,11 @@ function character(p: SidePanelProps): HTMLElement[] {
   const byCat = ORDER.map((cat) => ({ cat, rows: views.filter((v) => v.category === cat && Math.max(v.levelExact, v.basics) >= 0.5).sort((a, b) => Math.max(b.levelExact, b.basics) - Math.max(a.levelExact, a.basics)) })).filter((g) => g.rows.length);
   return [
     el('div', { class: 'card' }, [
-      el('div', { class: 'card-title' }, [el('strong', { text: selectCharacterName(s) }), el('span', { class: 'rel', text: selectAgeWords(s) })]),
+      el('div', { class: 'card-title' }, [el('strong', { text: selectCharacterName(s) }), el('span', { class: 'rel', text: `${selectAgeWords(s)}${oldWords(selectHumanAge(s), ageing.bodyAge) ? `, ${oldWords(selectHumanAge(s), ageing.bodyAge)}` : ''}` })]),
       kv('Species', speciesDef(c.speciesId).name),
       speciesTraits.length ? kv('Species traits', speciesTraits.join('; ')) : null,
-      ageing.bodyAge > PRIME_H ? kv('Body', `past its prime: reads as a Human of ${Math.round(ageing.bodyAge)}`) : null,
+      // "Just past its prime" for a body only a little past it (m9-overnight 1F17: a body at 40 read "past its prime: reads as a Human of 38").
+      ageing.bodyAge > PRIME_H ? kv('Body', `${ageing.bodyAge - PRIME_H < JUST_PAST_PRIME_YEARS ? 'just past its prime' : 'past its prime'}: reads as a Human of ${Math.round(ageing.bodyAge)}`) : null,
       kv('Path', `${c.path}, ${archetypeDef(c.archetype).name}`),
       kv('Rank', selectRankName(s)),
       kv('Training', c.trainingStartAge === null ? 'untrained' : `since age ${c.trainingStartAge}`),
@@ -452,6 +455,15 @@ function character(p: SidePanelProps): HTMLElement[] {
   ];
 }
 
+/** The engine's archetype and rank for a generated person (m9-overnight 1E12): "Jedi Consular, Knight". Null for canon figures and roles with one archetype. */
+function trainedAs(s: GameState, n: { id: string; role: string; canonId: string | null; gen: { archetype: string; rank: string } | null }): string | null {
+  if (n.canonId || (!n.gen && (ROLE_ARCHETYPES[n.role]?.length ?? 0) < 2)) return null;
+  const g = n.gen ?? selectNpcGen(s, n.id);
+  if (!g) return null;
+  const rank = g.rank === 'none' || g.rank === 'career' ? '' : `, ${g.rank.charAt(0).toUpperCase()}${g.rank.slice(1)}`;
+  return `${archetypeDef(g.archetype).name}${rank}`;
+}
+
 /** The People card's familiarity line (m9-adaptation D13): "knows your Soresu well; you know Joran's Shii-Cho a little". */
 export function duelFamiliarity(n: { name: string; familiarity?: { knowsYou: Record<string, FamiliarityEntry>; youKnow: Record<string, FamiliarityEntry> } | undefined }, day: number): string | undefined {
   const f = n.familiarity;
@@ -486,6 +498,8 @@ function people(p: SidePanelProps): HTMLElement[] {
       el('div', { class: 'hint', text: [n.id, n.speciesId, selectNpcPronouns(s, n.id).label, n.factionId, n.role, age !== null ? `about ${age}` : null, n.status, present.has(n.id) ? 'here now' : null].filter(Boolean).join(' · ') }),
       n.description ? el('p', { text: n.description }) : null,
       kv('Also known as', n.aliases.join(', ')),
+      // What the engine fights them as (m9-overnight 1E12): the generator's archetype and rank, never the narrator's words.
+      kv('Trained as', trainedAs(s, n)),
       kv('Last change', rel?.lastReason),
       // Lasting familiarity (m9-adaptation D13): what each knows of the other's Forms from fighting.
       kv('Duels', duelFamiliarity(n, s.clock.now.day)),

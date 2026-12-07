@@ -11,7 +11,7 @@ import { el, input } from './dom';
 export const showsForce = (s: GameState): boolean => s.character.path !== 'career' || selectForceCountShown(s) !== null;
 
 /** One CI track for the card (m9-npc-force2 item 7g): the CI a fight uses, "floor" when the rank floor is above it, a fade from its peak. */
-const ciTrackText = (label: string, t: CITrackView): string => `${label} ${t.ci.toFixed(1)}${t.ci > t.earned + 1e-9 ? ' (rank floor)' : ''}${t.fading ? ` (fading, peak ${t.peak.toFixed(1)})` : t.peak > t.earned + 0.05 ? ` (regrowing to ${t.peak.toFixed(1)})` : ''}`;
+const ciTrackText = (label: string, t: CITrackView): string => `${label} ${t.ci.toFixed(1)}${t.ci > t.earned + 1e-9 ? ` (rank floor; earned ${t.earned.toFixed(1)})` : ''}${t.fading ? ` (fading, peak ${t.peak.toFixed(1)})` : t.peak > t.earned + 0.05 ? ` (regrowing to ${t.peak.toFixed(1)})` : ''}`;
 
 /** The combat integration lines under a technique: both tracks for each combat ability it carries. */
 function ciLines(t: TechniqueView): HTMLElement[] {

@@ -25,7 +25,7 @@ import { closedWorlds, mapSide, WORLD_STATES, worldStateAt } from '../data/galax
 import { healingFluidAt } from '../data/health.config';
 import { holocronLine, holocronsAt } from '../data/holocrons';
 import { CANON_BY_ID } from '../data/canonNpcs';
-import { OLD_BODY_H } from '../data/lifespan.config';
+import { OLD_BODY_H, oldWords } from '../data/lifespan.config';
 import { canonDepartureWords, canonOffBoard, canonStatusAt } from '../engine/canonRoster';
 import { findCanonEntity } from '../lore/retrieve';
 import { FATE_ACT_NOTE, NARRATION_LENGTH, STRIKE_AT, SUBDUE_TEXT, type SubdueMode } from '../data/combat.config';
@@ -42,7 +42,7 @@ import { archetypeDef } from '../data/archetypes';
 import { SKILL_BY_ID, SKILL_IDS } from '../data/skills';
 import { speciesDef, speciesTableId } from '../data/species';
 import { traitsOf } from '../data/speciesTraits';
-import { PC_REF, selectAgeWords, selectCharacter, selectCharacterName, selectIsTestCharacter } from '../features/character/selectors';
+import { PC_REF, selectAgeWords, selectCharacter, selectCharacterName, selectHumanAge, selectIsTestCharacter } from '../features/character/selectors';
 import { pendingScenario } from './devScenario';
 import { selectFatigue } from '../features/health/selectors';
 import { selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats } from '../features/progression/selectors';
@@ -1095,8 +1095,10 @@ function namedCanonIds(state: GameState, focus: readonly string[], playerText: s
  * character's own lifespan, so a long-lived Master is old later than a labourer.
  */
 function oldBodyWords(state: GameState): string {
+  // Old by years lived (m9-overnight 1F15), the body beside it; a body old before its years (a short life) still reads old.
   const body = selectAgeing(state).bodyAge;
-  return body >= OLD_BODY_H ? `, old (the body of a Human of ${Math.round(body)})` : '';
+  const words = oldWords(selectHumanAge(state), body);
+  return words ? `, ${words}` : body >= OLD_BODY_H ? `, old in body (the body of a Human of ${Math.round(body)})` : '';
 }
 
 const OFF_BOARD_TEXT = { unborn: 'not yet born', dead: 'dead', unavailable: 'out of sight', imprisoned: 'imprisoned elsewhere' } as const;

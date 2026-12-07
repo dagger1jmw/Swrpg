@@ -242,6 +242,14 @@ export const FORCE_METER = {
 /** Effort multipliers on Force load (health §2). */
 export const FORCE_EFFORT = { light: 0.5, standard: 1.0, heavy: 2.0, allOut: 3.5 } as const;
 export type ForceEffort = keyof typeof FORCE_EFFORT;
+/**
+ * The effort words a player may give (m9-overnight 1A1): the panel's light / normal / strong / all-out and the engine's names. "strong"
+ * is heavy (a heavy Push), "normal" standard.
+ */
+export const EFFORT_INPUTS = ['light', 'normal', 'standard', 'strong', 'heavy', 'allOut'] as const;
+export type EffortInput = (typeof EFFORT_INPUTS)[number];
+export const normalizeEffort = (e: string | undefined): ForceEffort | undefined =>
+  e === undefined ? undefined : e === 'strong' ? 'heavy' : e === 'normal' ? 'standard' : e === 'light' || e === 'standard' || e === 'heavy' || e === 'allOut' ? e : undefined;
 /** Base Force load per use for combat abilities (health §2; every catalog ability declares one in M6). */
 export const FORCE_BASE_LOAD: Readonly<Record<string, number>> = {
   telekinesis: 0.15,

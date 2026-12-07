@@ -2,7 +2,7 @@
 // narration and the UI read. Pure.
 import { QUIET_LINES, QUIET_LINES_RANGED, fillLine, type LineSide } from '../data/combatLines';
 import { RANGED_WEAPONS } from '../data/weapons';
-import type { WeaponKind } from '../data/health.config';
+import { normalizeEffort, type WeaponKind } from '../data/health.config';
 import { isNarratedBeat, type BeatReason } from '../data/combat.config';
 import type { Intent } from '../ai/schemas/intent';
 import type { ForceActionKind } from '../engine/combatForce';
@@ -14,7 +14,7 @@ import { lastingState, type LastingInjury } from '../engine/lasting';
 import type { ActiveFight, FightSummary } from '../features/combat/selectors';
 import type { GameState } from '../state/gameState';
 import type { CombatActionInput } from './record';
-import { COMBAT_WORD_GROUPS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, MOVE_WORDS, OBJECT_WORDS, REDIRECT_WORDS, SPEECH_WORDS, STRIKE_WORDS } from '../data/combatWords';
+import { COMBAT_WORD_GROUPS, EFFORT_WORDS, FORCE_CLAUSE_WORDS, FORCE_GESTURE, FORM_WORDS, MOVE_WORDS, OBJECT_WORDS, REDIRECT_WORDS, SPEECH_WORDS, STRIKE_WORDS } from '../data/combatWords';
 import { APPLICATION_BY_ID, COMBAT_APPLICATIONS } from '../data/forceTechniques';
 
 /**
@@ -153,12 +153,30 @@ export function objectIn(clause: string): string | null {
 
 /** The Force step action a clause names, or null. An application named (a Force Wave) is its action (m9-playtest8 item 3). */
 export function forceActionIn(raw: string): string | null {
+  // Meeting a Force power is a defence, not using it (m9-overnight 1E10: "Deflect the lightning with your lightsaber and press the attack"
+  // logged "Force lightning: FAILED (you don't know Force Lightning)").
+  if (FORCE_DEFENDED.test(withoutGestures(raw))) return null;
+  return forceWordIn(raw);
+}
+
+/** The Force action a clause's words name, defended or not. */
+function forceWordIn(raw: string): string | null {
   const clause = withoutGestures(raw);
   const app = applicationIn(clause);
   if (app) return app.action;
   for (const [action, words] of Object.entries(FORCE_CLAUSE_WORDS)) if (words.some((w) => has(clause, w))) return action;
   return null;
 }
+
+/** How hard the words push a Force action (m9-overnight 1A1, EFFORT_WORDS): allOut, heavy (strong) or light; null when they do not say. */
+export function effortIn(text: string): 'allOut' | 'heavy' | 'light' | null {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ')} `;
+  for (const [re, e] of EFFORT_WORDS) if (re.test(t)) return e;
+  return null;
+}
+
+/** A defensive verb against a Force power in the same clause: deflect, catch or absorb the lightning, resist the choke, brace against a Push. */
+const FORCE_DEFENDED = /\b(?:deflect\w*|catch\w*|caught|absorb\w*|block\w*|parr(?:y|ies|ied|ying)|resist\w*|brac\w+|withstand\w*|weather\w*|endur\w*|shrug\w* off|dodg\w*|evad\w*|duck\w*|tutaminis|break free|breaking free|fight off|throw off|counter\w*)\b/;
 
 /** Words that open a clause without being its subject ("as the Sith hurls ...", "when he lunges ..."). */
 const SUBORDINATE = /^\s*(?:as|when|while|whilst|after|once|if|because|since|just as|even as|so)\s+/;
@@ -177,6 +195,9 @@ export function othersClause(clause: string): boolean {
   if (/ (?:at|into|toward|towards|against|on) me /.test(c)) return true;
   // The player's own power told as the subject ("the Force slams him back", "a wave of force hurls them") is the player's.
   if (/^\s*(?:the|a|an) (?:force|wave|surge|blast|burst|pulse|wall|shockwave|current|push)\b/.test(body)) return false;
+  // A Force action named as a noun phrase, with words before it (m9-overnight 1A1: "An all-out Force Push, holding nothing back" read as
+  // someone else's Push, so the player's Push step was dropped and the intent's redirect kept): the player's.
+  if (/^\s*(?:a|an)\s+(?:[a-z'-]+\s+){0,3}(?:force\s+)?(?:push|wave|blast|pull|shove|choke|grip|lightning|repulse|throw)\b/.test(body)) return false;
   return THIRD_SUBJECT.test(body);
 }
 
@@ -205,7 +226,32 @@ export function applicationIn(raw: string): { appId: string; action: string } | 
 /** The player's own words for a stance: the word groups' stances (D-179) or the stance named outright. */
 const STANCE_NAMED = /\b(aggressive|aggressively|defensive|defensively|balanced|stance|on the offensive|on the defensive)\b/i;
 
+/** The Force actions effort moves (a Push, a throw, a choke, lightning). */
+const EFFORT_ACTIONS = new Set(['push', 'throw', 'choke', 'lightning']);
+
 export function reconcileSteps(text: string, steps0: readonly StepLike[], max: number): StepLike[] {
+  const mine = clausesOf(text).filter((c) => !othersClause(c));
+  const forceClauses = mine.filter((c) => !isRedirectClause(c) && forceActionIn(c) !== null);
+  // The intent's redirect with no redirect clause in the words and a Force action named (m9-overnight 1A1: "an all-out Force Push, holding
+  // nothing back" read as a redirect) is dropped: the words are the authority.
+  const noRedirect = forceClauses.length > 0 && !mine.some(isRedirectClause);
+  // A Force power the words only defend against (m9-overnight 1E10) is no step of the player's.
+  const defendedOnly = new Set(mine.filter((c) => FORCE_DEFENDED.test(withoutGestures(c))).map(forceWordIn).filter((x): x is string => x !== null && !forceClauses.some((c) => forceActionIn(c) === x)));
+  const steps1 = defendedOnly.size ? steps0.filter((x) => !(x.kind === 'forceAction' && defendedOnly.has(String(x.action)))) : steps0;
+  const out = reconcileStepsBase(text, noRedirect ? steps1.filter((x) => x.kind !== 'redirect') : steps1, max);
+  // How hard (m9-overnight 1A1): the effort its own clause names, else the effort the words name when there is one Force action.
+  const perClause = forceClauses.map((c) => effortIn(c));
+  const whole = effortIn(mine.join(' '));
+  let k = 0;
+  const forceSteps = out.filter((x) => x.kind === 'forceAction').length;
+  return out.map((x) => {
+    if (x.kind !== 'forceAction') return x;
+    const e = perClause[k++] ?? (forceSteps === 1 ? whole : null);
+    return e && EFFORT_ACTIONS.has(String(x.action)) ? { ...x, effort: e } : x;
+  });
+}
+
+function reconcileStepsBase(text: string, steps0: readonly StepLike[], max: number): StepLike[] {
   // A stance the intent added that the words never asked for is dropped (D-242; pass 3: "dive behind a stack of
   // crates" and "keep low" became defensive stance steps, which then stayed set). The word groups' stances stay.
   const askedStance = STANCE_NAMED.test(text) || combatWordsAction(text)?.['stance'] !== undefined;
@@ -349,6 +395,8 @@ export function reconcileCombatPayload(text: string | undefined, payload: Record
   } else if (a === 'continue' || a === 'posture' || a === 'clarify' || a === 'aim') steps = [];
   else return payload;
   const next = reconcileSteps(text, steps, max);
+  // A Force action the words only defend against, and nothing else asked (m9-overnight 1E10): the next beat, not the power.
+  if (a === 'force' && !next.length) return { action: 'continue' };
   // Same steps (not only the same count: a misread strike turned into a redirect keeps the length, m9-fix-deflect).
   if (JSON.stringify(next) === JSON.stringify(steps) && a !== 'posture' && a !== 'clarify' && a !== 'continue' && a !== 'aim') return payload;
   const acts = next.some((x) => x.kind === 'strike' || x.kind === 'forceAction' || x.kind === 'redirect');
@@ -433,7 +481,7 @@ const FORCE_KINDS: Readonly<Record<string, ForceActionKind>> = { forcePush: 'pus
 /** The combat action an intent asks for in a fight (typed input): a sequence, a Force action, a tactic, or the next beat. */
 export function combatActionFromIntent(intent: Intent | null): Record<string, unknown> {
   if (intent?.sequence?.length) return { action: 'sequence', steps: intent.sequence };
-  if (intent?.forceAbility && FORCE_KINDS[intent.forceAbility]) return { action: 'force', force: { kind: FORCE_KINDS[intent.forceAbility], ...(intent.effort ? { effort: intent.effort } : {}) } };
+  if (intent?.forceAbility && FORCE_KINDS[intent.forceAbility]) return { action: 'force', force: { kind: FORCE_KINDS[intent.forceAbility], ...(normalizeEffort(intent.effort) ? { effort: normalizeEffort(intent.effort) } : {}) } };
   if (intent?.tactic) return { action: 'tactic', tactic: intent.tactic };
   // "Go for his head": the next strike is aimed (D-171).
   if (intent?.aim) return { action: 'aim', part: intent.aim };

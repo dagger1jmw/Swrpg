@@ -177,11 +177,14 @@ describe('sparring sessions (D-168)', () => {
     const p = withJediPartner(s.state);
     return { ...s, state: applyEvents(REGISTRY, p.state, [{ type: 'combatStarted', opponentRefs: [p.id], stakes: 'spar', terrainTags: ['flatFloor'] }], { source: 'ai' }).state };
   };
-  it('a default sparring session resolves in code with one narration call for the whole session', async () => {
-    const { deps, provider } = setup(many(3));
-    const s = sparPending(session());
+  it('a spar starts with its first bout played (m9-overnight 1G18); Spar it out resolves the rest with one narration call', async () => {
+    const { deps, provider } = setup(many(4));
+    const s0 = sparPending(session());
+    const first = await playTurn(deps, s0, beat('continue'));
+    expect(first.session.state.combat.active?.session?.playing).toBe(true);
+    const s = first.session;
     const before = provider.calls.length;
-    const t = await playTurn(deps, s, beat('continue'));
+    const t = await playTurn(deps, s, beat('resolve'));
     expect(provider.calls.slice(before).map((c) => c.opts.callType)).toEqual(['narrative']);
     expect(t.session.state.combat.active).toBeNull();
     const last = t.session.state.combat.last!;
@@ -240,8 +243,11 @@ describe('typed input in a sparring session (D-177)', () => {
     expect((active!.duel as DuelState).exchange).toBeLessThan(34);
   });
   it('sparring asked for as an activity resolves like a montage, and "Play the next bout" steps back in', async () => {
-    const { deps } = setup([intent({ actionType: 'train', activity: { activityId: 'sparring' } }), ...many(4)]);
-    const t = await playTurn(deps, sparPending(session()), { kind: 'typed', text: 'spar with him for an hour' });
+    const { deps } = setup([intent({ actionType: 'train', activity: { activityId: 'sparring' } }), ...many(5)]);
+    // The first bout is played (m9-overnight 1G18): the player acts; Spar it out then resolves the rest like a montage.
+    const t0 = await playTurn(deps, sparPending(session()), { kind: 'typed', text: 'spar with him for an hour' });
+    expect(t0.session.state.combat.active?.session?.playing).toBe(true);
+    const t = await playTurn(deps, t0.session, beat('resolve'));
     expect(t.session.state.combat.active).toBeNull();
     const last = t.session.state.combat.last!;
     expect(last.session?.ended).not.toBeNull();

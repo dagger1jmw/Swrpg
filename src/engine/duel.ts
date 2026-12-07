@@ -336,6 +336,11 @@ export interface ExchangeRecord {
   step?: number;
   /** The opponents' exchange while the player used the Force (D-204): the player only defended. */
   duringForce?: boolean;
+  /**
+   * The track held back by the reach rule (D-721; m9-overnight 1E11): the player out of reach of the foe, so the track stops at the strike
+   * (STRIKE_AT) even on a won roll. The card's header says so instead of "the foe gains ground".
+   */
+  reachCap?: boolean;
   /** The player's redirect action this exchange (m9-fix-deflect): how it went against what was asked (send a bolt back). */
   redirect?: RedirectOutcome;
   /** The player's defend action this exchange (m9-fix-parry): how the parry went. */
@@ -1648,6 +1653,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   }
   if (next.opponents.some((o) => o.id === B.id && o.aboveBar && o.out && o.yielded === 'withdrew') && !notes.some((n) => n.includes('withdraws:'))) notes.push(`${B.name} breaks off and gets away: the player cannot beat them, out of the fight`);
   // Out of reach (D-721): a side presses forward but cannot strike from there; the track holds it at the strike until it reaches.
+  const reachCap = !aCan && !redirecting && advAfter > STRIKE_AT;
   if (!aCan && !redirecting) advAfter = Math.min(advAfter, STRIKE_AT);
   if (!bCan) advAfter = Math.max(advAfter, -STRIKE_AT);
   // A knock-down lasts one exchange: the foe has lost its attack (D-721).
@@ -1676,6 +1682,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     surprise,
     ...(extras.step !== undefined ? { step: extras.step } : {}),
     ...(defendOnly ? { duringForce: true } : {}),
+    ...(reachCap ? { reachCap: true } : {}),
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
     ...(defendOutcome ? { defend: defendOutcome } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),

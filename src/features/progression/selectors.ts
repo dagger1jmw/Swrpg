@@ -101,6 +101,16 @@ export function selectPerformance(s: GameState, id: string): number {
   return Math.max(selectTrainedPerformance(s, id), selectTempleBasics(s, id));
 }
 
+/**
+ * A physical stat's performance before the body's decline (m9-overnight 1F16): the trained level under the body cap, with the Force boost,
+ * no ageing loss. Vitality takes the decline once, on its whole body part (engine/vitality.ts maxVitalityAged).
+ */
+export function selectPerformanceUnaged(s: GameState, id: string): number {
+  const level = selectLevelExact(s, id);
+  const trained = SKILL_BY_ID.get(id)?.category !== 'physical' ? level : physicalPerformance(id, level, bodyCapAt(selectSpeciesId(s), id as PhysicalStat, selectAgeing(s).bodyAge), selectForceBoost(s), 0);
+  return Math.max(trained, selectTempleBasics(s, id));
+}
+
 /** The performance of the trained level alone (no Temple basics floor): what training's own challenge reads (D-615). */
 export function selectTrainedPerformance(s: GameState, id: string): number {
   const level = selectLevelExact(s, id);

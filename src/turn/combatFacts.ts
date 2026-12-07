@@ -5,6 +5,7 @@ import { CARD_ONLY_NOTE, defendNote, partText, redirectNote, windedText, woundHi
 import { forceReason } from '../engine/combatForce';
 import { BUILD_UP, NARRATION_LENGTH, SUBDUE_TEXT } from '../data/combat.config';
 import { RANGED_WEAPONS } from '../data/weapons';
+import { BAND_TEXT, type Band } from '../data/bands.config';
 import { TERRAIN_BY_ID } from '../data/terrain';
 import { SKILL_BY_ID } from '../data/skills';
 import type { WeaponKind } from '../data/health.config';
@@ -78,6 +79,26 @@ export interface ShortOfIntent {
   result: string;
 }
 
+const bandWords = (b: string): string => (b === 'engaged' ? 'blade reach' : (BAND_TEXT[b as Band] ?? b));
+
+/**
+ * A strong Push's must-include facts (m9-overnight 1A2; playtest 9: the prose had the downed Sith trooper firing and never mentioned the two
+ * it bowled over): how far the foe was thrown (bands), what it struck, that it is knocked down and loses its next attack, and each
+ * group-mate bowled over.
+ */
+export function heavyPushMustInclude(f: NonNullable<ExchangeRecord['force']>, on: string, names: Readonly<Record<string, string>>): string {
+  const t = f.thrown!;
+  const parts = [`${on} is thrown from ${bandWords(t.from)} to ${bandWords(t.to)}`];
+  if (t.landedOn) parts.push(`slams into the ${t.landedOn}`);
+  if (f.damage) parts.push(f.damage.severity ? `takes ${woundHitText(f.damage.severity, f.damage.part, f.damage.vitalityLost)} from the impact` : `is ${windedText(f.damage.vitalityLost ?? f.damage.D)} by the impact`);
+  if (t.down) parts.push(`lies knocked down and loses its next attack: ${on} does not strike or fire in this exchange`);
+  for (const b of f.bowled ?? []) {
+    const who = names[b.targetId] ?? b.targetId;
+    parts.push(b.held ? `${on} crashes into ${who}, who holds (${b.held})` : `${on} bowls ${who} over: ${who} is knocked down too (${b.damage?.severity ? woundHitText(b.damage.severity, b.damage.part, b.damage.vitalityLost) : windedText(b.damage?.vitalityLost ?? 0)}) and does not strike or fire in this exchange`);
+  }
+  return `MUST INCLUDE (strong Push): ${parts.join('; ')}.`;
+}
+
 /** A thrown object in words, by its terrain tag (issue 19). */
 const THROWN_TEXT: Readonly<Record<string, string>> = { fallenTimber: 'a fallen log', looseRock: 'a loose rock', debris: 'a chunk of debris', machinery: 'a piece of machinery', iceChunks: 'a chunk of ice', crates: 'a crate' };
 
@@ -114,7 +135,7 @@ export function buildUpLoss(margin: number): 'gave ground' | 'was outpaced' | nu
  * moved toward that side; a won roll that moved nothing "presses: no gain" (and, during the player's Force action,
  * "holds: no gain, only defending"); a tie "both held".
  */
-export function buildUpLead(r: Pick<ExchangeRecord, 'margin' | 'advBefore' | 'advAfter' | 'duringForce'>, pc: string, t: string): string {
+export function buildUpLead(r: Pick<ExchangeRecord, 'margin' | 'advBefore' | 'advAfter' | 'duringForce' | 'reachCap'>, pc: string, t: string): string {
   const loss = buildUpLoss(r.margin);
   if (!loss) return 'neither gains ground (reason: both held)';
   const winner = r.margin > 0 ? pc : t;
@@ -122,6 +143,8 @@ export function buildUpLead(r: Pick<ExchangeRecord, 'margin' | 'advBefore' | 'ad
   const moved = r.advAfter - r.advBefore;
   const towardWinner = r.margin > 0 ? moved > 0 : moved < 0;
   if (towardWinner) return `${winner} gains ground (reason: ${loser} ${loss})`;
+  // The reach rule took the track back (m9-overnight 1E11): a won roll, the foe out of reach.
+  if (r.reachCap && r.margin > 0) return `${pc} wins the roll, but ${t} is out of reach: the track falls back to the strike (no blow can land from here)`;
   if (r.duringForce && r.margin > 0) return `${pc} holds: no gain (${pc} only defends while using the Force)`;
   if (moved === 0) return `${winner} presses: no gain (the track does not move)`;
   // The track moved the other way (a natural 1's opening): the side it moved toward gained.
@@ -195,6 +218,8 @@ export function combatFacts(c: CombatDraft): CombatFacts {
         didNotHappen.push(`${user}'s ${f.kind === 'saberThrow' ? 'saber throw' : f.kind === 'recall' ? 'saber recall' : (SKILL_BY_ID.get(f.abilityId)?.name ?? f.abilityId)} had no effect (#${r.n}: ${reason})`);
         if (f.side === 'A') shortOfIntent.push({ n: r.n, kind: f.kind, goal: what, result: `it failed (${reason})` });
       }
+      // A strong Push's results (m9-overnight 1A2): how far, what it struck, knocked down, and every group-mate bowled over, as must-include facts.
+      if (f.success && f.thrown) lines.push(`${head} ${heavyPushMustInclude(f, on, names)}`);
       // An NPC's Force action (m9-npc-force F): why it chose it, the strain it now carries, and an emergency or a draw past the limit.
       if (f.npc) lines.push(`${head} (${user}'s choice: ${f.npc.why}; ${user}'s Force load now ${Math.round(f.npc.loadAfter * 100)}% of capacity${f.npc.emergency ? ', an emergency use past the reserve it keeps' : ''}${f.npc.deeper ? '; drawing deeper than is safe, past the limit' : ''}${f.npc.closer ? '; going all in to finish the fight' : ''}.)`);
       continue;

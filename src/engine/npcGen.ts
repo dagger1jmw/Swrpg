@@ -74,7 +74,7 @@ export function warYearsFor(role: string, faction: string, age: number, startAge
   return total * share;
 }
 
-export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role: string; rankRole?: string; faction: string; age: number; year: number; species?: string; standout?: boolean }): NpcGenInputs {
+export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role: string; rankRole?: string; faction: string; age: number; year: number; species?: string; standout?: boolean; archetype?: string }): NpcGenInputs {
   const seed = npcSeed(input.campaignSeed, input.npcId);
   let rng = seedRng(seed);
   let archetype = (input.species ? SPECIES_ARCHETYPE[input.species]?.[input.role] : undefined) ?? FACTION_ARCHETYPE[input.faction]?.[input.role];
@@ -82,6 +82,9 @@ export function rollNpcInputs(input: { campaignSeed: string; npcId: string; role
     const list = ROLE_ARCHETYPES[input.role];
     if (list) [archetype, rng] = pickWeighted(rng, list);
     else archetype = DEFAULT_ARCHETYPE;
+    // The archetype the narrator named (m9-overnight 1E12, 2B7), when the role can have it: the draw is still made, so the dice that follow
+    // are the same as without the hint.
+    if (list && input.archetype && list.some(([a]) => a === input.archetype)) archetype = input.archetype;
   }
   const def = archetypeDef(archetype);
   const order = ORDER_ROLES.includes(input.role);

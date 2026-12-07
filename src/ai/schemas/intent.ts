@@ -8,7 +8,7 @@ import { ESCAPE_STEPS } from '../../data/holds';
 import { BLOCKADE_ACTIONS } from '../../data/blockades';
 import { PACING_LEVELS } from '../../data/pacing.config';
 import { MANEUVERS, STANCES, TACTICS } from '../../data/combat.config';
-import { BODY_PARTS, HAZARD_TYPES } from '../../data/health.config';
+import { BODY_PARTS, EFFORT_INPUTS, HAZARD_TYPES } from '../../data/health.config';
 import { THREATS } from '../../data/forceDefense.config';
 import { CARE_PLACES, SURGERY_PROCEDURES } from '../../data/medicine.config';
 import { SEQUENCE_SCHEMA_MAX, SEQUENCE_STEP_KINDS } from '../../data/sequence.config';
@@ -23,6 +23,7 @@ export const sequenceStepSchema = z.object({
   action: z.enum(['push', 'choke', 'lightning', 'throw', 'mindTrick', 'saberThrow', 'recall', 'barrier', 'bubble', 'holdBack', 'trap', 'ready']).optional().describe('forceAction: push, choke, lightning, throw an object, mindTrick, saberThrow (throw the lightsaber and guide it back), recall (call a dropped saber back), barrier (raise a Force barrier around oneself), bubble (raise a protection bubble around oneself), holdBack (cast a barrier on the foe to hold them back), trap (seal the foe in a protection bubble), ready (a readied reaction: the player says to raise a shield WHEN a named attack comes, e.g. "I cast a barrier when I sense lightning coming"; set power and trigger)'),
   power: z.enum(['barrier', 'bubble']).optional().describe('ready: the shield to raise (barrier unless the player says bubble)'),
   trigger: z.enum([...THREATS, 'any']).optional().describe('ready: the attack that triggers it (lightning, blaster, projectile, saber, melee, push, thrown, debris, explosion, fall, vacuum), or any'),
+  effort: z.enum(EFFORT_INPUTS).optional().describe('forceAction: how hard, only when the player says (light; strong for "heavy", "hard", "strong"; allOut for "all-out", "with everything I have", "holding nothing back")'),
   objectTag: z.string().max(40).optional().describe('throw: a terrain tag holding throwable objects (loose rock, debris, crates, machinery)'),
   aim: z.enum(BODY_PARTS).optional().describe('strike: only when the player names where the strike goes (head, torso, an arm, a leg, a hand)'),
 });
@@ -55,7 +56,7 @@ export const intentSchema = z.object({
   activity: activityIntentSchema.optional().describe('Only for train or study'),
   tactic: z.enum(TACTICS).optional().describe('Only for a combat tactic the player states'),
   forceAbility: z.string().max(40).optional().describe('The Force ability used (forcePush, forceChoke, forceLightning, telekinesis, forceHealSelf, ...)'),
-  effort: z.enum(['light', 'standard', 'heavy', 'allOut']).optional(),
+  effort: z.enum(EFFORT_INPUTS).optional().describe('With forceAbility, only when the player says how hard: light, strong ("heavy", "hard"), allOut ("all-out", "with everything I have", "holding nothing back")'),
   healing: z
     .object({
       source: z.enum(['treat', 'admit', 'tank', 'surgery', 'antidote', 'forceHealer', 'medical', 'bacta']),

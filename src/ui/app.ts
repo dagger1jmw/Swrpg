@@ -161,7 +161,7 @@ export class App {
   /** The overload retry note (D-240), shown beside the busy label. */
   private retryNote: string | null = null;
   /** The model call the turn waits on and since when (m9-release A1), and the timer that counts its seconds. */
-  private callWait: { text: string; since: number } | null = null;
+  private callWait: { text: string; since: number; model?: string } | null = null;
   private waitTimer: ReturnType<typeof setInterval> | null = null;
   private failed: FailedTurn | null = null;
   private loadError: string | null = null;
@@ -339,7 +339,7 @@ export class App {
       },
       // m9-release A1: what the turn waits on, with the seconds counted in the status line (a slow model is visible, not a freeze).
       onCall: (c) => {
-        this.callWait = { text: `${c.callType === 'intent' ? 'reading your action' : c.callType === 'narrative' ? 'the narration' : c.callType} (${c.model})`, since: this.d.now() };
+        this.callWait = { text: `${c.callType === 'intent' ? 'reading your action' : c.callType === 'narrative' ? 'the narration' : c.callType} (${c.model})`, since: this.d.now(), model: c.model };
         this.render();
       },
     };
@@ -710,7 +710,9 @@ export class App {
       const s = summarizeUsage(this.usage, m, this.settings.limits[m] ?? {}, ms);
       // m9-playtest2 item 2 (D-635): the API's own daily limit (shared by every device on the key) wins over this browser's count.
       const count = this.router.isExhausted?.(m) ? 'limit reached' : s.remainingToday !== null ? `${s.remainingToday} left` : `${s.requestsToday} used`;
-      return `${m}${m === FALLBACK_NARRATIVE_MODEL ? ' (fallback)' : ''} · ${count}`;
+      // A call to this model in flight (m9-overnight 1E14): counted when it ends, shown while it waits.
+      const waiting = this.busy && this.callWait?.model === m ? ', 1 waiting' : '';
+      return `${m}${m === FALLBACK_NARRATIVE_MODEL ? ' (fallback)' : ''} · ${count}${waiting}`;
     };
     const picker = el(
       'select',

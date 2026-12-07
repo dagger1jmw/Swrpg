@@ -26,6 +26,30 @@ export const ROLE_ARCHETYPES: Readonly<Record<string, readonly (readonly [string
   criminal: [['smuggler', 0.5], ['bountyHunter', 0.5]],
   bountyHunter: [['bountyHunter', 1]],
 };
+/**
+ * The archetype a narrator's words name (m9-overnight 1E12, 2B7; playtest 9: a "Jedi Knight (guardian ...)" generated as a Consular, an
+ * "Imperial Inquisitor" as a Sith Warrior): an archetype word in the given archetype, else in the name, else in the description. Only an
+ * archetype the role can have (its ROLE_ARCHETYPES list); null when none is named or it does not fit.
+ */
+const ARCHETYPE_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/\binquisitors?\b/i, 'sithInquisitor'],
+  [/\bsith warriors?\b|\bwarriors?\b|\bjuggernauts?\b|\bmarauders?\b/i, 'sithWarrior'],
+  [/\bguardians?\b/i, 'jediGuardian'],
+  [/\bconsulars?\b|\bsages?\b|\bshadows?\b/i, 'jediConsular'],
+  [/\bsentinels?\b/i, 'jediSentinel'],
+];
+export function archetypeFromWords(role: string, ...texts: readonly (string | undefined)[]): string | null {
+  const list = ROLE_ARCHETYPES[role];
+  if (!list || list.length < 2) return null;
+  const allowed = new Set(list.map(([a]) => a));
+  for (const t of texts) {
+    if (!t) continue;
+    if (allowed.has(t)) return t;
+    for (const [re, a] of ARCHETYPE_WORDS) if (re.test(t) && allowed.has(a)) return a;
+  }
+  return null;
+}
+
 /** Faction overrides by role (Mandalorian soldiers and hunters are Mandalorians). */
 export const FACTION_ARCHETYPE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   mandalorians: { soldier: 'mandalorian', officer: 'mandalorian', bountyHunter: 'mandalorian', criminal: 'mandalorian' },

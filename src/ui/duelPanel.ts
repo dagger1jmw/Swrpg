@@ -43,6 +43,13 @@ export const abilityName = (id: string): string => SKILL_BY_ID.get(id)?.name ?? 
 /** A weapon in a word or two for the panel (D-216). */
 export const WEAPON_SHORT: Readonly<Record<string, string>> = { unarmed: 'unarmed', melee: 'melee weapon', blasterPistol: 'blaster pistol', blasterRifle: 'blaster rifle', heavy: 'heavy blaster', slugPistol: 'slugthrower pistol', slugRifle: 'slugthrower rifle', scatterGun: 'scatter gun', lightsaber: 'lightsaber', trainingSaber: 'training saber' };
 
+/** The Force effort choice (m9-overnight 1A1): kept between renders; normal is the engine's standard, strong its heavy. */
+type PanelEffort = 'light' | 'normal' | 'strong' | 'allOut';
+const PANEL_EFFORTS: readonly (readonly [PanelEffort, string])[] = [['light', 'light'], ['normal', 'normal'], ['strong', 'strong'], ['allOut', 'all-out']];
+const PANEL_EFFORT_LABEL: Readonly<Record<PanelEffort, string>> = { light: 'light', normal: 'normal', strong: 'strong', allOut: 'all-out' };
+const EFFORT_KINDS = new Set<string>(['push', 'throw', 'choke', 'lightning']);
+let forceEffort: PanelEffort = 'normal';
+
 /** How a fight ended, in words (issue 21: "won (allOut)", "lost (sparring session (stopped))"). */
 const END_REASON: Readonly<Record<string, string>> = { allOut: 'every opponent is down', incapacitated: 'a fighter is down', dying: 'a fighter is dying', dead: 'a fighter is dead', spent: 'a fighter is spent', point: 'on a point', stopped: 'stopped', exhausted: 'a fighter collapsed from exhaustion', opponentsDefeated: 'your opponents defeated', yielded: 'the opponents broke (surrendered, fled or withdrew)', captured: 'subdued and taken captive', stalemate: 'an exhausted stalemate, both sides spent', brokeOff: 'an opponent beyond your power to beat broke off' };
 /**
@@ -158,6 +165,14 @@ export function outcomeText(r: ExchangeRecord, names: Record<string, string>): s
   // 5 issue 9, M5 final check: "Joren Tal gains ground · track +0 → +0" on a margin of +13.3 as the Sith withdrew).
   const left = breakOff(r);
   if (r.kind === 'buildUp' && left) return `${left} · margin ${signed(r.margin)}`;
+  // The header follows the result and says why a won roll lost ground (m9-overnight 1E11; playtest 9: "Mandalorian warrior 1 gains ground ·
+  // track +5 → +3" over "Margin for Fable Test +7 · while you use the Force").
+  if (r.kind === 'buildUp' && r.advAfter < r.advBefore && r.margin > 0) {
+    if (r.reachCap) return `you win the roll, but ${t} is out of your reach: the track holds at +${r.advAfter}`;
+    if (r.duringForce) return 'you win the roll, but lose ground while using the Force';
+    return 'you win the roll by too little: the track eases back';
+  }
+  if (r.kind === 'buildUp' && r.advAfter > r.advBefore && r.margin < 0) return `${t} wins the roll by too little: the track eases back`;
   if (r.kind === 'buildUp') return r.advAfter === r.advBefore ? 'even' : r.advAfter > r.advBefore ? `${pc} gains ground` : `${t} gains ground`;
   if (r.maneuver) return `${r.maneuver.kind}`;
   if (!r.hit) return 'strike recovered';
@@ -529,7 +544,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
         // Defend (m9-fix-parry): the same action as typed "parry": one exchange, the opponent's strike against your defence.
         act('Defend', DEFEND_ACTION, 'small act', 'Parry: meet the opponent\'s attack (one exchange; a good parry opens them up, a great one ripostes)'),
         act('Narrate', { action: 'narrate' }, 'small act secondary', 'Narrate the exchanges so far (an AI call), no new exchange'),
-        act('Resolve to end', { action: 'resolve' }, 'small act secondary', sess ? 'Resolve the rest of the sparring session now' : 'Fight it out to the end now'),
+        // In a spar the same button is Spar it out (m9-overnight 1G18): the rest of the session resolved at once.
+        act(sess ? 'Spar it out' : 'Resolve to end', { action: 'resolve' }, 'small act secondary', sess ? 'Resolve the rest of the sparring session now (one narration)' : 'Fight it out to the end now'),
       ];
 
   // Deflect back (D-585), beside the strike and defend choices: one shooter acts at once; several ask which, the default first.
@@ -589,6 +605,9 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       forceActs.length || d.a.shatterpoint > 0
         ? el('div', { class: 'beat-row' }, [
             el('span', { class: 'hint', text: 'Force' }),
+            // How hard (m9-overnight 1A1): light / normal / strong / all-out, default normal; strong is a heavy Push.
+            el('select', { class: 'effort-pick', attrs: { 'aria-label': 'Force effort', title: 'How hard: strong and all-out cost more Force and throw a Push further', ...(p.busy ? { disabled: 'true' } : {}) }, on: { change: (e) => { forceEffort = (e.target as HTMLSelectElement).value as PanelEffort; } } },
+              PANEL_EFFORTS.map(([v, label]) => el('option', { text: label, attrs: { value: v, ...(v === forceEffort ? { selected: '' } : {}) } }))),
             ...forceActs.filter(([, kind]) => kind !== 'throw' || throwable.length).map(([label, kind]) => {
               // A mind trick on a droid, a lore-immune species or a Force-invisible foe: greyed out, no exchange (D-194).
               if (kind === 'mindTrick' && facing && mindImmune(facing)) return forceWhy.push(`${label}: ${facing.name} cannot be mind-tricked`), el('button', { class: 'small act', text: `${label} (immune)`, attrs: { disabled: 'true', title: `${facing.name} cannot be mind-tricked` } });
@@ -598,7 +617,10 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
               // Lightning (and its variants) still reaches them (D-447; SW_Force_Powers_Part2b F7).
               if (facing?.forceTraits?.includes('forceInvisible') && (kind === 'push' || kind === 'choke')) return forceWhy.push(`${label}: ${facing.name} cannot be touched through the Force; a thrown object or lightning can`), el('button', { class: 'small act', text: `${label} (immune)`, attrs: { disabled: 'true', title: `${facing.name} cannot be touched through the Force; a thrown object or lightning can` } });
               const risk = forceRisk.over ? ` (${Math.round(forceRisk.risk * 100)}% collapse)` : '';
-              return act(`${label}${risk}`, { action: 'force', force: { kind, ...(kind === 'throw' ? { objectTag: throwable[0]![0] } : {}) } }, `small act${forceRisk.over ? ' risky' : ''}`, forceRisk.over ? forceRisk.text : undefined);
+              return el('button', { class: `small act${forceRisk.over ? ' risky' : ''}`, text: `${label}${risk}`, attrs: { ...(forceRisk.over ? { title: forceRisk.text } : {}), ...(p.busy ? { disabled: 'true' } : {}) }, on: { click: () => {
+                    const on = EFFORT_KINDS.has(kind) && forceEffort !== 'normal';
+                    p.act({ kind: 'beat', label: on ? `${label} (${PANEL_EFFORT_LABEL[forceEffort]})` : label, action: { action: 'force', force: { kind, ...(on ? { effort: forceEffort } : {}), ...(kind === 'throw' ? { objectTag: throwable[0]![0] } : {}) } } as never });
+                  } } });
             }),
             d.a.shatterpoint > 0 && !d.a.shatterpointUsed ? act('Read the shatterpoint', { action: 'shatterpoint' }) : null,
           ])

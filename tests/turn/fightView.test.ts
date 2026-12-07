@@ -132,8 +132,10 @@ describe('the duel panel and the choice list agree (D-181)', () => {
   });
 
   it('a finished sparring session shows its tally in the summary', async () => {
-    const { deps } = setup(many(4));
-    const t = await playTurn(deps, pendingFight(session('tally'), 'spar'), beat('continue'));
+    const { deps } = setup(many(5));
+    // The first bout is played (m9-overnight 1G18); Spar it out resolves the rest.
+    const t0 = await playTurn(deps, pendingFight(session('tally'), 'spar'), beat('continue'));
+    const t = await playTurn(deps, t0.session, beat('resolve'));
     expect(t.session.state.combat.active).toBeNull();
     const v = fightView(t.session.state, t.record, null);
     expect(v.summary?.session?.ended).not.toBeNull();

@@ -259,7 +259,7 @@ describe('an NPC thrown saber on the player reads as a duelist hit (sweep: cutDo
     const hits = (x: ReturnType<typeof runFight>) => x.finalDuel!.log.filter((r) => r.targetId === 'pc' && r.notes.some((n) => n.startsWith('thrown saber: hits')));
     let f: ReturnType<typeof runFight> | null = null;
     search: for (const age of [40, 30, 55])
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 30; i++) {
         const name = `Duelist sithLord ${age}`;
         const st = applyEvents(REGISTRY, base, [{ type: 'npcIntroduced', name, species: 'human', faction: 'sithEmpire', role: 'sithLord', ageApprox: age, description: '' }], { source: 'ai' }).state;
         const id = Object.values(st.npcs.byId).find((x) => x.name === name)!.id;
@@ -270,6 +270,8 @@ describe('an NPC thrown saber on the player reads as a duelist hit (sweep: cutDo
     const throws = hits(f);
     expect(throws.length).toBeGreaterThan(0);
     for (const r of f.finalDuel!.log) if (r.targetId === 'pc') expect(r.notes.join(' ')).not.toMatch(/cuts down|shoots down/);
-    if (f.finalDuel!.a.out) expect(throws.some((r) => r.notes.some((n) => /is out of the fight/.test(n)))).toBe(true);
+    // A fight that ended on the throw says so (the search can land on a fight the player lost to something else, m9-overnight).
+    const last = f.finalDuel!.log[f.finalDuel!.log.length - 1];
+    if (f.finalDuel!.a.out && last && throws.includes(last)) expect(throws.some((r) => r.notes.some((n) => /is out of the fight/.test(n)))).toBe(true);
   });
 });

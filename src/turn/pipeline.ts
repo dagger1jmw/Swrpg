@@ -151,10 +151,11 @@ function callOptions(callType: CallType, system: string, maxOutputTokens: number
 
 /**
  * A failed call counts on the usage meter only when the API replied 2xx (an empty, cut-off, blocked or malformed
- * reply) or 429 (Jared, D-226; combat pass 2 balance row 14: 503s counted). A 5xx or other HTTP error, a timeout, a
- * network error or no key is not a request against the quota.
+ * reply) or 429 (Jared, D-226; combat pass 2 balance row 14: 503s counted), or when it reached the API and was cut off waiting (a timeout,
+ * m9-overnight 1E14: the slow-call cap's abandoned Flash calls were billed by Google but never counted, so the meter read "20 left" until the
+ * daily-limit reply). A 5xx or other HTTP error, a network error or no key is not a request against the quota.
  */
-export const countsOnMeter = (e: unknown): boolean => !(e instanceof AiError && (e.kind === 'network' || e.kind === 'noKey' || e.kind === 'timeout' || (e.kind === 'http' && e.status !== 429)));
+export const countsOnMeter = (e: unknown): boolean => !(e instanceof AiError && (e.kind === 'network' || e.kind === 'noKey' || (e.kind === 'http' && e.status !== 429)));
 
 /** One model call, recorded for the transcript and the usage meter. */
 async function tracked<T>(deps: TurnDeps, calls: CallRecord[], opts: CallOptions, run: () => Promise<{ data: T; usage: Usage }>): Promise<T> {

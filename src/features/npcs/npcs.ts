@@ -68,6 +68,11 @@ export const npcSchema = z.object({
    * Imperial or Sith command. Set at introduction; generated with every talent one step higher (the top of the field).
    */
   standout: z.boolean().optional(),
+  /**
+   * The archetype the narrator named (m9-overnight 1E12, 2B7): read at introduction from its archetype word, name or description, when the
+   * role can have it; the generator uses it instead of its own draw. Absent = the generator's draw.
+   */
+  archetypeHint: z.string().max(40).optional(),
   /** Turn of introduction (for recency in retrieval). */
   introducedTurn: z.number().int().min(0),
   /** Generation inputs (M5), stored when the NPC first enters a scene or a fight; null until then. */

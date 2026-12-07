@@ -78,15 +78,33 @@ describe('1. reflex triggers', () => {
   });
 });
 
-describe('1. Force attacks: the barrier first, Force Control resistance on whatever gets through', () => {
+describe('1. Force attacks: resistance first, the reflex barrier last, only for what got through (m9-overnight 1B3, amends D-717)', () => {
   const target = (o: Partial<ForceTarget> = {}): ForceTarget => ({ name: 'Sith', willpower: 50, agility: 40, forceResistance: 60, traits: [], bodySize: 'humanoid', inCover: false, canReact: true, saberLevel: 0, ...o });
-  it('a held barrier stops a Push before any resistance roll; a barrier torn through still leaves the resistance roll', () => {
-    const held = forceContest(seedRng('h'), { kind: 'push', group: 'avoidable', level: 90, modifiers: [], target: target(), negated: false, barrier: (r) => ['held', r] })[0];
+  it('a resisted Push never rolls the barrier; a raised shield still meets it first with no roll; a barrier only after resistance failed', () => {
+    let calls = 0;
+    const seen = many(80, (i) => forceContest(seedRng(`t${i}`), { kind: 'push', group: 'avoidable', level: 60, modifiers: [], target: target(), negated: false, barrier: (r) => (calls++, ['tornThrough', r]) })[0]);
+    // Every barrier roll came after the resistance was beaten.
+    const past = seen.filter((x) => x.resistKind === 'forceResistance' && x.outcome === 'success').length;
+    expect(calls).toBe(past);
+    expect(seen.some((x) => x.outcome === 'forceResisted')).toBe(true);
+    // Held by the barrier: after the resistance roll, which it beat.
+    const held = forceContest(seedRng('h'), { kind: 'push', group: 'avoidable', level: 99, modifiers: [{ source: 'x', value: 30 }], target: target(), negated: false, barrier: (r) => ['held', r] })[0];
     expect(held.outcome).toBe('shielded');
-    expect(held.resist).toBeNull();
-    const torn = many(60, (i) => forceContest(seedRng(`t${i}`), { kind: 'push', group: 'avoidable', level: 60, modifiers: [], target: target(), negated: false, barrier: (r) => ['tornThrough', r] })[0]);
-    expect(torn.filter((x) => x.user && x.user.natural !== 'nat1' && x.dc !== null && x.user.total >= x.dc).every((x) => x.resistKind === 'forceResistance')).toBe(true);
-    expect(torn.some((x) => x.outcome === 'forceResisted')).toBe(true);
+    expect(held.resistKind).toBe('forceResistance');
+    // A shield already raised meets it before the resistance (no roll of its own).
+    const up = forceContest(seedRng('h'), { kind: 'push', group: 'avoidable', level: 90, modifiers: [], target: target(), negated: false, shieldUp: true, barrier: (r) => ['held', r] })[0];
+    expect(up.outcome).toBe('shielded');
+    expect(up.resist).toBeNull();
+  });
+  it('lightning: a saber that catches it, or Tutaminis that absorbs it, leaves no barrier roll', () => {
+    let calls = 0;
+    const caught = many(60, (i) => forceContest(seedRng(`s${i}`), { kind: 'lightning', group: 'avoidable', level: 40, modifiers: [], target: target({ forceResistance: 0, saberLevel: 80 }), negated: false, barrier: (r) => (calls++, ['tornThrough', r]) })[0]);
+    expect(caught.some((x) => x.outcome === 'deflected')).toBe(true);
+    expect(calls).toBe(caught.filter((x) => x.outcome === 'success').length);
+    let bar = 0;
+    const tut = forceContest(seedRng('u'), { kind: 'lightning', group: 'avoidable', level: 99, modifiers: [{ source: 'x', value: 30 }], target: target({ forceResistance: 0 }), negated: false, tutaminis: (r) => ['absorbed', r], barrier: (r) => (bar++, ['tornThrough', r]) })[0];
+    expect(tut.outcome).toBe('absorbed');
+    expect(bar).toBe(0);
   });
   it('in a duel a Force-strong foe’s reflex barrier meets the player’s Push and lightning, once an exchange', () => {
     const b = forceUser('b', 60, { defense: def(), forceResistance: 40 });
@@ -94,7 +112,9 @@ describe('1. Force attacks: the barrier first, Force Control resistance on whate
     const pushes = many(60, (i) => resolveForceAction({ ...s, rng: seedRng(`fp${i}`) }, { side: 'A', kind: 'push', level: 80, ci: 60, effort: 'standard', forceOutput: 40 }, 0, REAL).record);
     expect(pushes.some((r) => (r.defense ?? []).some((e) => e.mode === 'reflex'))).toBe(true);
     expect(pushes.some((r) => r.outcome === 'shielded')).toBe(true);
-    expect(pushes.some((r) => r.outcome === 'forceResisted' && (r.defense ?? []).length > 0)).toBe(true);
+    // Resisted: no barrier rolled or logged (playtest 9: "resisted with the Force" then "Reflex barrier: torn through").
+    expect(pushes.filter((r) => r.outcome === 'forceResisted').every((r) => (r.defense ?? []).length === 0)).toBe(true);
+    expect(pushes.some((r) => r.outcome === 'forceResisted')).toBe(true);
     const bolts = many(60, (i) => resolveForceAction({ ...s, rng: seedRng(`fl${i}`) }, { side: 'A', kind: 'lightning', level: 80, ci: 60, effort: 'standard', forceOutput: 60 }, 0, REAL).record);
     expect(bolts.some((r) => (r.defense ?? []).some((e) => e.threat === 'lightning'))).toBe(true);
   });

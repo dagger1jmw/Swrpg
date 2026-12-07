@@ -472,7 +472,9 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     if (opens) report.push(...apply([{ type: 'pendingFightSetAside', why: "the mission stage's own fight runs this turn" }]).flatMap((a) => a.notes));
   }
   if (state.combat.pending && !state.combat.active) {
-    startNotes.push(...apply([{ type: 'fightBegun', fromPending: true }]).flatMap((a) => a.notes));
+    // A spar begins with its first bout played (m9-overnight 1G18): the player acts each exchange; Spar it out resolves the rest.
+    const sparPending = state.combat.pending.stakes === 'spar';
+    startNotes.push(...apply([{ type: 'fightBegun', fromPending: true, ...(sparPending ? { playOut: true } : {}) }]).flatMap((a) => a.notes));
     started = state.combat.active !== null;
   }
   // A fight intent starts a duel directly: its single entry point (D-29); fights are duels, not a check (M5).
@@ -483,7 +485,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
   const sparRequest = !state.combat.active && !state.combat.hold && intent?.actionType === 'train' && isSparringActivityIntent(intent) && npcTargets.length > 0 && decideStakes(state, { opponentRefs: npcTargets, byPlayer: false, asked: 'spar' }).stakes === 'spar';
   if (sparRequest) {
     startNotes.push('a request to spar: the spar only, no training session (m9-playtest2 item 8)');
-    startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: 'spar' }]).flatMap((a) => a.notes));
+    // The first bout is played, not resolved (m9-overnight 1G18; playtests gave a whole 34-exchange session in one turn for this request).
+    startNotes.push(...apply([{ type: 'fightBegun', fromPending: false, opponentRefs: npcTargets, stakes: 'spar', playOut: true }]).flatMap((a) => a.notes));
     started = state.combat.active !== null;
   }
   if (!state.combat.active && !state.combat.hold && intent?.actionType === 'fight' && npcTargets.length) {

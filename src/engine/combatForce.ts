@@ -46,7 +46,8 @@ export const CI_TRACK_TEXT: Readonly<Record<CiTrack, string>> = { force: 'vs For
 
 /** A fight's Force shares in words (m9-npc-force3 item 1): "Force Push 34% of actions vs others (counts in full)". */
 export function forceShareText(xs: readonly { name: string; track: CiTrack; share: number; factor: number }[]): string {
-  return xs.map((x) => `${x.name} ${Math.round(x.share * 100)}% of actions ${CI_TRACK_TEXT[x.track]} (${x.factor >= 1 ? 'counts in full' : `counts x${x.factor.toFixed(2)}`})`).join('; ');
+  // "(counts 79%)", and "(counts in full)" at 30%+ (m9-overnight 1D8).
+  return xs.map((x) => `${x.name} ${Math.round(x.share * 100)}% of actions ${CI_TRACK_TEXT[x.track]} (${x.factor >= 1 - 1e-9 ? 'counts in full' : `counts ${Math.round(x.factor * 100)}%`})`).join('; ');
 }
 
 /** Integration line = 25 + CI; G = level - line (no penalty when G <= 0). */
@@ -170,6 +171,13 @@ export interface ForceContestInput {
    * difficulty and any cover); Force resistance and the rest apply only to what gets through. Returns the shield's outcome.
    */
   barrier?: (rng: RngState) => [ShieldOutcome, RngState];
+  /** A shield already raised and facing the attack (D-717): it meets the attack first, with no roll. Else the barrier comes last. */
+  shieldUp?: boolean;
+  /**
+   * The target's Tutaminis against lightning (m9-overnight 1B3): tried after resistance and a saber's catch, before a reflex barrier.
+   * Absorbed stops it; reduced lets it on to the barrier.
+   */
+  tutaminis?: (rng: RngState) => ['absorbed' | 'reduced' | 'none', RngState];
 }
 
 export interface ForceContestResult {
@@ -244,12 +252,28 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
   }
   // Avoidable: cover blocks lightning and thrown objects; a saber catches lightning; a Force user counters; else a dodge.
   if (t.inCover && (i.kind === 'lightning' || i.kind === 'throw')) return done('cover', null, null);
-  // A Force attack meets the target's barrier first (D-717); resistance and the rest apply to whatever gets through.
-  if (i.barrier && (i.kind === 'push' || i.kind === 'pull' || i.kind === 'lightning')) {
+  // The defences in order, stopping at the first that stops it (m9-overnight 1B3; playtests 9 and 9b logged "resisted with the Force" and then
+  // "Reflex barrier: torn through"): a shield already raised meets it first (no roll); then Force resistance, a saber's catch of lightning,
+  // Tutaminis, and last the reflex (or readied) barrier, rolled only for an attack that got through everything else.
+  const shieldable = i.barrier && (i.kind === 'push' || i.kind === 'pull' || i.kind === 'lightning');
+  if (shieldable && i.shieldUp) {
     let o: ShieldOutcome;
-    [o, rng] = i.barrier(rng);
+    [o, rng] = i.barrier!(rng);
     if (o === 'held') return done('shielded', null, null);
   }
+  const through = (resist0: BasicRoll | null, kind0: ForceContestResult['resistKind']): [ForceContestResult, RngState] => {
+    if (i.kind === 'lightning' && i.tutaminis) {
+      let t: 'absorbed' | 'reduced' | 'none';
+      [t, rng] = i.tutaminis(rng);
+      if (t === 'absorbed') return done('absorbed', resist0, kind0);
+    }
+    if (shieldable && !i.shieldUp) {
+      let o: ShieldOutcome;
+      [o, rng] = i.barrier!(rng);
+      if (o === 'held') return done('shielded', resist0, kind0);
+    }
+    return done('success', resist0, kind0);
+  };
   // A single thrown object (D-717, D-718): no barrier and no Force resistance. First the better of a lightsaber cut or parry and
   // a dodge; if that fails, a Force catch (Move Object strength) gets a second chance.
   if (i.kind === 'throw') {
@@ -264,20 +288,25 @@ export function forceContest(rng0: RngState, i: ForceContestInput): [ForceContes
     const [r0, r1] = done(c.total > user.total ? 'caught' : 'success', th.roll, th.kind);
     return [{ ...r0, catchRoll: c }, r1];
   }
-  if (i.kind === 'lightning' && t.saberLevel > 0 && t.canReact) {
-    [resist, rng] = basicRoll(rng, t.saberLevel, defense, t.saberTerms ?? named('lightsaber form', t.saberLevel));
-    return done(user.total >= resist.total ? 'success' : 'deflected', resist, 'saber');
-  }
+  // Force resistance first (Force Control), then a lightsaber's catch of lightning.
+  let held: [BasicRoll, ForceContestResult['resistKind']] | null = null;
   if (t.forceResistance > 0) {
     [resist, rng] = basicRoll(rng, t.forceResistance, [...defense, ...aura], named('Force Control', t.forceResistance));
-    return done(user.total >= resist.total ? 'success' : 'forceResisted', resist, 'forceResistance');
+    if (user.total < resist.total) return done('forceResisted', resist, 'forceResistance');
+    held = [resist, 'forceResistance'];
   }
+  if (i.kind === 'lightning' && t.saberLevel > 0 && t.canReact) {
+    [resist, rng] = basicRoll(rng, t.saberLevel, defense, t.saberTerms ?? named('lightsaber form', t.saberLevel));
+    if (user.total < resist.total) return done('deflected', resist, 'saber');
+    held = [resist, 'saber'];
+  }
+  if (held) return through(held[0], held[1]);
   // No resistance without the Force (m9-sith-vs-mundane 2): a non-Force target avoids a Push, a Pull or lightning only by cover and range,
   // never by a roll; it still dodges a thrown object (above).
-  if (!NON_FORCE_DODGES.includes(i.kind)) return done('success', null, null);
-  if (!t.canReact) return done('success', null, null);
+  if (!NON_FORCE_DODGES.includes(i.kind)) return through(null, null);
+  if (!t.canReact) return through(null, null);
   [resist, rng] = basicRoll(rng, t.agility, [{ source: 'dodging', value: DODGE_MOD[i.kind === 'push' || i.kind === 'pull' ? 'forcePush' : i.kind === 'lightning' ? 'forceLightning' : i.kind] ?? 0 }, ...defense], named('Agility', t.agility));
-  return done(user.total >= resist.total ? 'success' : 'dodged', resist, 'dodge');
+  return user.total >= resist.total ? through(resist, 'dodge') : done('dodged', resist, 'dodge');
 }
 
 /** A resisting level as one named term (m9-playtest8b item 1): the stat it is, never a bare "level". */
@@ -425,6 +454,11 @@ export interface ForceActionRecord {
   saberDropped?: boolean;
   /** A heavy Push's thrown foe bowled into its group-mates (D-723): each one's impact, or how it held (null damage). */
   bowled?: { targetId: string; damage: ForceActionRecord['damage']; held: string | null }[];
+  /**
+   * A strong Push's throw (m9-overnight 1A2): the bands it moved the foe (or the player), what it struck, and whether it lies knocked down
+   * (loses its next attack). The narration must tell all of it.
+   */
+  thrown?: { from: string; to: string; landedOn: string | null; down: boolean };
   /** A mind trick took a minion out of the fight (it stands down). */
   stoodDown?: boolean;
   /** The target's Force barrier or bubble against it (D-716): its rolls and result. */
@@ -590,7 +624,9 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   const tci = input.ciFor ? input.ciFor(target) : null;
   const ci = combatIntegration(input.level, tci ? tci.ci : input.ci, niman);
   // The term names the track used (item 7g): "combat integration (vs Force users)".
-  const ciTerm = tci ? `combat integration (${CI_TRACK_TEXT[tci.track]})` : 'combat integration';
+  // Every CI term names its track (m9-overnight 1D7; Vorn's read "- combat integration 0.4"): the player's from its track, an NPC's (one CI
+  // value by rank) from what its target is, a Force user or not.
+  const ciTerm = `combat integration (${CI_TRACK_TEXT[tci ? tci.track : ciTargetOf(target, input.kind).forceUser ? 'force' : 'other']})`;
   const abilityId = FORCE_ACTION_ABILITY[input.kind];
   const group = FORCE_ACTION_GROUP[input.kind];
   const shieldKind = isShieldAction(input.kind);
@@ -615,13 +651,24 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
   const defenseEvents: DefenseEvent[] = [];
   let shieldOut = 'none' as ShieldOutcome;
   let shieldedTarget = null as Fighter | null;
+  // Tutaminis inside the contest (m9-overnight 1B3): after resistance and a saber's catch, before the reflex barrier.
+  let tutPre = null as ReturnType<typeof tutaminisAbsorb> | null;
+  const tutHook: ForceContestInput['tutaminis'] =
+    input.kind === 'lightning' && (target.defense?.tutaminis ?? 0) > 0
+      ? (r0) => {
+          const t = tutaminisAbsorb(target, ci.effectiveLevel, r0, ctx.forceNegated === true);
+          tutPre = t;
+          return [t.event ? t.event.outcome : 'none', t.rng];
+        }
+      : undefined;
   const threat = FORCE_THREAT[input.kind];
   const barrier: ForceContestInput['barrier'] | undefined =
     threat && (target.defense || target.allyBarrier) && ctx.sparring === null && !ctx.forceNegated
       ? (r0) => {
           const attack = { side: input.side === 'A' ? ('B' as const) : ('A' as const), fighterId: target.id, threat, power: ci.effectiveLevel, label: input.kind === 'lightning' ? 'Lightning' : 'Push', surprised: !(tgt?.canReact ?? true), precogFired: false, actingWithForce: false, exchange: s.exchange };
-          // An ally beside the player may put a barrier over them when their own did not stop it (m9-npc-force B).
-          const sh = allyBarrierIncoming(shieldIncoming(target, r0, attack), attack);
+          // An ally beside the player may put a barrier over them when their own did not stop it (m9-npc-force B). After Tutaminis, on the
+          // target as Tutaminis left it (its load).
+          const sh = allyBarrierIncoming(shieldIncoming(tutPre?.f ?? target, r0, attack), attack);
           shieldedTarget = sh.f;
           shieldOut = sh.outcome;
           if (sh.event) defenseEvents.push(sh.event);
@@ -644,19 +691,21 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
       ...(input.objectSize ? { objectSize: input.objectSize } : {}),
       negated: ctx.forceNegated === true,
       ...(input.targetDefense ? { targetDefense: input.targetDefense } : {}),
-      ...(barrier && !asObject ? { barrier } : {}),
+      ...(barrier && !asObject ? { barrier, ...(target.defense?.shield && target.defense.shield.mode === 'self' ? { shieldUp: true } : {}) } : {}),
+      ...(tutHook && !asObject ? { tutaminis: tutHook } : {}),
     });
   }
   let success = contest.success;
   const tornShare = shieldOut === 'tornThrough' ? TORN_THROUGH_SHARE : 1;
   // Backlash mental load goes onto the user's mental meter (health §2 via forceMeter.ts; D-194).
   let updatedUser: Fighter = { ...user, meters: { ...user.meters, f: fl.meters.f, p: user.meters.p + EXERTION_PER_EXCHANGE, ...(user.meters.m !== undefined || fl.backlashMental > 0 ? { m: fl.meters.m } : {}) }, out: user.out || collapse, ...(charge && user.defense && !outOfReach && !ctx.forceNegated ? { defense: { ...user.defense, charged: 0 } } : {}) };
-  let tutaminis: TutaminisEvent | null = null;
-  let updatedTarget: Fighter = shieldedTarget ?? target;
+  const tutaminis: TutaminisEvent | null = tutPre ? (tutPre as NonNullable<typeof tutPre>).event : null;
+  let updatedTarget: Fighter = shieldedTarget ?? (tutPre ? (tutPre as NonNullable<typeof tutPre>).f : target);
   let damage: ForceActionRecord['damage'] = null;
   // A strong Push's landing (D-722): knocked down, and the obstacle it struck, if any.
   let landedHard = false;
   let landedOn: TerrainTag | null = null;
+  let thrownBands: { from: string; to: string } | null = null;
   // The group-mates it bowled into (D-723): each knocked down and harmed, or how it held.
   const bowled: { id: string; damage: NonNullable<ForceActionRecord['damage']> | null; held: string | null }[] = [];
   let advantage = s.advantage;
@@ -762,6 +811,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         const by = jetpack.success ? by0 - 1 : by0;
         const fromBand = updatedTarget.band;
         if (by > 0) updatedTarget = { ...leavesPlace(updatedTarget), band: stepBand(fromBand, input.kind === 'push' ? by : -by) };
+        thrownBands = { from: fromBand, to: updatedTarget.band! };
         // A strong Push's foe lands hard (m9-distances2, D-722): knocked down, and an impact that grows with the user's strength, one
         // severity worse into an obstacle in its path.
         if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
@@ -777,17 +827,18 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
           for (const mate0 of bowledMates(target, fromBand, s.opponents, HEAVY_PUSH_BOWL.mates)) {
             let mate = mate0;
             let held: string | null = null;
-            if (threat && mate.defense && ctx.sparring === null && !ctx.forceNegated) {
+            // Resistance first, then the barrier, only for one still going over (m9-overnight 1B3).
+            if ((mate.forceResistance ?? 0) > 0 && contest.user) {
+              let resist: BasicRoll;
+              [resist, rng] = basicRoll(rng, mate.forceResistance!, mate.defense?.aura ? [{ source: 'Force resistance aura', value: auraBonus(true) }] : [], named('Force Control', mate.forceResistance!));
+              if (resist.total > contest.user.total) held = `resists (${rollLine(resist)})`;
+            }
+            if (!held && threat && mate.defense && ctx.sparring === null && !ctx.forceNegated) {
               const sh = shieldIncoming(mate, rng, { side: 'B', fighterId: mate.id, threat, power: ci.effectiveLevel, label: 'Push', surprised: false, precogFired: false, actingWithForce: false, exchange: s.exchange });
               rng = sh.rng;
               mate = sh.f;
               if (sh.event) defenseEvents.push(sh.event);
               if (sh.outcome === 'held') held = 'its barrier holds';
-            }
-            if (!held && (mate.forceResistance ?? 0) > 0 && contest.user) {
-              let resist: BasicRoll;
-              [resist, rng] = basicRoll(rng, mate.forceResistance!, mate.defense?.aura ? [{ source: 'Force resistance aura', value: auraBonus(true) }] : [], named('Force Control', mate.forceResistance!));
-              if (resist.total > contest.user.total) held = `resists (${rollLine(resist)})`;
             }
             let dmg: NonNullable<ForceActionRecord['damage']> | null = null;
             if (!held) {
@@ -810,7 +861,9 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
         // The player's lit jetpack (m9-sith-vs-mundane 2c), as an NPC's above.
         [jetpack, rng] = jetpackRecovery(rng, updatedTarget, true, ci.effectiveLevel, input.effort, input.level);
         const by = jetpack.success ? by0 - 1 : by0;
+        const userFrom = updatedUser.band;
         if (by > 0) updatedUser = { ...updatedUser, band: stepBand(updatedUser.band, input.kind === 'push' ? by : -by) };
+        thrownBands = { from: userFrom, to: updatedUser.band! };
         if (input.kind === 'push' && by0 >= PUSH_BANDS.strong && !jetpack.success) {
           const h0 = hazardDamage('impact', landingSeverity(input.level, false));
           const h = harmByForce(updatedTarget, h0.D * (target.speciesId ? traitHazardFactor(target.speciesId, 'impact') : 1) * tornShare, h0.bypass, rng, day, abilityId);
@@ -830,14 +883,8 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
       let D: number;
       let bypass: number;
       // Tutaminis (m9-npc-force A4, E): the target's strength against the lightning's power; absorbed, or let through reduced.
-      let tutShare = 1;
-      if (input.kind === 'lightning') {
-        const t = tutaminisAbsorb(updatedTarget, ci.effectiveLevel, rng, ctx.forceNegated === true);
-        rng = t.rng;
-        updatedTarget = t.f;
-        tutaminis = t.event;
-        tutShare = t.share;
-      }
+      // Rolled in the contest (m9-overnight 1B3): an absorbed bolt never gets here; a reduced one lands at its share.
+      const tutShare = tutPre ? (tutPre as NonNullable<typeof tutPre>).share : 1;
       if (tutaminis?.outcome !== 'absorbed') {
         if (input.kind === 'lightning') {
           D = damageOf({ weapon: 'blasterPistol', quality: 'solid', armor: 'none', saberResistant: false, base: LIGHTNING_PER_OUTPUT * input.forceOutput * FORCE_EFFORT[input.effort] }) * tornShare * tutShare;
@@ -975,6 +1022,7 @@ export function forceActionOnly(s0: DuelState, input: ForceActionInput, day: num
     effTarget,
     ...(saberHits ? { saberHits } : {}),
     ...(bowled.length ? { bowled: bowled.map((b) => ({ targetId: b.id, damage: b.damage, held: b.held })) } : {}),
+    ...(landedHard && thrownBands ? { thrown: { ...thrownBands, landedOn: landedOn ? landedOn.label : null, down: !updatedTarget.out } } : {}),
     ...(input.objectTag ? { objectTag: input.objectTag } : {}),
     ...(input.appId ? { appId: input.appId } : {}),
     ...(input.kind === 'saberThrow' ? { saberDropped } : {}),

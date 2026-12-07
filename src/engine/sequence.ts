@@ -109,7 +109,7 @@ export const movePattern = (kind: string, via: string): string => (via === 'spee
 /** A pattern in words, for the roll and the Tactics card: "strikes", "feints", "Force push then a strike". */
 export function patternText(p: string): string {
   if (p.startsWith('move:')) {
-    const [, kind, via] = p.split(':');
+    const [, kind, via] = p.split('+')[0]!.split(':');
     return via ? `${VIA_TEXT[via] ?? via} ${MOVE_TEXT[kind!] ?? kind}` : (MOVE_TEXT[kind!] ?? `${kind} moves`);
   }
   if (p === 'strike') return 'strikes';
