@@ -4,7 +4,7 @@
 import { it } from 'vitest';
 import { TRIALS } from '../../src/data/ranks.config';
 import { rollTrial, initiateFirstTest } from '../../src/features/ranks/rules';
-import { selectDaysUntilTrialsOpen } from '../../src/features/ranks/selectors';
+import { selectTrialBlock } from '../../src/features/ranks/selectors';
 import { selectUsableLevel } from '../../src/features/progression/selectors';
 import { seedRng } from '../../src/engine/rng';
 import { dateFromAbsDay } from '../../src/engine/calendar';
@@ -20,13 +20,14 @@ it('Initiate Trials first attempt by routine', () => {
     const passes: number[] = [];
     const ages: number[] = [];
     const checks = new Map<string, { dc: number[]; lvl: number[]; total: number[] }>();
-    for (let k = 0; k < 20; k++) {
+    for (let k = 0; k < Number(process.env['K'] ?? 20); k++) {
       let seen: GameState | null = null;
       let age0 = 0;
       runLifetime({ ...AVERAGE, effort, seed: `trials-${effort}-${k}` }, 12, {
         onDay: (s, info) => {
           if (seen || s.ranks.rank !== 'initiate') return;
-          if (selectDaysUntilTrialsOpen(s) === 0) {
+          // Open: the Trials' own gate lets the Initiate attempt them (selectTrialBlock null).
+          if (selectTrialBlock(s, 'initiate') === null) {
             seen = s;
             age0 = info.age;
           }
@@ -54,7 +55,7 @@ it('Initiate Trials first attempt by routine', () => {
     const mean = (a: number[]): number => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
     const sd = (a: number[]): number => Math.sqrt(mean(a.map((x) => (x - mean(a)) ** 2)));
     const cs = [...checks.entries()].map(([id, c]) => `${id}: ${mean(c.dc).toFixed(1)} / ${mean(c.lvl).toFixed(1)} / ${mean(c.total).toFixed(1)} (sd ${sd(c.total).toFixed(1)}, ${Math.min(...c.total).toFixed(1)}-${Math.max(...c.total).toFixed(1)})`).join('; ');
-    rows.push(`| ${effort} | ${passes.length} of 20 | ${ages.length ? `${Math.min(...ages).toFixed(1)}-${Math.max(...ages).toFixed(1)}` : '-'} | ${(100 * mean(passes)).toFixed(1)} (runs ${(100 * Math.min(...passes)).toFixed(0)}-${(100 * Math.max(...passes)).toFixed(0)}) | ${cs} |`);
+    rows.push(`| ${effort} | ${passes.length} of 20 | ${ages.length ? `${Math.min(...ages).toFixed(1)}-${Math.max(...ages).toFixed(1)}` : '-'} | ${passes.length ? `${(100 * mean(passes)).toFixed(1)} (runs ${(100 * Math.min(...passes)).toFixed(0)}-${(100 * Math.max(...passes)).toFixed(0)})` : '-'} | ${cs} |`);
   }
   console.log(rows.join('\n'));
   console.log(`runtime ${((Date.now() - t0) / 1000).toFixed(0)} s`);
