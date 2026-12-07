@@ -666,6 +666,8 @@ export interface KnownWounds {
   past?: readonly number[];
   /** Whether this reply records an item gained (a trade: buy or issue) (m9-playtest5 item 12); undefined: not checked. */
   gearRecorded?: boolean;
+  /** Ships on the sheet now (m9-overnight 2A2): with none, the prose gives the character no ship of their own. Absent = not checked. */
+  shipsOwned?: number;
   /** The engine's summons being answered this turn (m9-playtest2 item 1a, D-634): its fixed scene and who calls. */
   summonsScene?: { who: string; line: string } | null;
 }
@@ -1238,6 +1240,16 @@ function gearIssues(narrative: string, recorded: boolean | undefined): Narration
   return sentencesOf(narrative).filter((x) => GEAR_GAINED.test(x) && !NEGATED.test(x)).map((sentence) => ({ kind: 'gearGranted' as const, text, sentence }));
 }
 
+/** A ship of the character's own, or one handed to them, in prose (m9-overnight 2A2: "your battered light freighter" with "SHIPS | No ships."). */
+const OWN_SHIP = /\byour (?:own |old |trusty |battered |beat-up |beaten |aging |ageing |worn |patched |little |faithful |rust\w* |\w+-class |light |armed |modified |souped-up )*(?:ship|freighter|starship|shuttle|starfighter|transport|yacht|vessel|gunship)\b|\b(?:gives?|gave|hands?|handed|signs? over|signed over|turns? over|turned over)\s+you\s+(?:the\s+)?(?:keys|codes|command codes|title)\s+(?:to|of)\s+(?:a|an|the|his|her|their)\b|\byou(?:'ve| have| now)?\s+(?:own|acquire|acquired|inherit|inherited|win|won)\s+(?:a|an|the)\s+(?:\w+\s+){0,3}(?:ship|freighter|starship|shuttle|starfighter|transport|yacht)\b/i;
+
+/** No ship on the sheet (m9-overnight 2A2): the prose gives the character none (a ship comes only by the ship events). */
+function shipIssues(narrative: string, owned: number | undefined): NarrationIssue[] {
+  if (owned === undefined || owned > 0) return [];
+  const text = 'the character owns no ship (SHIPS: none): never call any ship theirs or have one given to them; they travel by passage unless the code records a ship';
+  return sentencesOf(narrative).filter((x) => OWN_SHIP.test(x) && !NEGATED.test(x)).map((sentence) => ({ kind: 'gearGranted' as const, text, sentence }));
+}
+
 /** Words that tell a mission's end (m9-playtest5 item 1; invented list). */
 const MISSION_END_WORDS = /\b(?:mission|assignment|orders?|sent\s+(?:back|home|on)|evacuat\w*|withdraw\w*|recall\w*|pulled\s+out|cut\s+short|fail(?:s|ed|ure)?|over|done|finished|complete[sd]?|heads?\s+back|back\s+(?:at|to|on|in))\b/i;
 
@@ -1321,6 +1333,7 @@ export function checkNarration(narrative: string, draft: TurnDraft, woundedOrHea
   issues.push(...summonsIssues(narrative, known.summonsScene));
   issues.push(...missionEndIssues(narrative, known.missionEnd));
   issues.push(...gearIssues(narrative, known.gearRecorded));
+  issues.push(...shipIssues(narrative, known.shipsOwned));
   issues.push(...harmNotRolledIssues(narrative, draft));
   return issues;
 }

@@ -4,6 +4,7 @@
 // who or what is involved; the AI narrates it (worldEventsTold marks them told after the narration).
 // Since M8 Phase A (D-466) it also runs the world-event tag network: every time step brings it up to date
 // (network.ts), and the AI only ever narrates what it decided.
+import { selectLocationChain } from '../locations/selectors';
 import type { HazardType } from '../../data/health.config';
 import { significantContent } from './eventContent';
 import { selectNpcHere, touchesCharacter } from '../duty/selectors';
@@ -235,7 +236,14 @@ export const makeWorldFeature = (network: WorldNetwork): FeatureModule<WorldSlic
         atAbs: z.number(),
       }),
       sources: ['engine'],
-      handle: (slice, e, ctx) => ({ slice: { ...slice, captivity: beginCaptivity({ ...(e as unknown as Parameters<typeof beginCaptivity>[0]), sinceFight: ctx.state.combat.last?.id ?? null }) }, notes: [`held by ${String(e['group'])} (security ${String(e['security'])})`] }),
+      handle: (slice, e, ctx) => {
+        // The header follows the character (m9-overnight 2C12; playtest 9b: it stayed "Jedi Temple" through the capture): taken to where the
+        // captors hold them, a place under the city (or world) where they were taken.
+        const chain = selectLocationChain(ctx.state, ctx.state.locations.currentId);
+        const parent = chain.find((l) => l.kind === 'city' || l.kind === 'planet' || l.kind === 'moon' || l.kind === 'station') ?? null;
+        const held: GameEvent = { type: 'locationIntroduced', name: `where ${String(e['group'])} hold you`.slice(0, 60), kind: 'building', region: (chain[0]?.region ?? '').slice(0, 60), ...(parent ? { parentRef: parent.id } : {}), description: 'the captors’ holding place', moveHere: true };
+        return { slice: { ...slice, captivity: beginCaptivity({ ...(e as unknown as Parameters<typeof beginCaptivity>[0]), sinceFight: ctx.state.combat.last?.id ?? null }) }, notes: [`held by ${String(e['group'])} (security ${String(e['security'])})`], emit: [held] };
+      },
     },
     /** Engine: an escape the player attempted, with the roll it made. */
     captivityEscapeTried: {

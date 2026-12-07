@@ -17,6 +17,8 @@ import {
   SHIP_HOW,
   SHIP_RENOWN,
   START_SHIPS_BY_OPTION,
+  SOLO_SMUGGLER,
+  smugglerStart,
   WEAR,
   type CrewRole,
   type ShipHold,
@@ -403,10 +405,15 @@ export function pushShip(slice: ShipsSlice, s: GameState, ship: OwnedShip, push:
 
 /** The starting ship of a start option (START_SHIPS_BY_OPTION), with its mods and a name from the campaign seed. */
 function startShips(ctx: { seed: string; start: { day: number }; character: InitCtx['character'] }, dockedAt: string | null): ShipsSlice {
-  const o = ctx.character.start ? START_SHIPS_BY_OPTION[ctx.character.start.optionId] : undefined;
-  const slice = emptyShips();
-  if (!o) return slice;
   const year = dateFromAbsDay(ctx.start.day).year;
+  const slice = emptyShips();
+  const byOption = ctx.character.start ? START_SHIPS_BY_OPTION[ctx.character.start.optionId] : undefined;
+  const optionCls = byOption ? SHIP_CLASSES.find((c) => c.id === byOption.classId) : undefined;
+  // A smuggler on their own without a start ship of the era (m9-overnight 2A2): the era's light freighter, lightly modified, owned.
+  const solo = smugglerStart(ctx.character);
+  const soloClass = solo?.solo ? SOLO_SMUGGLER.freighters.map((id) => SHIP_CLASSES.find((c) => c.id === id)).find((c) => c && shipInService(c, year)) : undefined;
+  const o = byOption && optionCls && shipInService(optionCls, year) ? byOption : soloClass ? { classId: soloClass.id, how: 'start' as const, hold: 'owned' as const, mods: SOLO_SMUGGLER.mods, names: SOLO_SMUGGLER.names } : undefined;
+  if (!o) return slice;
   const cls = SHIP_CLASSES.find((c) => c.id === o.classId);
   if (!cls || !shipInService(cls, year)) return slice;
   const [u] = nextFloat(seedRng(`${ctx.seed}:ship`));

@@ -181,7 +181,8 @@ export function reactionTest(rng: RngState, i: ReactionInput): [{ roll: BasicRol
   ];
   const [roll, r] = basicRoll(rng, i.strength, mods, [{ source: `${POWER_NAME[i.power]} strength`, value: i.strength / 10 }]);
   const dc = THREAT_SPEED[i.threat] + (i.power === 'bubble' ? REFLEX.bubbleDifficulty : 0);
-  return [{ roll, dc, up: roll.natural !== 'nat1' && roll.total >= dc }, r];
+  // A true tie goes to the defender (m9-overnight 2B5); the tolerance keeps a sum of tenths that lands a hair under from reading as a loss.
+  return [{ roll, dc, up: roll.natural !== 'nat1' && roll.total >= dc - TIE_EPS }, r];
 }
 
 /**
@@ -191,17 +192,27 @@ export function reactionTest(rng: RngState, i: ReactionInput): [{ roll: BasicRol
 export function holdContest(rng: RngState, power: ShieldPower, strength: number, attackPower: number, attackLabel: string): [{ shield: BasicRoll; attack: BasicRoll; held: boolean }, RngState] {
   const [shield, r1] = basicRoll(rng, strength, [], [{ source: `${POWER_NAME[power]} strength`, value: strength / 10 }]);
   const [attack, r2] = basicRoll(r1, attackPower, [], [{ source: `${attackLabel} power`, value: attackPower / 10 }]);
-  return [{ shield, attack, held: shield.total >= attack.total }, r2];
+  return [{ shield, attack, held: shield.total >= attack.total - TIE_EPS }, r2];
+}
+
+/** Ties within this go to the defender (m9-overnight 2B5). */
+const TIE_EPS = 1e-6;
+/**
+ * Both sides with their real decimals when a tenth would make them look equal (m9-overnight 2B5; playtest 9b: "too slow (... = 15 vs
+ * lightning 15)" was 14.96 against 15).
+ */
+function close2(a: number, b: number): string {
+  return Math.abs(a - b) < 0.1 && Math.abs(a - b) > TIE_EPS ? ` [${a.toFixed(2)} vs ${b.toFixed(2)}]` : Math.abs(a - b) <= TIE_EPS ? ' [a tie: the defender holds]' : '';
 }
 
 /** The reflex line (A4): "Reflex barrier: up in time (d20 12 + barrier strength 4.1 + sensing 1 = 17.1 vs lightsaber 13) · held (...)". */
 export function defenseLine(name: string, e: Pick<DefenseEvent, 'power' | 'mode' | 'threat' | 'up' | 'held' | 'reaction' | 'dc' | 'shieldRoll' | 'attackRoll' | 'collapsed' | 'by'>): string {
   const what = `${e.mode === 'reflex' ? 'Reflex' : e.mode === 'readied' ? 'Readied' : e.mode === 'ally' ? `${e.by ?? 'An ally'}'s` : 'Raised'} ${POWER_NAME[e.power]}`;
   const vs = THREAT_TEXT[e.threat];
-  const first = e.mode === 'raised' ? 'already up' : e.mode === 'ally' ? 'cast over them by an ally' : e.mode === 'readied' ? 'readied for it, up without the reaction test' : e.reaction ? `${e.up ? 'up in time' : 'too slow'} (${rollLine(e.reaction)} vs ${vs} ${e.dc})` : '';
+  const first = e.mode === 'raised' ? 'already up' : e.mode === 'ally' ? 'cast over them by an ally' : e.mode === 'readied' ? 'readied for it, up without the reaction test' : e.reaction ? `${e.up ? 'up in time' : 'too slow'} (${rollLine(e.reaction)} vs ${vs} ${e.dc}${e.dc !== null ? close2(e.reaction.total, e.dc) : ''})` : '';
   if (e.mode === 'raised') return `${name}: ${what} ${first}: absorbs the ${vs}${e.collapsed ? '; spent, it collapses' : ''}`;
   if (!e.up) return `${name}: ${what}: ${first}`;
-  const second = e.shieldRoll && e.attackRoll ? `${e.held ? 'held' : 'torn through, the attack lands at about half'} (${rollLine(e.shieldRoll)} vs ${rollLine(e.attackRoll)})` : e.held ? 'held' : 'torn through';
+  const second = e.shieldRoll && e.attackRoll ? `${e.held ? 'held' : 'torn through, the attack lands at about half'} (${rollLine(e.shieldRoll)} vs ${rollLine(e.attackRoll)}${close2(e.shieldRoll.total, e.attackRoll.total)})` : e.held ? 'held' : 'torn through';
   return `${name}: ${what}: ${first} · ${second}`;
 }
 

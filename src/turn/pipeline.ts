@@ -7,6 +7,8 @@
 // truncated and autoRetry is on, and one automatic call on the next model in the call type's list
 // when the API reports the daily quota exhausted. Every other failure (including per-minute 429s)
 // surfaces as a TurnError for a Retry button. A failed summary leaves the chapter summaryPending.
+import { canonAgeAt, canonFactionAt, canonPresentAt, canonRoleAt } from '../engine/canonRoster';
+import { onRecordFor } from '../data/canonPlacements';
 import type { ZodType } from 'zod';
 import { isDailyQuotaError, modelWord, type ModelRouter } from '../ai/fallback';
 import { toGeminiSchema } from '../ai/jsonSchema';
@@ -459,6 +461,39 @@ function canonEvents(before: GameState, after: GameState): GameEvent[] {
   return out;
 }
 
+/** Titles that mark a one-word canon name as a person in prose ("Grand Master Zym", "Darth Angral"). */
+const CANON_TITLES = /(?:grand master|master|darth|lord|lady|knight|padawan|general|admiral|captain|commander|moff|chancellor|supreme chancellor|emperor|empress|minister|senator|mandalore the)\s+$/i;
+/**
+ * Canon figures the narration names in a scene (m9-overnight 2C10; playtest 9b: "Grand Master Zym" and "Satele Shan" in the Council chamber,
+ * People stayed empty): each one on the board at the date (canonPresentAt) and not already a person of the campaign is introduced and linked.
+ * A multi-word name is matched whole; a one-word name only after a title. Where the lore places the figure this year, the scene must be
+ * there (one of the place's names); a figure placed elsewhere is left out and logged.
+ */
+export function canonInProse(state: GameState, narrative: string): { events: GameEvent[]; notes: string[] } {
+  const bby = -dateFromAbsDay(selectNow(state).day).year;
+  const have = new Set(Object.values(state.npcs.byId).map((n) => n.canonId).filter((x): x is string => !!x));
+  const names = new Set(Object.values(state.npcs.byId).map((n) => n.name.toLowerCase()));
+  const here = selectLocationChain(state, state.locations.currentId).flatMap((l) => [l.name, ...l.aliases, l.region ?? '']).map((x) => x.toLowerCase()).filter(Boolean);
+  const events: GameEvent[] = [];
+  const notes: string[] = [];
+  for (const n of canonPresentAt(bby)) {
+    if (have.has(n.canonId) || names.has(n.name.toLowerCase())) continue;
+    const esc = n.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp(`\\b${esc}\\b`).exec(narrative);
+    if (!m) continue;
+    if (!n.name.includes(' ') && !CANON_TITLES.test(narrative.slice(Math.max(0, m.index - 24), m.index))) continue;
+    const placed = onRecordFor(n.canonId, bby).filter((r) => r.place);
+    if (placed.length && !placed.some((r) => here.some((h) => h.includes(r.place.toLowerCase()) || r.place.toLowerCase().includes(h)))) {
+      notes.push(`canon figure named but on record elsewhere this year (${n.name}: ${placed.map((r) => r.place).join(', ')}): not added to People`);
+      continue;
+    }
+    events.push({ type: 'npcIntroduced', name: n.name, species: n.speciesId, faction: canonFactionAt(n, bby), role: canonRoleAt(n, bby), ageApprox: Math.round(canonAgeAt(n, bby)), description: `${n.name}, met in the scene` });
+    events.push({ type: 'npcCanonLinked', npcRef: n.name, canonId: n.canonId });
+    notes.push(`canon figure met in the scene: ${n.name} (${n.canonId}) added to People`);
+  }
+  return { events, notes };
+}
+
 /** The chapter's committed turns, as the memory code reads them. */
 export function chapterTurns(history: readonly TurnRecord[]): ChapterTurn[] {
   return history.map((r, i) => ({
@@ -568,7 +603,7 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
     const meeting = selectMasterMeeting(resolved);
     const answered = resolved.world.log.find((e) => e.kind === 'summons' && e.answeredTurn === resolved.meta.turn);
     const summonsScene = answered ? { who: answered.summary.split(/\s+summons\s+/i)[0] ?? '', line: answered.summary } : null;
-    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, stageFailed, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved), past: pastDayCounts(resolved) };
+    const known = { player: [...selectWounds(session.state), ...selectWounds(resolved)].map((w) => w.part), lasting, captors, stageWaiting, stageFailed, mission: { ...missionScopeOf(resolved), playerTravel: draft.intent?.actionType === 'travel' || draft.travel !== undefined, engineOrder: engineOrdered(session.state, resolved) }, locationChanged: resolved.locations.currentId !== session.state.locations.currentId, placeName: resolved.locations.currentId ? (resolved.locations.byId[resolved.locations.currentId]?.name ?? 'the same place') : 'the same place', masterMeeting: meeting ? { name: meeting.name, possessive: meeting.possessive } : null, summonsScene, rites: selectRiteFacts(resolved), missionEnd: draft.missionEnd ?? null, future: futureDayCounts(resolved), past: pastDayCounts(resolved), shipsOwned: Object.keys(resolved.ships?.ships ?? {}).length };
     // The previous story reply (dev commands are not story): a narration that repeats it is a contradiction (D-210).
     const previous = [...session.history].reverse().find((r) => r.input.kind !== 'dev' && r.narrative)?.narrative ?? null;
     // Gear in the prose needs its event in the same reply (m9-playtest5 item 12): read from the reply being checked.
@@ -714,7 +749,10 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   // Engine follow-ups: unknown names to the review queue, canon links for new NPCs, and the weapon the player's words gave the enemies
   // of a fight the narrator opened this turn (m9-playtest8b item 5).
   const named = resolved.combat.pending === null && result.state.combat.pending?.minionGroups.length ? enemyWeaponFromWords(playerTextOf(pending.input)) : null;
-  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state), ...(named ? [{ type: 'pendingMinionsArmed', weapon: named }] : [])];
+  // Canon figures the narration names in the scene join People (m9-overnight 2C10).
+  const metCanon = quiet || codeOnly ? { events: [], notes: [] } : canonInProse(result.state, reply.narrative);
+  modelNotes.push(...metCanon.notes);
+  const followUps = [...reviewFollowUps(deps.registry, result.state, result.unknownRefs, draft.intent), ...canonEvents(resolved, result.state), ...metCanon.events, ...(named ? [{ type: 'pendingMinionsArmed', weapon: named }] : [])];
   let state: GameState = result.state;
   if (followUps.length) {
     const f = applyEvents(deps.registry, state, followUps, { source: 'engine' });

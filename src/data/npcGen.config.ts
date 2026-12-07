@@ -335,6 +335,24 @@ export function minionKindForYear(kindId: string, year: number): { kind: string;
   return { kind: to, note: `no ${minionKindPlural(kindId)} in ${yearLabel(year)}: ${minionKindPlural(to)} instead (D-213)` };
 }
 
+/**
+ * Foes that fit the date (m9-overnight 2B8; playtest 9c: B1 battle droids on Corellia on Day 1, Month 1, 22 BBY, before the war opens).
+ * The Clone Wars' own soldiers fight only from the First Battle of Geonosis, 22 BBY 5:21 (SW_Timeline_32_19BBY_Part1: 13:5:21 GrS, the
+ * game's calendar reading GrS month and day as its own), to the war's end; the Trade Federation's B1s and droidekas also in 32 BBY (the
+ * invasion of Naboo). Before that they are an implausible foe and become hirelings (thugs), and the narrator is told so.
+ */
+export const CLONE_WARS_OPEN = { year: -22, month: 5, day: 21 } as const;
+const CLONE_WARS_KINDS: readonly string[] = ['battleDroid', 'superBattleDroid', 'droideka', 'cloneTrooper'];
+const NABOO_KINDS: readonly string[] = ['battleDroid', 'droideka'];
+export function minionKindPlausible(kindId: string, date: { year: number; month: number; day: number }, place: string | null): { kind: string; note: string | null } {
+  if (!CLONE_WARS_KINDS.includes(kindId)) return { kind: kindId, note: null };
+  if (date.year === -32 && NABOO_KINDS.includes(kindId)) return { kind: kindId, note: null };
+  const o = CLONE_WARS_OPEN;
+  const open = date.year > o.year || (date.year === o.year && (date.month > o.month || (date.month === o.month && date.day >= o.day)));
+  if (open) return { kind: kindId, note: null };
+  return { kind: 'thug', note: `no ${minionKindPlural(kindId)}${place ? ` on ${place}` : ''} in month ${date.month} of ${-date.year} BBY: the Clone Wars open at Geonosis on 22 BBY 5:21; thugs (hired guns) instead: tell them as such` };
+}
+
 /** A kind's plural label ("B1 battle droids", "Dark Jedi"). */
 export function minionKindPlural(kindId: string): string {
   const k = MINION_KINDS.find((x) => x.id === kindId);

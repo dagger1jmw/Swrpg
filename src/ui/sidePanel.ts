@@ -23,6 +23,7 @@ import { traitsOf } from '../data/speciesTraits';
 import { selectCharacter, selectPlannedMainForm } from '../features/character/selectors';
 import { selectFatigue } from '../features/health/selectors';
 import { selectAbilityTerm, selectAgeing, selectForceCountShown, selectGriefMult, selectSkillViews, selectStateOfMind, selectTierBeats, selectTrainOptions, type SkillView } from '../features/progression/selectors';
+import { selectHasSaberTraining, selectOutsideForce } from '../features/progression/selectors';
 import { selectRankName } from '../features/ranks/selectors';
 import { dateFromAbsDay, formatClock, formatDate, timeOfDayLabel } from '../engine/calendar';
 import { selectAgeWords, selectBirthDay, selectCharacterName, selectHumanAge } from '../features/character/selectors';
@@ -297,7 +298,9 @@ function sheetForms(s: GameState, views: readonly SkillView[]): string[] {
   const plan = selectPlanForms(s);
   const priorities = new Set((s.routines.active.priorities ?? []).map((p) => p.skillId));
   const level = (id: string): number => views.find((v) => v.id === id)?.levelExact ?? 0;
-  return FORM_IDS.filter((id) => level(id) >= 1 || s.progression.formsStarted.includes(id) || (plan[id] ?? 0) > 0 || priorities.has(id))
+  // Outside the Force without saber training (m9-overnight 2A3: "Forms: Shii-Cho" on a smuggler and a soldier): only forms trained to 1+.
+  const onlyTrained = selectOutsideForce(s) && !selectHasSaberTraining(s);
+  return FORM_IDS.filter((id) => level(id) >= 1 || (!onlyTrained && (s.progression.formsStarted.includes(id) || (plan[id] ?? 0) > 0 || priorities.has(id))))
     .sort((a, b) => level(b) - level(a))
     .map((id) => `${SKILL_BY_ID.get(id)?.name ?? id}${id === c.mainFormId ? ' (main)' : id === c.secondFormId ? ' (second)' : ''}`);
 }

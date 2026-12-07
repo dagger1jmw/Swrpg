@@ -450,15 +450,30 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         return { slice: e['on'] === true ? { ...rest, devAllHands: true } : rest };
       },
     },
+    /** Player: missions resolved as duty for the rest of the skip, or asked again (m9-overnight 2C11). */
+    dutyAutoSet: {
+      schema: z.object({ type: z.literal('dutyAutoSet'), on: z.boolean() }),
+      sources: ['player', 'engine'],
+      handle: (slice, e): R => {
+        const { autoDuty: _drop, ...rest } = slice;
+        return { slice: e['on'] === true ? { ...rest, autoDuty: true } : rest, notes: [e['on'] === true ? 'missions are resolved as duty for the rest of the skip' : 'missions stop the skip again'] };
+      },
+    },
     /** Engine only: where a skip was going when it stopped (for "Resume the skip"); null when a skip ran to its end. */
     skipResumePoint: {
       schema: z.object({ type: z.literal('skipResumePoint'), targetDay: z.number().int().nullable(), label: z.string().max(80).optional() }),
       sources: ['engine'],
-      handle: (slice, e): R => {
-        if (e['targetDay'] === null) return { slice: { ...slice, resume: null } };
+      handle: (slice, e, ctx): R => {
+        if (e['targetDay'] === null) {
+          // The skip is over: its standing choice on missions with it (m9-overnight 2C11).
+          const { autoDuty: _drop, ...rest } = slice;
+          return { slice: { ...rest, resume: null } };
+        }
         // A resumed skip keeps its own name (A10): the first stop's label stays.
         const label = typeof e['label'] === 'string' ? e['label'] : slice.resume?.label;
-        return { slice: { ...slice, resume: { targetDay: Number(e['targetDay']), ...(label ? { label } : {}) } } };
+        // The rank when it stopped (m9-overnight 2C11): a skip named for the Trials ends once the rank moves on.
+        const rank = slice.resume?.rank ?? ctx.state.ranks.rank;
+        return { slice: { ...slice, resume: { targetDay: Number(e['targetDay']), ...(label ? { label } : {}), rank } } };
       },
     },
   },
@@ -585,7 +600,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const [lo, hi] = POSTING.leaveEvery;
         emit.push({ type: 'leaveEnded', nextLeaveDay: day + Math.round(lo + u * (hi - lo)) });
         notices.push(`Duty: leave is over; back to ${p.base.name}.`);
-        return { slice: next, rng, emit, notices, interrupt: 'Leave is over: back to the front' };
+        // Routine duty in a long skip (m9-overnight 2C11): leave comes and goes in the skip's summary, without stopping it.
+        return { slice: next, rng, emit, notices, ...(step.longJump ? {} : { interrupt: 'Leave is over: back to the front' }) };
       }
       // Leave only at the posting (m9-playtest5 item 5): never while away, and never "a trip home" from home.
       if (!next.leave && p.arrived !== false && atBase && day >= p.nextLeaveDay && canBeAssigned(s)) {
@@ -593,7 +609,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const [lo, hi] = POSTING.leaveDays;
         emit.push({ type: 'leaveStarted', untilDay: day + Math.round(lo + u * (hi - lo)) });
         notices.push(`Duty: leave from ${p.front}: a trip home.`);
-        return { slice: next, rng, emit, notices, interrupt: 'Leave: a trip home' };
+        return { slice: next, rng, emit, notices, ...(step.longJump ? {} : { interrupt: 'Leave: a trip home' }) };
       }
     } else if (postingEligible(s) && canBeAssigned(s) && !injuryBlock(selectWounds(s), false)) {
       let v: number;

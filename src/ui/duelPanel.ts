@@ -549,7 +549,8 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
       ];
 
   // Deflect back (D-585), beside the strike and defend choices: one shooter acts at once; several ask which, the default first.
-  const rd = montage ? null : redirectButtonView(d);
+  // A control the fighter cannot use is hidden (m9-overnight 2B6: a blaster user's panel showed "Deflect back"): only with a lightsaber.
+  const rd = montage || (d.a.weapon !== 'lightsaber' && d.a.weapon !== 'trainingSaber') ? null : redirectButtonView(d);
   const redirectTitle = 'Send the shooters\' blaster bolts back with the lightsaber (the redirect, D-583)';
   const redirectEl = !rd?.show
     ? null

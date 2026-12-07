@@ -24,6 +24,8 @@ import {
   MILITARY_PAY,
   PATH_MONEY,
   PAY_KINDS,
+  JOB_TERMS,
+  TERMED_PAY,
   RISK_X,
   START_MONEY,
   WAGES,
@@ -38,7 +40,7 @@ import {
   type StartMoney,
 } from '../../data/economy.config';
 import { PRICE_BY_ID, resolvePriceId } from '../../data/economyPrices';
-import { CREW, SHIP_FINANCE } from '../../data/shipLife.config';
+import { CREW, SHIP_FINANCE, SOLO_SMUGGLER, smugglerStart } from '../../data/shipLife.config';
 import { SHIP_SPECS } from '../../data/ships';
 import { SHIP_CLASSES, shipClass } from '../../engine/ships';
 import { matchShipClass } from '../../engine/shipLife';
@@ -117,7 +119,9 @@ export function initialEconomy(ctx: InitCtx): EconomySlice {
   const t = ctx.traits?.choice;
   const ids = t ? [t.origin, t.temperament, t.scarOrTie, ...(t.fourth ? [t.fourth] : [])] : [];
   const credits = Math.round(m.credits * traitStartMoney(ids));
-  const debt = ids.includes('oldDebt') ? Math.max(0, credits - Math.round(m.credits * traitStartMoney(ids.filter((i) => i !== 'oldDebt')))) : 0;
+  const traitDebt = ids.includes('oldDebt') ? Math.max(0, credits - Math.round(m.credits * traitStartMoney(ids.filter((i) => i !== 'oldDebt')))) : 0;
+  // A smuggler's ship debt when the background says so (m9-overnight 2A2): a Hutt loan.
+  const debt = traitDebt + (smugglerStart(ctx.character)?.debt ? SOLO_SMUGGLER.debt : 0);
   const day = ctx.start.day;
   return {
     wallet: receive(emptyWallet(), credits, m.currency),
@@ -147,6 +151,18 @@ function emptyEconomy(raw: Record<string, unknown>): EconomySlice {
 
 const today = (ctx: ApplyCtx<GameState>): number => ctx.state.clock.now.day;
 const fmt = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/**
+ * The day's living on the ledger (m9-overnight 2A1: a modest day's 50 cr left the wallet with no line, so the card was 50 short of the log).
+ * Days in a row merge into one line. Never sent to the narrator as news.
+ */
+function livingLogged(slice: EconomySlice, day: number, cost: number, currency: Currency, lifestyle: string): EconomySlice['log'] {
+  const last = slice.log[slice.log.length - 1];
+  // On the ledger, not for the narrator (toldTurn 0: daily upkeep is never news).
+  const m = last && last.toldTurn === 0 && last.currency === currency ? /^living \(([a-z]+)\), (\d+) days?$/.exec(last.reason) : null;
+  if (m && m[1] === lifestyle) return [...slice.log.slice(0, -1), { ...last!, credits: last!.credits - Math.round(cost), reason: `living (${lifestyle}), ${Number(m[2]) + 1} days` }];
+  return [...slice.log, { day, credits: -Math.round(cost), currency, reason: `living (${lifestyle}), 1 day`, toldTurn: 0 }].slice(-ECONOMY_LOG_MAX);
+}
 
 function logged(slice: EconomySlice, day: number, credits: number, currency: Currency, reason: string): EconomySlice['log'] {
   return [...slice.log, { day, credits: Math.round(credits), currency, reason: reason.slice(0, 120), toldTurn: null }].slice(-ECONOMY_LOG_MAX);
@@ -361,14 +377,72 @@ function handleTrade(slice: EconomySlice, e: GameEvent, ctx: ApplyCtx<GameState>
 /** Pay by size: small, fair, large (lavish counts as large). */
 const SIZE_TIER: Readonly<Record<string, 1 | 2 | 3>> = { small: 1, fair: 2, large: 3, lavish: 3 };
 
-function handleEarned(slice: EconomySlice, e: GameEvent, ctx: ApplyCtx<GameState>): R {
+/** The league's part of the tier's band (m9-overnight 2A1): a newcomer the lower half, an experienced hand the upper half. */
+const leagueU = (u: number, experienced: boolean): number => (experienced ? 0.5 + 0.5 * u : 0.5 * u);
+
+/**
+ * A job by its terms (m9-overnight 2A1). The offer records the client's going rate (tier and league) and whether it carries an advance; an
+ * advance is paid only when the offer has one; completion pays the rest, never on the turn the job was offered. Words the player states
+ * ("for 2,000 up front") never set a sum: the client answers with the going rate. A completion with no offer on record pays the going rate.
+ */
+function handleTermed(slice: EconomySlice, e: GameEvent, ctx: ApplyCtx<GameState>, kind: PayKind): R {
+  const s = ctx.state;
+  const stage = (e['stage'] as 'offer' | 'advance' | 'completion' | undefined) ?? 'completion';
+  const npcId = typeof e['npcRef'] === 'string' ? (e['npcRef'] as string) : null;
+  const day = today(ctx);
+  const turn = s.meta.turn;
+  const open = slice.openJobs ?? [];
+  const experienced = (slice.jobsDone ?? 0) >= JOB_TERMS.experiencedAfter;
+  const league = experienced ? 'an experienced hand' : 'a newcomer';
+  const mine = (j: (typeof open)[number]): boolean => j.kind === kind && (npcId === null || j.npcRef === null || j.npcRef === npcId);
+  if (stage === 'offer') {
+    const tier = SIZE_TIER[String(e['size'] ?? 'small')] ?? 1;
+    const risk = (typeof e['risk'] === 'string' && e['risk'] in RISK_X ? e['risk'] : 'low') as Risk;
+    let [u, rng] = nextFloat(s.meta.rngState);
+    const total = payFor(kind, tier, leagueU(u, experienced), risk);
+    [u, rng] = nextFloat(rng);
+    const advance = u < JOB_TERMS.advanceChance ? Math.round((total * JOB_TERMS.advanceShare) / 10) * 10 : 0;
+    const id = open.reduce((m, j) => Math.max(m, j.id), 0) + 1;
+    const cur = payerCurrency(s, npcId);
+    const job = { id, kind, tier, total, advance, advancePaid: false, offeredTurn: turn, npcRef: npcId, currency: cur };
+    return {
+      slice: { ...slice, openJobs: [...open, job].slice(-10) },
+      rng,
+      notes: [`job offered (${kind}, tier ${tier}): the client's terms are the going rate for ${league}: ${fmt(total)} ${CURRENCY_NAMES[cur]}${advance ? `, ${fmt(advance)} up front and the rest on completion` : ', all on completion'}; terms the player states are not applied (setting your own terms needs renown)`],
+    };
+  }
+  const job = [...open].reverse().find(mine);
+  if (stage === 'advance') {
+    if (!job) return { reject: `no ${kind} offer on record: an advance comes only with an offer that includes one` };
+    if (!job.advance) return { reject: `the ${kind} offer carries no advance: the pay comes on completion (${fmt(job.total)} cr)` };
+    if (job.advancePaid) return { reject: `the advance on the ${kind} was already paid` };
+    const next: EconomySlice = { ...slice, wallet: receive(slice.wallet, job.advance, job.currency as Currency), openJobs: open.map((j) => (j.id === job.id ? { ...j, advancePaid: true } : j)), log: logged(slice, day, job.advance, job.currency as Currency, `${kind} advance`) };
+    return { slice: next, notes: [`advance paid (${kind}): ${fmt(job.advance)} ${CURRENCY_NAMES[job.currency as Currency]}; ${fmt(job.total - job.advance)} on completion`] };
+  }
+  // Completion: the rest of the job on record, never the turn it was offered.
+  if (job && job.offeredTurn === turn) return { reject: `the ${kind} was offered this turn: it is paid on completion, not before the work is done` };
+  if (job) {
+    const rest = job.total - (job.advancePaid ? job.advance : 0);
+    const sharers = kind === 'smuggling' || kind === 'contract' || kind === 'bounty' ? selectShips(s).reduce((n, x) => n + x.crew.filter((c) => c.pay === 'share').length, 0) : 0;
+    const cut = Math.round(rest * Math.min(0.5, CREW.share * sharers));
+    const cur = job.currency as Currency;
+    const next: EconomySlice = { ...slice, wallet: receive(slice.wallet, rest - cut, cur), openJobs: open.filter((j) => j.id !== job.id), jobsDone: (slice.jobsDone ?? 0) + 1, log: logged(slice, day, rest - cut, cur, `${kind} paid on completion${cut ? ' (less the crew shares)' : ''}`) };
+    return { slice: next, notes: [`paid on completion (${kind}, tier ${job.tier}, the agreed ${fmt(job.total)}): ${fmt(rest)} ${CURRENCY_NAMES[cur]}${job.advancePaid ? ` (the ${fmt(job.advance)} advance already paid)` : ''}${cut ? `; the crew's shares take ${fmt(cut)}` : ''}`] };
+  }
+  const r = handleEarned(slice, e, ctx, experienced);
+  return 'reject' in r ? r : { ...r, slice: { ...r.slice!, jobsDone: (slice.jobsDone ?? 0) + 1 } };
+}
+
+function handleEarned(slice: EconomySlice, e: GameEvent, ctx: ApplyCtx<GameState>, experienced: boolean | null = null): R {
   const s = ctx.state;
   const kind = e['kind'] as PayKind;
   const tier = SIZE_TIER[String(e['size'] ?? 'small')] ?? 1;
   const risk = (typeof e['risk'] === 'string' && e['risk'] in RISK_X ? e['risk'] : 'low') as Risk;
   const npcId = typeof e['npcRef'] === 'string' ? (e['npcRef'] as string) : null;
   const day = today(ctx);
-  const [u, rng] = nextFloat(s.meta.rngState);
+  const [u0, rng] = nextFloat(s.meta.rngState);
+  // A termed job's going rate by league (m9-overnight 2A1); rewards and mission funds draw the whole band as before.
+  const u = experienced === null ? u0 : leagueU(u0, experienced);
   const amount = payFor(kind, tier, u, risk);
   if (kind === 'missionFunds') {
     if (!selectIsJedi(s)) return { reject: 'only a Jedi draws mission funds from the Order' };
@@ -397,6 +471,7 @@ function handleDeal(slice: EconomySlice, e: GameEvent, ctx: ApplyCtx<GameState>)
   const npc = npcId ? s.npcs.byId[npcId] : undefined;
   const a = selectAcceptance(s);
   let rng = s.meta.rngState;
+  if ((TERMED_PAY as readonly string[]).includes(kind)) return handleTermed(slice, e, ctx, kind as PayKind);
   if ((PAY_KINDS as readonly string[]).includes(kind)) return handleEarned(slice, e, ctx);
   switch (kind) {
     case 'bribe': {
@@ -527,14 +602,14 @@ function dayHook(slice: EconomySlice, ended: number, ctx: ApplyCtx<GameState>): 
     const cost = selectLivingCost(s);
     const a = selectAcceptance(s);
     const paid = pay(e.wallet, cost, a);
-    if (paid) e = { ...e, wallet: paid, destituteSince: null };
+    if (paid) e = { ...e, wallet: paid, destituteSince: null, log: livingLogged(e, ended, cost, a.prefer, e.lifestyle) };
     else {
       // Step down to what the wallet covers; nothing at all is destitution (invented rule).
       const tiers = LIFESTYLES.filter((l) => l !== 'provided' && LIFESTYLE_DAY[l] < LIFESTYLE_DAY[e.lifestyle]).reverse();
       const ratio = cost / LIFESTYLE_DAY[e.lifestyle];
       const fit = tiers.find((l) => pay(e.wallet, Math.round(LIFESTYLE_DAY[l] * ratio), a) !== null);
       if (fit) {
-        e = { ...e, wallet: pay(e.wallet, Math.round(LIFESTYLE_DAY[fit] * ratio), a)!, lifestyle: fit, destituteSince: null };
+        e = { ...e, wallet: pay(e.wallet, Math.round(LIFESTYLE_DAY[fit] * ratio), a)!, lifestyle: fit, destituteSince: null, log: livingLogged(e, ended, Math.round(LIFESTYLE_DAY[fit] * ratio), a.prefer, fit) };
         notices.push(`money ran short: living drops to ${fit}`);
       } else if (e.destituteSince === null) {
         e = { ...e, lifestyle: 'poor', destituteSince: ended };
@@ -613,6 +688,9 @@ export const economyFeature: FeatureModule<EconomySlice, GameState> = {
         kind: z.enum([...PAY_KINDS, 'bribe', 'fine', 'loan', 'repay', 'exchange', 'steal', 'extort', 'returnFunds', 'orderLearns']),
         size: z.enum(['small', 'fair', 'large', 'lavish']).optional(),
         risk: z.enum(['low', 'medium', 'high']).optional(),
+        // A job's pay by its terms (m9-overnight 2A1): offer (the client states the going rate), advance (only if the offer has one),
+        // completion (the rest; the default).
+        stage: z.enum(['offer', 'advance', 'completion']).optional(),
         npcRef: z.string().optional(),
         lender: z.enum(LENDERS).optional(),
         to: z.enum(CURRENCIES).optional(),

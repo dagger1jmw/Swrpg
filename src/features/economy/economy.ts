@@ -1,7 +1,7 @@
 // The economy slice (M8 checklist item 5; docs-v2/spec/economy.md section 9). The code owns every credit: the wallet changes
 // only through this feature's handlers and its day hook, never by an amount the narrator writes.
 import { z } from 'zod';
-import { CURRENCIES, DEBT_STAGES, LENDERS, LIFESTYLES, MILITARY_GRADES, WAGE_TIERS } from '../../data/economy.config';
+import { CURRENCIES, DEBT_STAGES, LENDERS, LIFESTYLES, MILITARY_GRADES, PAY_KINDS, WAGE_TIERS } from '../../data/economy.config';
 
 export const walletSchema = z.object({
   republic: z.number().int().min(0),
@@ -47,6 +47,13 @@ export const economySliceSchema = z.object({
   looted: z.record(z.string(), z.number().int().min(0)),
   /** Theft and extortion: dark-side choices for the alignment system to read once it is built. */
   darkChoices: z.array(z.object({ day: z.number().int(), kind: z.enum(['theft', 'extortion']), credits: z.number().int().min(0) })),
+  /**
+   * Jobs taken and not yet paid in full (m9-overnight 2A1): the client's terms (the going rate), the advance in the offer (0 = none) and
+   * whether it was paid, the turn it was offered. Absent on older saves (none open).
+   */
+  openJobs: z.array(z.object({ id: z.number().int(), kind: z.enum(PAY_KINDS), tier: z.number().int().min(1).max(3), total: z.number().int().min(0), advance: z.number().int().min(0), advancePaid: z.boolean(), offeredTurn: z.number().int(), npcRef: z.string().nullable(), currency: z.enum(CURRENCIES) })).optional(),
+  /** Termed jobs paid in full (the league: a newcomer until JOB_TERMS.experiencedAfter). Absent = 0. */
+  jobsDone: z.number().int().min(0).optional(),
   /** The day the character ran out of money for even a poor living; null when they can pay. */
   destituteSince: z.number().int().nullable(),
   /** Recent money movements, newest last (the code's record; the narrator reads the lines built from it). */

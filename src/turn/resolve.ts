@@ -6,8 +6,8 @@ import { DIFFICULTY_STAKES } from '../data/skillXp.config';
 import { JUMP_LEVELS, PACING_LEVELS, PACING_RANGES, type JumpLevel, type PacingLevel } from '../data/pacing.config';
 import { ACTIVITY_BY_ID, DEFAULT_ACTIVITY } from '../data/activities';
 import { SKILL_BY_ID, isSkillId } from '../data/skills';
-import { spanToSeconds, type Intent, type RequestedSpan } from '../ai/schemas/intent';
-import { addCalendarMonths } from '../engine/calendar';
+import { intentSchema, spanToSeconds, type Intent, type RequestedSpan } from '../ai/schemas/intent';
+import { addCalendarMonths, formatClock, formatDate } from '../engine/calendar';
 import { efficiency } from '../engine/fatigue';
 import { check, clampDifficulty, gradeMargin, isCheckRequired, type CheckCard } from '../engine/rolls';
 import { ABILITY_FORCE_GROUP } from '../data/forceResistance.config';
@@ -30,7 +30,9 @@ import { selectPacingLevel } from '../features/pacing/selectors';
 import { selectPerformance, selectRust } from '../features/progression/selectors';
 import { selectActionMatters, selectWorldAction } from '../features/world/selectors';
 import { resolveTraining, type TrainingCard, type TrainingRequest } from '../features/progression/selectors';
-import { DEFAULT_TRAINING_HOURS } from './expandChoice';
+import { DEFAULT_TRAINING_HOURS, expandChoice } from './expandChoice';
+import { dutyChoices, DUTY_WITHDRAWAL, pickChoice, wantsOut } from './dutyPolicy';
+import { postingReportMove } from '../features/duty/selectors';
 import { advanceTime } from '../state/advanceTime';
 import { advanceByRoutine } from '../state/advanceRoutine';
 import { buildMontageReport, type MontageReport } from '../state/montageReport';
@@ -249,7 +251,9 @@ export function jumpTargetDay(fromDay: number, seconds: number, span?: Requested
 export function tripTargetDay(s: GameState, seconds: number): number {
   const wake = s.routines.active.wakeSecond;
   const arrive = s.clock.now.day * 86_400 + s.clock.now.second + seconds;
-  return Math.max(s.clock.now.day + 1, Math.round((arrive - wake) / 86_400));
+  // The first morning at or after the arrival (m9-overnight 2C13, amends m9-release A3's nearest morning, which ended a trip that landed
+  // after midday at that morning, before the ship was down).
+  return Math.max(s.clock.now.day + 1, Math.ceil((arrive - wake) / 86_400 - 1e-9));
 }
 
 export function resolveJump(registry: Registry<GameState>, initial: GameState, level: JumpLevel, targetDay: number, reason: string, rest = false, homeDays = false) {
@@ -330,7 +334,60 @@ function isSparringActivityIntent(intent: Intent | null): boolean {
   return id !== undefined && ACTIVITY_BY_ID.get(id)?.sparring === true;
 }
 
+/** The longest a mission resolved as duty may take in turns (a cap on the loop; m9-overnight 2C11). */
+const DUTY_AUTO_TURNS = 400;
+
+/** One duty turn by the duty player's policy (dutyPolicy.ts), or null when duty needs nothing. */
+function dutyStep(registry: Registry<GameState>, s: GameState): Resolution | null {
+  if (s.combat.active) {
+    const a = s.combat.active;
+    const beat = DUTY_WITHDRAWAL.enabled && !a.session && wantsOut(a.duel as DuelState) ? { action: 'tactic', tactic: 'disengage' } : { action: a.session ? 'resolve' : 'continue' };
+    return resolveTurn(registry, s, null, { beat: beat as CombatActionInput });
+  }
+  if (s.battles.planning && !s.battles.ground) {
+    const r = resolveTurn(registry, s, null, { battle: { ground: { act: 'begin' } } });
+    return r.state.battles.planning && !r.state.battles.ground ? resolveTurn(registry, s, null, { battle: { ground: { act: 'standDown' } } }) : r;
+  }
+  if (s.battles.ground) return resolveTurn(registry, s, null, { battle: { ground: { act: 'auto' } } });
+  if (s.battles.active) return resolveTurn(registry, s, null, { battle: { auto: true } });
+  const ch = dutyChoices(s);
+  if (!ch.length) return null;
+  const c = pickChoice(s, ch);
+  return resolveTurn(registry, s, intentSchema.parse(expandChoice(c, () => null).intent), c.intent.missionApproach ? { mission: c.intent.missionApproach } : {});
+}
+
+/**
+ * "Resolve it as duty" (m9-overnight 2C11): the mission played in code by the duty player's policy (the best-skill approach, fights fought and
+ * broken off when hurt and losing, battles on the suggested plan, the code's travel), its outcome in the report; then the skip goes on to
+ * its end. `always`: the same for every mission for the rest of the skip.
+ */
+function resolveAsDuty(registry: Registry<GameState>, initial: GameState, always: boolean): Resolution {
+  let s = initial;
+  const lines: string[] = [];
+  if (always) s = applyEvents(registry, s, [{ type: 'dutyAutoSet', on: true }], { source: 'player' }).state;
+  const title = s.duty.mission?.title ?? 'the mission';
+  let last: Resolution | null = null;
+  for (let i = 0; i < DUTY_AUTO_TURNS && (s.duty.status === 'mission' || s.combat.active || s.battles.active || s.battles.ground || s.battles.planning); i++) {
+    const r = dutyStep(registry, s);
+    if (!r || r.state === s) break;
+    last = r;
+    s = r.state;
+  }
+  const ended = s.duty.history?.[s.duty.history.length - 1];
+  lines.push(`resolved as duty: ${title}${s.duty.status === 'mission' ? ' (not finished in the turns allowed; it waits for the player)' : ended ? `: ${ended.outcome}` : ''}`);
+  // The skip goes on to its end.
+  const left = s.duty.resume ? s.duty.resume.targetDay - s.clock.now.day : 0;
+  if (s.duty.status !== 'mission' && left >= 1) {
+    const r = resolveTurn(registry, s, { actionType: 'train', targets: [], references: [], unknownNames: [], requestedSpan: { amount: left, unit: 'days' }, requestedPacing: left >= 7 ? 'timeSkip' : 'montage' } as Intent, { text: 'Resume the skip' });
+    return { ...r, draft: { ...r.draft, report: [...lines, ...r.draft.report] } };
+  }
+  const base = last ?? resolveTurn(registry, s, null, {});
+  return { ...base, state: s, draft: { ...base.draft, report: [...lines, ...base.draft.report] } };
+}
+
 export function resolveTurn(registry: Registry<GameState>, initial: GameState, intent: Intent | null, opts: { beat?: CombatActionInput; text?: string; homeDays?: boolean; mission?: string; battle?: { orders?: Readonly<Record<string, unknown>>; auto?: boolean; repairs?: boolean; ground?: GroundInput }; scene?: { events: readonly unknown[]; minutes: number } } = {}): Resolution {
+  // A mission resolved as duty (m9-overnight 2C11), once or for the rest of the skip.
+  if (opts.mission === 'asDuty' || opts.mission === 'asDutyAlways') return resolveAsDuty(registry, initial, opts.mission === 'asDutyAlways');
   let state = initial;
   const report: string[] = [];
   const applied: AppliedEvent[] = [];
@@ -608,7 +665,11 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
 
   if (intent) {
     // A mission's stage (m9-missions B3): the player's approach decides it in code: a skill roll, a fight or a battle begun.
-    const stage = tryMissionStage(registry, state, intent, opts.mission ?? null);
+    // A typed self-inflicted hazard (m9-overnight 2B9; playtest 9b: "I jump down from the high gantry ... landing hard" rolled as "mission:
+    // the approach") is a hazard roll with a possible wound, never the stage's approach; a stage choice picked from the list still is.
+    const selfHazard = intent.risk !== undefined && !opts.mission && !NO_RISK_ACTIONS.includes(intent.actionType);
+    const stage = selfHazard ? null : tryMissionStage(registry, state, intent, opts.mission ?? null);
+    if (selfHazard && state.duty.mission) report.push('a hazard of the player’s own making: rolled as a hazard, not as the mission stage (m9-overnight 2B9)');
     if (stage) {
       state = stage.state;
       applied.push(...stage.applied);
@@ -717,6 +778,13 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       if (intent.requestedSpan) report.push(`travel time is the engine's (${travel.hours} h), not the requested span`);
       spanSeconds = Math.round(travel.hours! * 3600);
       report.push(`travel ${travel.from} to ${travel.to}: ${travel.hours} h (${travel.parts.join(', ')})`);
+      // Arrival matches departure plus travel, the wait to the morning its own line (m9-overnight 2C13; left 07:01 Day 1, travel 16 h,
+      // arrived 06:00 Day 2): the trip ends on the morning nearest its arrival (m9-release A3).
+      const departAbs = state.clock.now.day * 86_400 + state.clock.now.second;
+      const arriveAbs = departAbs + Math.round(travel.hours! * 3600);
+      const endAbs = tripTargetDay(state, Math.round(travel.hours! * 3600)) * 86_400 + state.routines.active.wakeSecond;
+      const gapH = (endAbs - arriveAbs) / 3600;
+      if (isJumpLevel(pacingForSpan(Math.round(travel.hours! * 3600), undefined, true).level) && Math.abs(gapH) >= 0.5) notices.push(`Travel: left ${formatClock(state.clock.now.second)} ${formatDate(state.clock.now.day)}, ${travel.hours} h in transit, arrived ${formatClock(arriveAbs % 86_400)} ${formatDate(Math.floor(arriveAbs / 86_400))}; ${gapH > 0 ? `then ${Math.round(gapH * 10) / 10} h at ${travel.to} until morning` : `arriving after the morning`}, ${formatClock(endAbs % 86_400)} ${formatDate(Math.floor(endAbs / 86_400))}.`);
     } else if (travel?.run && attempt && !('refused' in attempt)) {
       report.push(`blockade: ${travel.from} to ${travel.to}: ${travel.reason}`);
       spanSeconds = attempt.seconds;
@@ -754,6 +822,12 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       }
       // A resumed skip keeps the name of the skip it resumes (m9-playtest4 item 8: its later legs read "14 of 2201 days").
       const priorName = state.duty.resume?.label ?? null;
+      // Resumed with a posting not yet reached (m9-overnight 2C11): to the posting first, then the days there.
+      const reportMove = opts.text && /^resume the skip/i.test(opts.text.trim()) ? postingReportMove(state) : null;
+      if (reportMove) {
+        apply([reportMove]);
+        report.push(`reports to the posting at ${state.duty.posting?.base.name ?? 'the front'} first (m9-overnight 2C11)`);
+      }
       const j = resolveJump(registry, state, level, target, reason, resting, opts.homeDays === true);
       if (resting) report.push('rest and recovery: no training on these days');
       state = j.run.state;
@@ -784,6 +858,12 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
       apply([{ type: 'pacingSet', level: j.run.interrupted ? 'moment' : 'scene' }]);
       if (reached) report.push(`${level} reached its goal on day ${j.report.daysCompleted}: ${j.run.interrupted!.reason}`);
       else if (j.run.interrupted) report.push(`${level} interrupted on day ${j.report.daysCompleted} of ${j.days}: ${j.run.interrupted.reason}`);
+      // The standing choice (m9-overnight 2C11): a mission that stops the skip is resolved as duty and the skip goes on.
+      if (j.run.interrupted && state.duty.autoDuty === true && state.duty.status === 'mission' && /^A mission assignment/.test(j.run.interrupted.reason)) {
+        const here = finish();
+        const more = resolveAsDuty(registry, here.state, false);
+        return { ...more, draft: { ...more.draft, report: [...here.draft.report, ...more.draft.report], applied: [...here.draft.applied, ...more.draft.applied] } };
+      }
       return finish();
     }
 

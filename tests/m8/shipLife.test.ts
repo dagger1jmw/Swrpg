@@ -66,7 +66,10 @@ const fresh = (o: Over = {}, reg: Registry<GameState> = FAST): GameState => {
     },
     rank: o.rank ?? (o.path === 'career' ? 'career' : 'knight'),
   });
-  const placed = applyEvents(reg, s, [{ type: 'locationIntroduced', name: 'Coruscant', kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }], { source: 'ai' }).state;
+  const placed0 = applyEvents(reg, s, [{ type: 'locationIntroduced', name: 'Coruscant', kind: 'planet', region: 'Core Worlds', description: '', moveHere: true }], { source: 'ai' }).state;
+  // The fixture's smuggler starts shipless unless a start option gives a ship (m9-overnight 2A2 gives a lone smuggler the era's freighter;
+  // that start is tested in tests/m9/overnight2.test.ts).
+  const placed = o.option ? placed0 : { ...placed0, ships: { ...placed0.ships, ships: {}, activeId: null, nextId: 1 } };
   return o.credits === undefined ? placed : { ...placed, economy: { ...placed.economy, wallet: { republic: o.credits, imperial: 0, hutt: 0 } } };
 };
 const ev = (s: GameState, events: object[], source: 'ai' | 'engine' | 'dev' | 'player' = 'engine', reg: Registry<GameState> = FAST) => applyEvents(reg, s, events, { source });

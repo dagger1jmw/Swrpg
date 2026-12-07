@@ -6,8 +6,9 @@ import type { Choice } from '../ai/schemas/compose';
 import type { Intent } from '../ai/schemas/intent';
 import { MENTION_ONLY, PLANETS } from '../data/galaxyMap';
 import { APPROACHES, FORCE_APPROACHES, MISSION_TYPES, STAGE_RULES, type ApproachId } from '../data/missions.config';
-import { minionKindForYear } from '../data/npcGen.config';
+import { minionKindForYear, minionKindPlausible } from '../data/npcGen.config';
 import { dateFromAbsDay } from '../engine/calendar';
+import { selectControl } from '../features/world/selectors';
 import { efficiency } from '../engine/fatigue';
 import { nextFloat, type RngState } from '../engine/rng';
 import { checkRating, rollLine, type CheckCard } from '../engine/rolls';
@@ -105,6 +106,25 @@ function runner(registry: Registry<GameState>, initial: GameState) {
   return { out, apply, pass, practice, rng, setRng, draw };
 }
 
+/** The words a mission uses for who holds its place: "Imperial-held", "Sith-occupied", "a Hutt world" (m9-overnight 2B8). */
+const HOLDER_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:imperial|sith|empire)[- ](?:held|occupied|controlled|garrison\w*)\b|\bheld by the (?:sith )?empire\b|\bunder (?:imperial|sith) (?:control|occupation)\b/i, 'sithEmpire'],
+  [/\b(?:republic)[- ](?:held|occupied|controlled)\b|\bheld by the republic\b/i, 'republic'],
+  [/\b(?:separatist|confederacy|cis)[- ](?:held|occupied|controlled)\b|\bheld by the (?:separatists|confederacy)\b/i, 'confederacy'],
+  [/\bmandalorian[- ](?:held|occupied|controlled)\b/i, 'mandalorians'],
+  [/\bhutt[- ](?:held|controlled)\b|\bhutt space\b/i, 'hutts'],
+];
+/** Who holds a mission's place: the dated control table, else the mission's own words; null when neither says. */
+export function placeHolder(s: GameState, m: Mission, where: string | null | undefined): string | null {
+  if (where) {
+    const c = selectControl(s, [where]).find((x) => x.side !== 'contested' && x.side !== 'neutral' && x.side !== 'unknown to the galaxy');
+    if (c) return c.side;
+  }
+  const text = [m.title, m.objective, ...m.stages.map((st) => `${st.label} ${'text' in st ? String((st as { text?: string }).text ?? '') : ''}`)].join(' ');
+  for (const [re, side] of HOLDER_WORDS) if (re.test(text)) return side;
+  return null;
+}
+
 /** The enemy a mission's fight stage meets, by the side's war and the year (B3): a minion kind of the era. */
 function enemyKind(s: GameState, m: Mission): string {
   const side = selectDutySide(s);
@@ -116,6 +136,14 @@ function enemyKind(s: GameState, m: Mission): string {
   const where = st?.world ?? m.targetWorld;
   const peaceful = !war || ['investigation', 'diplomacy', 'escort', 'manhunt', 'infiltration'].includes(m.type) || !warFrontWorld(s, where);
   let want = 'thug';
+  // Whoever holds the place (m9-overnight 2B8; playtest 9b: an Imperial-held Fondor reconnaissance in 3,661 met "3 Thugs" twice): the
+  // control table, else the mission's own words for the holder; an enemy-held place fields the holder's soldiers.
+  const holder = placeHolder(s, m, where);
+  const enemyHeld = holder !== null && holder !== side && !(holder === 'republic' && side === 'jediOrder') && !(holder === 'jediOrder' && side === 'republic');
+  if (enemyHeld) {
+    want = holder === 'sithEmpire' || holder === 'sith' ? 'sithTrooper' : holder === 'mandalorians' ? 'mandalorian' : holder === 'hutts' ? 'thug' : holder === 'republic' ? (war?.id === 'cloneWars' ? 'cloneTrooper' : 'trooper') : holder === 'confederacy' ? 'battleDroid' : 'trooper';
+    return minionKindPlausible(minionKindForYear(want, year).kind, dateFromAbsDay(s.clock.now.day), where ?? null).kind;
+  }
   if (!peaceful) {
     if (side === 'sithEmpire' || side === 'sith') want = 'trooper';
     else if (war?.id === 'cloneWars') want = 'battleDroid';
@@ -481,6 +509,15 @@ export function missionChoices(s: GameState): Choice[] {
     if (m.outcome !== null) {
       if (m.base.planet && here !== m.base.planet.toLowerCase()) out.push(travel(`Head back to ${m.base.name}`, m.base.planet));
       return out;
+    }
+    // A mission that stopped a long skip (m9-overnight 2C11): played, or resolved as duty in code (once, or for the rest of the skip).
+    const skipLeft = s.duty.resume ? s.duty.resume.targetDay - s.clock.now.day : 0;
+    if (m.phase === 'outbound' && skipLeft >= 1 && !m.leftHome) {
+      return [
+        travel(`Play this mission: set out for ${m.targetWorld} (${MISSION_TYPES[m.type]?.name ?? 'the mission'})`, m.targetWorld),
+        { label: `Resolve it as duty, then skip on (${skipLeft} day${skipLeft === 1 ? '' : 's'} left)`, intent: { actionType: 'other', missionApproach: 'asDuty' } },
+        { label: 'Resolve missions as duty for the rest of the skip', intent: { actionType: 'other', missionApproach: 'asDutyAlways' } },
+      ];
     }
     if (m.phase === 'outbound') return [travel(`Set out for ${m.targetWorld} (${MISSION_TYPES[m.type]?.name ?? 'the mission'})`, m.targetWorld)];
     const st = currentStage(m);

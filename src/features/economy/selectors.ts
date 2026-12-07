@@ -248,6 +248,8 @@ function walletText(w: Wallet): string {
 export function selectEconomyRule(s: GameState): string[] {
   return [
     'ECONOMY rule: the engine owns every credit: report trades, pay, bribes, loans and fines with the economy events, and never state an amount the engine did not give.',
+    // A job's terms (m9-overnight 2A1).
+    'Jobs (bounty, contract, smuggling, job): when a client offers work, money with stage offer and the size of the job; the client names the going rate the engine sets, never a sum the player asks for (setting your own terms needs renown). Pay comes when the terms say: stage advance only if the offer included one, stage completion only once the work is done, never on the turn it is offered.',
     ...(selectIsJedi(s) ? ["The character is a Jedi: the Order provides room, board and gear (trade dir issue); mission funds are returned; a reward kept is the player's choice (money kind reward)."] : []),
   ];
 }
@@ -265,6 +267,8 @@ export function selectEconomyLines(s: GameState): string[] {
   ];
   if (e.destituteSince !== null) lines.push(`Destitute since ${formatDate(e.destituteSince)}: no money even for a poor living.`);
   for (const l of e.loans) lines.push(`Debt: ${l.balance.toLocaleString('en-US')} cr to ${LOAN_TERMS[l.lender].name}, next payment ${monthlyDue(l).toLocaleString('en-US')} cr due ${formatDate(l.nextDueDay)}${l.stage !== 'current' ? `; ${stageText(l.stage)}` : ''}.`);
+  // Jobs taken (m9-overnight 2A1): the agreed terms, so the client and the narrator keep to them.
+  for (const j of e.openJobs ?? []) lines.push(`Job taken: ${j.kind} (tier ${j.tier}) for ${j.total.toLocaleString('en-US')} cr${j.advance ? `, ${j.advance.toLocaleString('en-US')} up front (${j.advancePaid ? 'paid' : 'not yet paid'})` : ''}; the rest on completion.`);
   const untold = e.log.filter((x) => x.toldTurn === null).slice(-6);
   if (untold.length) lines.push(`Money since last told (engine amounts; narrate these, no others): ${untold.map((x) => `${x.credits > 0 ? '+' : ''}${x.credits.toLocaleString('en-US')} ${x.currency === 'hutt' ? 'cr in Hutt coin' : 'cr'} (${x.reason})`).join('; ')}.`);
   const keepers = selectPresentNpcIds(s).filter((id) => selectNpcJediMayKeep(s, id)).map((id) => s.npcs.byId[id]!.name);

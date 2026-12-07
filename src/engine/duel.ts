@@ -560,7 +560,7 @@ function styleMods(f: Fighter, opp: Fighter, ctx: DuelContext, exchange: number,
  * Why the player's side won when nobody faces the player any more (D-212): "opponentsDefeated" while an opponent still
  * fights an ally (that duel goes on in the story and is never counted as defeated), else the last fighter's reason.
  */
-export function allDownReason(s: DuelState, reason: 'incapacitated' | 'dying' | 'dead' | 'allOut' | 'exhausted'): 'incapacitated' | 'dying' | 'dead' | 'allOut' | 'exhausted' | 'opponentsDefeated' {
+export function allDownReason(s: DuelState, reason: 'incapacitated' | 'dying' | 'dead' | 'allOut' | 'exhausted' | 'spent'): 'incapacitated' | 'dying' | 'dead' | 'allOut' | 'exhausted' | 'spent' | 'opponentsDefeated' {
   return s.opponents.some((o) => o.engagedElsewhere && !o.out) ? 'opponentsDefeated' : reason;
 }
 
@@ -1529,7 +1529,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
 
   const spentNow: SideId | null = A.vitality > 0 && aOut.vitality <= 0 ? 'A' : B.vitality > 0 && bOut.vitality <= 0 ? 'B' : null;
   // End conditions.
-  const status = (f: Fighter): 'dead' | 'dying' | 'allOut' | 'incapacitated' | 'exhausted' | null => (f.dead ? 'dead' : isDying(f.wounds) ? 'dying' : f.out ? 'allOut' : isIncapacitated(f.wounds) || cannotDuel(f) ? 'incapacitated' : collapsedFromExhaustion(f) ? 'exhausted' : null);
+  // Down at 0 Vitality (m9-overnight 2B4; playtest 9b: "Fable Test | 0 / 73 | fighting" at exchange 120, the fight ending two exchanges
+  // later): every fighter is out of the fight once Spent, as minions already were; a player whose capturer can take them is captured instead.
+  const capturable = ctx.sparring === null && capturedNow(withSide({ ...s, a: aOut, rng }, 'B', bOut));
+  const status = (f: Fighter, side: SideId): 'dead' | 'dying' | 'allOut' | 'incapacitated' | 'exhausted' | 'spent' | null =>
+    f.dead ? 'dead' : isDying(f.wounds) ? 'dying' : f.out ? 'allOut' : isIncapacitated(f.wounds) || cannotDuel(f) ? 'incapacitated' : collapsedFromExhaustion(f) ? 'exhausted' : f.vitality <= 0 && !(side === 'A' && capturable) ? 'spent' : null;
   // Past the physical hard limit (D-208): the fighter collapses and is out, a minion as much as a duelist.
   for (const [f, was] of [[aOut, A], [bOut, B]] as const) {
     if (collapsedFromExhaustion(f) && !collapsedFromExhaustion(was)) notes.push(`${f.name} collapses from exhaustion (physical ${f.meters.p.toFixed(1)} / ${f.caps.p.toFixed(1)}, past the hard limit of ${PHYSICAL_COLLAPSE.hardLimit}x): out of the fight`);
@@ -1547,7 +1551,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     else if (bOut.vitality <= 0) end = { winner: 'A', reason: 'spent' };
   }
   if (!end) {
-    const ra = status(aOut);
+    const ra = status(aOut, 'A');
+    if (ra === 'spent') notes.push(`${A.name} is Spent (Vitality 0): down, out of the fight`);
     if (ra) {
       aOut = { ...aOut, out: true };
       end = { winner: 'B', reason: ra === 'allOut' ? 'incapacitated' : ra };
@@ -1556,7 +1561,8 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   let next: DuelState = { ...s, a: aOut, rng };
   next = withSide(next, 'B', bOut);
   if (!end) {
-    const rb = status(bOut);
+    const rb = status(bOut, 'B');
+    if (rb === 'spent' && !bOut.minion) notes.push(`${B.name} is Spent (Vitality 0): down`);
     if (rb) {
       next = withSide(next, 'B', { ...bOut, out: true });
       if (engaged(next).length === 0) end = { winner: 'A', reason: allDownReason(next, rb === 'allOut' || bOut.minion ? 'allOut' : rb) };
@@ -1883,11 +1889,13 @@ export function settleEnd(s: DuelState): DuelState {
     const reason = a.dead ? 'dead' : isDying(a.wounds) ? 'dying' : !isIncapacitated(a.wounds) && !cannotDuel(a) && collapsedFromExhaustion(a) ? 'exhausted' : 'incapacitated';
     return { ...s, a: { ...a, out: true }, end: { winner: 'B', reason } };
   }
-  const opps = s.opponents.map((o) => (!o.out && (o.dead || isDying(o.wounds) || isIncapacitated(o.wounds) || cannotDuel(o) || collapsedFromExhaustion(o)) ? { ...o, out: true } : o));
+  // Down at 0 Vitality (m9-overnight 2B4), as in an exchange.
+  const opps = s.opponents.map((o) => (!o.out && (o.dead || isDying(o.wounds) || isIncapacitated(o.wounds) || cannotDuel(o) || collapsedFromExhaustion(o) || o.vitality <= 0) ? { ...o, out: true } : o));
   const next = { ...s, opponents: opps };
   if (engaged(next).length === 0) return barEnd({ ...next, end: { winner: 'A', reason: allDownReason(next, 'allOut') } });
   // Spent against a capturing opponent after a Force action or a sequence step (D-262).
   if (capturedNow(next)) return { ...next, a: { ...next.a, out: true }, end: { winner: 'B', reason: 'captured' } };
+  if (next.a.vitality <= 0) return { ...next, a: { ...next.a, out: true }, end: { winner: 'B', reason: 'spent' } };
   return { ...next, target: Math.max(0, opps.findIndex((o) => o.id === (currentTarget(next)?.id ?? ''))) };
 }
 

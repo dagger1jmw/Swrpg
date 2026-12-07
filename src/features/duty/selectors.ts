@@ -5,7 +5,21 @@ import type { GameState } from '../../state/gameState';
 import type { Mission } from './duty';
 import { woundLabel } from '../../engine/wounds';
 import { selectWounds } from '../health/selectors';
-import { selectLocationChain } from '../locations/selectors';
+import { resolveLocationRef, selectLocationChain } from '../locations/selectors';
+import { PLANETS } from '../../data/galaxyMap';
+import type { GameEvent } from '../../state/types';
+
+/**
+ * Reporting to a posting not yet reached (m9-overnight 2C11): the move to its base, as the Order or the command sends the character there.
+ * Resuming a skip that a posting stopped takes the character to it first. Null with no such posting.
+ */
+export function postingReportMove(s: GameState): GameEvent | null {
+  const p = s.duty.posting;
+  if (!p || p.arrived !== false) return null;
+  const placeId = resolveLocationRef(s, p.base.planet);
+  const w = PLANETS.find((x) => x.name.toLowerCase() === p.base.planet.toLowerCase());
+  return placeId ? { type: 'locationChanged', locationRef: placeId } : { type: 'locationIntroduced', name: w?.name ?? p.base.planet, kind: 'planet', region: w?.region || 'Outer Rim Territories', description: '', moveHere: true };
+}
 import { selectRelationship } from '../relationships/selectors';
 import { selectOpenThreads } from '../threads/selectors';
 import { selectMissionRole } from '../battles/selectors';

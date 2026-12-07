@@ -313,6 +313,30 @@ export const HUNTED_WEEKLY = 0.05;
  */
 export const SHIP_RENOWN = { battleWon: 5, majorBattleWon: 15, blockadeRun: 8, known: 20, famous: 50, max: 100 } as const;
 
+/**
+ * A smuggler on their own (m9-overnight 2A2; playtest 9c: a 22 BBY smuggler had "your battered light freighter" in prose and "SHIPS | No
+ * ships."): a lightly modified light freighter of the era, owned, docked where they start. A smuggler whose Backstory puts them in a crew
+ * flies the crew's ship and owns none. In debt when the background says so (the Backstory's words, or a start whose premise names a debt):
+ * a Hutt loan of `debt` (invented). Freighters by preference, the first in service in the start year; the generic armed freighter last.
+ * Other starting classes and upgrades come later (backlog).
+ */
+export const SOLO_SMUGGLER = {
+  mods: ['engines', 'compartment'],
+  debt: 2000,
+  freighters: ['yt1300', 'dynamic', 'xsFreighter', 'genericFreighter'],
+  names: ['Kessel Dawn', 'Second Chance', 'Lucky Strike', 'Night Market', 'Rimward Star', 'Long Odds', 'Last Chance', 'Fair Wind'],
+} as const;
+const CREW_WORDS = /\b(?:crew(?:man|men|member|mate)?|first mate|co-?pilot|deckhand|gunner|ship'?s (?:mechanic|engineer|cook)|aboard (?:his|her|their|the|a|an) [a-z' -]{0,30}(?:ship|freighter)|serv(?:e|es|ed|ing) (?:on|aboard))\b/i;
+const DEBT_WORDS = /\b(?:debts?|owe[sd]?|owing|loan|in hock|indebted)\b/i;
+/** The starts whose premise gives the smuggler a debt ("with a ship, a debt and a Hutt patron"). */
+const DEBT_STARTS = ['underworld-smuggler'];
+export function smugglerStart(c: { archetype?: string | undefined; path?: string | undefined; backstory?: string | undefined; start?: { optionId: string } | undefined }): { solo: boolean; debt: boolean } | null {
+  if (c.archetype !== 'smuggler' || c.path !== 'career') return null;
+  const text = c.backstory ?? '';
+  if (CREW_WORDS.test(text)) return { solo: false, debt: false };
+  return { solo: true, debt: DEBT_WORDS.test(text) || (c.start !== undefined && DEBT_STARTS.includes(c.start.optionId)) };
+}
+
 /** The starting ship by start option (readings of the start options; invented names and mods). */
 export const START_SHIPS_BY_OPTION: Readonly<Record<string, { classId: string; how: ShipHow; hold: ShipHold; mods: readonly string[]; names: readonly string[] }>> = {
   'underworld-smuggler': { classId: 'xsFreighter', how: 'start', hold: 'owned', mods: ['hyperdrive', 'engines', 'compartment', 'sensorMask'], names: ['Kessel Dawn', 'Second Chance', 'Lucky Strike', 'Night Market', 'Rimward Star', 'Long Odds'] },

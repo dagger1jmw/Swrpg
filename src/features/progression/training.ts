@@ -10,6 +10,7 @@ import { sparringE, splitDrillXp, type SparE } from '../../engine/appliedExperie
 import { ACTIVITIES, ACTIVITY_BY_ID, DRILL_RATINGS, DRILL_RATING_NAMES, isPhysicalActivity, type ActivityDef, type Intensity, type Unlock } from '../../data/activities';
 import { FORM_TRANSFER_HOURS, FORM_TRANSFER_SHARE, PASSION_DARK_PRESSURE_PER_HOUR, STEP_HOURS } from '../../data/progression.config';
 import { CATEGORY_RULES, FORM_IDS, SKILL_BY_ID } from '../../data/skills';
+import { FORCE_USER_MIN_LEVEL } from '../../data/forceResistance.config';
 import { WARS } from '../../data/wars';
 import { JARKAI_NIMAN_MIN } from '../../data/formMatchups';
 import {
@@ -476,8 +477,24 @@ export function trainingUnfit(s: GameState): string | null {
 /** The student ranks: a session gated to them is hidden once the character has moved past them (m9-missions A5). */
 const STUDENT_RANKS: readonly string[] = ['initiate', 'padawan', 'acolyte', 'apprentice'];
 
+/**
+ * A character outside the Force (m9-overnight 2A3; playtest 9c: a smuggler's Train card listed "Makashi basics" ... "Force Lightning control"):
+ * not on a Force path, no Force talent, and Force Control and Sense under a Force user's (FORCE_USER_MIN_LEVEL).
+ */
+export function selectOutsideForce(s: GameState): boolean {
+  const path = selectPath(s);
+  if (path === 'jedi' || path === 'sith') return false;
+  if ((s.character.talents?.force ?? 'none') !== 'none') return false;
+  return Math.max(selectLevelExact(s, 'forceControl'), selectLevelExact(s, 'forceSense')) < FORCE_USER_MIN_LEVEL;
+}
+/** Saber training already begun (any lightsaber form at level 1+): a non-Force character with it may keep training its forms. */
+export const selectHasSaberTraining = (s: GameState): boolean => FORM_IDS.some((id) => selectLevelExact(s, id) >= 1);
+
 export function selectTrainOptions(s: GameState): TrainOption[] {
   const path = selectPath(s);
+  // Only what the character can learn (m9-overnight 2A3): no Force training outside the Force, no lightsaber forms without saber training.
+  const outside = selectOutsideForce(s);
+  const saber = selectHasSaberTraining(s);
   // The master by the code's presence rule (m9-playtest5b item 2), not the narrator's scene list.
   const master = selectMasterTeacherHere(s);
   const here = selectLocationChain(s, selectCurrentLocationId(s)).map((l) => l.name).join(' ');
@@ -488,6 +505,8 @@ export function selectTrainOptions(s: GameState): TrainOption[] {
     if (pathGate && !pathGate.paths.includes(path)) continue;
     const power = a.primary.kind === 'skill' ? a.primary.skill : null;
     if (a.dark && path === 'jedi' && !(power && known(s, power))) continue;
+    if (outside && (a.group === 'force' || (power !== null && SKILL_BY_ID.get(power)?.category === 'force'))) continue;
+    if (outside && !saber && (a.group === 'forms' || (power !== null && SKILL_BY_ID.get(power)?.kind === 'form'))) continue;
     // A student's session (the Padawan's with the master) is not shown once the character has moved past the student ranks.
     const rankGate = a.unlock.find((u): u is Extract<Unlock, { kind: 'rank' }> => u.kind === 'rank');
     if (rankGate && rankGate.ranks.every((r) => STUDENT_RANKS.includes(r)) && !STUDENT_RANKS.includes(selectRank(s))) continue;

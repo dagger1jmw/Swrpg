@@ -231,7 +231,7 @@ export function selectStyles(s: GameState): Record<string, number> {
 
 
 // The Train list (m8-fixes G6): what the path and the teachers at hand make available, for the UI.
-export { selectTrainOptions, type TrainOption } from './training';
+export { selectHasSaberTraining, selectOutsideForce, selectTrainOptions, type TrainOption } from './training';
 
 
 // ---- Force techniques (m9-force-rework, D-709; spec/force-techniques.md) ----

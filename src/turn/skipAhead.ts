@@ -35,8 +35,12 @@ export function skipAheadChoice(s: GameState, choices: readonly Choice[]): (Choi
 /** "Resume the skip" (opt-2 D5b, D5d): offered first at home while a paused skip has days left; never on a mission. */
 export function resumeSkipChoice(s: GameState): (Choice & { spanDays: number }) | null {
   const r = s.duty.resume;
-  // Not while a new posting waits to be taken up (m9-release A5): the order stands.
-  if (!r || s.duty.status !== 'home' || s.duty.posting?.arrived === false) return null;
+  // After any stop (m9-overnight 2C11; a Knight's 1-year skip stopped by "Posted to the Hydian Way front" offered no resume): not while a
+  // mission is under way (its own choices decide it); a posting not yet reached is reported to first, then the skip goes on there.
+  if (!r || s.duty.status === 'mission') return null;
+  // A skip that waited for the Trials ends with them (m9-overnight 2C11: "Resume the skip (12 days left)" after the Initiate Trials were
+  // passed): once the character is past the rank it was named for, nothing is left to wait for.
+  if (r.label && /\btrials?\b/i.test(r.label) && r.rank !== undefined && r.rank !== s.ranks.rank) return null;
   const left = r.targetDay - s.clock.now.day;
   if (left < 1) return null;
   // A resumed montage keeps its own name (m9-playtest-fixes A10, D-598).

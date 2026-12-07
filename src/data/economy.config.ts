@@ -130,6 +130,15 @@ export const PAY_BANDS: Readonly<Record<PayKind, readonly (readonly [number, num
   // The Order's expense funds for a mission, returned when it ends (Power of the Jedi Sourcebook, game stat); amounts invented.
   missionFunds: [[300, 600], [1500, 3000], [8000, 15_000]],
 };
+/**
+ * A job's terms (m9-overnight 2A1; playtest 9b: "I take the job for 2,000 credits up front" was paid 20,900 at once). The client sets the
+ * pay: the going rate for the job's tier and the player's league. A newcomer is paid in the lower half of the tier's band, an experienced
+ * hand in the upper half, from `experiencedAfter` paid jobs (invented). An offer includes an advance with `advanceChance` (invented), of
+ * `advanceShare` of the pay (invented); the rest comes on completion. Setting one's own terms needs renown (backlog: negotiation).
+ */
+export const JOB_TERMS = { experiencedAfter: 5, advanceChance: 0.3, advanceShare: 0.25 } as const;
+/** The pay kinds that are a job with terms (an offer, an advance if offered, the rest on completion). */
+export const TERMED_PAY: readonly PayKind[] = ['bounty', 'contract', 'smuggling', 'job'];
 /** Odd jobs pay by risk (invented). */
 export const RISK_X = { low: 1, medium: 2, high: 4 } as const;
 export type Risk = keyof typeof RISK_X;

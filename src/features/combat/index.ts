@@ -13,7 +13,7 @@ import { afterBout, newSession, runSession, sessionOutcome, type SparSessionStat
 import { roundStats } from '../../engine/tournamentStats';
 import { hazardOnAll, rollBoutHazards } from '../../engine/terrainHazard';
 import { BODY_PARTS, EFFORT_INPUTS, normalizeEffort, WEAPON_KINDS, type BodyPart, type EffortInput, type HazardType, type WeaponKind } from '../../data/health.config';
-import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindPlural } from '../../data/npcGen.config';
+import { MINION_COUNT, MINION_KIND_IDS, MINION_KINDS, beskarChanceAt, minionKindForYear, minionKindPlausible, minionKindPlural } from '../../data/npcGen.config';
 import { dateFromAbsDay, toAbsSecond } from '../../engine/calendar';
 import { mandalorianSlugthrower, WEAPON_NAMES } from '../../data/weapons';
 import { COMBAT_STAKES, type CombatOutcome, type CombatStakes } from '../../data/progression.config';
@@ -106,7 +106,10 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   const year = dateFromAbsDay(s.clock.now.day).year;
   for (const [gi, g] of spec.minionGroups.entries()) {
     // Minion kinds are era-gated (D-213): a kind asked for outside its years becomes its era's kind.
-    const era = minionKindForYear(MINION_KIND_IDS.includes(g.kind) ? g.kind : 'trooper', year);
+    const era0 = minionKindForYear(MINION_KIND_IDS.includes(g.kind) ? g.kind : 'trooper', year);
+    // And to the date (m9-overnight 2B8): a war's soldiers only while its war is on.
+    const plaus = minionKindPlausible(era0.kind, dateFromAbsDay(s.clock.now.day), selectLocationChain(s, s.locations.currentId).find((l) => l.kind === 'planet' || l.kind === 'moon')?.name ?? null);
+    const era = plaus.note ? { kind: plaus.kind, note: plaus.note } : era0;
     const kind = era.kind;
     if (era.note) notes.push(era.note);
     for (let i = 0; i < g.count; i++) {

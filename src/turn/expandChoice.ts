@@ -5,6 +5,7 @@ import { intentSchema, type Intent } from '../ai/schemas/intent';
 import { DEFAULT_ACTIVITY } from '../data/activities';
 import { isSkillId } from '../data/skills';
 import { skillFromWords } from '../data/entityWords';
+import { PLANETS } from '../data/galaxyMap';
 
 /** A train / study choice runs its skill's default activity for 1 hour (M3 plan). */
 export const DEFAULT_TRAINING_HOURS = 1;
@@ -23,7 +24,10 @@ export function expandChoice(choice: Choice, resolve: RefResolver): { intent: In
     else {
       unknownNames.push(targetRef);
       // A blockade choice names its world (the engine's own choice, D-469); it need not be a known place yet.
-      if (choice.intent.blockade === undefined) notes.push(`choice targetRef ${targetRef} is not a valid ID; dropped`);
+      // A world by its name (m9-overnight 2C14: "choice targetRef Fondor is not a valid ID; dropped" on the code's own travel choice): kept
+      // as the name travel reads, no note.
+      const world = PLANETS.some((w) => w.name.toLowerCase() === targetRef.trim().toLowerCase());
+      if (choice.intent.blockade === undefined && !world) notes.push(`choice targetRef ${targetRef} is not a valid ID; dropped`);
     }
   }
   // The skill in words or as an id (opt-1 B2): the id when it names one; otherwise the word as written (an unknown skill, as before).
