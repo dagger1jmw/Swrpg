@@ -1,6 +1,6 @@
 # m9-overnight-followup: tuning and the gaps left by m9-overnight-6dec (Jared, 7 Dec 2026)
 
-Decisions D-735 and D-736 (item 3 tuned, section 3b). Commits on rebuild: 8a07ac8 "m9-overnight-followup", then "m9-overnight-followup item 3 tuning". Not published: Jared held the publish for item 3's Mandalorian pair rows; after the tuning the elite-alone row still misses on the larger sample (section 3b).
+Decisions D-735, D-736 (item 3 tuned, section 3b) and D-737 (cover against a Push, tried and reverted, section 3c). Commits on rebuild: 8a07ac8 "m9-overnight-followup", then "m9-overnight-followup item 3 tuning". Published at c67e2eb's rows by Jared's ruling (section 3c), after the cover lever could not bring one regular to 88-92.
 
 ## Gates
 
@@ -250,6 +250,39 @@ Changed, by the rule: tests/m9/forceDefense A5, where the reflex-practice fight 
 
 **Not published:** the elite-alone row on the larger sample does not reach 70-75 (Jared: report the closest result and do not publish).
 
+## 3c. Cover against a Push: tried and reverted (Jared, 7 Dec 2026; D-737)
+
+**Jared's ruling:** a Knight beating one regular Mandalorian 97.5% is too high. Target 90% (88-92 acceptable); one elite toward 70-75. The lever to try was cover, under the existing rules (non-Force fighters avoid Force attacks by line of sight, cover and range): a Push meets the cover before the person behind it.
+
+**Checked first:** a Push did not account for cover. Cover blocked only lightning and thrown objects, and a Push that landed on someone in cover smashed the cover.
+
+**Built for the trial:**
+- **Weight classes:** cover got a weight class: crates light, generic cover heavy, rooted available.
+- **Push power against the weight:** power was the Push's level x its effort (standard 1, heavy 2, all-out 3.5). Light cover was shoved aside, and from power 60 driven into the person behind for one band less, no knock-down and an impact one severity less. Heavy cover stopped a Push under power 100, rooted under 250.
+- **Doctrine:** Mandalorians took the heaviest cover the place had out of blade reach.
+- **Both directions:** the same rules applied whichever side pushed.
+
+**Rows, player win %, 100 a row** (one regular / two / one elite / two):
+
+| place | Jedi Knight | Sith Lord |
+|---|---|---|
+| open ground | 97.5 / 68.0 / 84.5 / 32.5 | 92.0 / 44.0 / 78.5 / 27.0 |
+| heavy cover | 97.5 / 67.5 / 84.5 / 33.5 | 94.0 / 43.5 / 68.0 / 21.5 |
+| crates (light cover) | 97.0 / 62.0 / 86.5 / 37.5 | 93.5 / 47.0 / 81.5 / 16.0 |
+
+In a place with heavy cover item 1's soldier rows rose far past their targets (40 a row): ordinary 5.4 / 11.7, veteran 15.4 / 29.6, regular 19.2 / 32.9, elite 37.1 / 57.9. The player soldier's cover stopped the NPC Force users' Pushes.
+
+**Why it does not reach the target.**
+- The rule worked: in heavy cover it stopped 26-49 of the Sith Lord's Pushes in 40 fights.
+- But the Knight Pushes only about 1.3 times a fight, and almost never at a Mandalorian behind cover: 1-6 stopped in 40 fights. Cover is lost in blade reach.
+- That corrects section 3b's reading. The Knight does not win one on one mainly with Pushes; it wins at the blade once it closes. A Push rule cannot move that row.
+
+**Result:**
+- Cover reverted (Jared: if cover cannot reach 88-92 for the regular without breaking other rows, revert it).
+- The rows stand as at c67e2eb (section 3b): Knight 97.5 / 68.0 / 84.5 / 32.5 at 100 a row; item 1 within about 3 points at 40 a row.
+- Gates as in section 3b (npm test 3,162; test:all 3,224, 1,474 s; sweep 123, 3,356 s; pooled duel rate 45.0%; withdrawal 29.8%).
+- Published at Jared's instruction (accept the c67e2eb rows and publish).
+
 ## 4. Routine duty turns into something
 
 **Before:** in a long skip at a posting, garrison days were quiet; only a mission assignment, a fight or a major event stopped the skip.
@@ -304,6 +337,6 @@ Named Mandalorians against Jedi Knights as an NPC-against-NPC fight: not built, 
 
 ## For Jared
 
-- Item 3 (after section 3b): the pairs land (Knight 68.0 / 32.5 at 100 a row); the singles miss on the larger sample (one regular 97.5, one elite 84.5), because one on one the Knight wins with unresisted Pushes.
+- Item 3 (after section 3b): the pairs land (Knight 68.0 / 32.5 at 100 a row); the singles miss on the larger sample (one regular 97.5, one elite 84.5); one on one the Knight wins at the blade (section 3c corrects 3b's Push reading).
 - Item 2a: easy opens at the same age as standard (Force Control's 19 gates both at about 10.7), not later. The easy day is the class day through childhood. A routine below 4 h could not reach the Forms II-VI floor in the survey year.
 - Item 1: the elite alone at 20 a row is 23.3 (27.1 at 40). If the alone rows should sit mid-range, harm 1.7 measured the same; past 1.8 is a cliff.
