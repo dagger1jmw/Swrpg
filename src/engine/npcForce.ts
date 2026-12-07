@@ -41,7 +41,7 @@ import {
   type Temperament,
 } from '../data/npcForce.config';
 import type { ForceEffort } from '../data/health.config';
-import { CONSTRAINT_FORBIDS, FORCE_FIRST, PRIDE, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
+import { CONSTRAINT_FORBIDS, FORCE_FIRST, PRIDE, REGRIP_WAIT, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
 import { bandIndex, forceBandMod, stepBand } from './bands';
 import { CI_TRACK_TEXT, ciTargetOf, combatIntegration, forceActionOnly, type ForceActionKind, type ForceActionRecord } from './combatForce';
 import { applyForceLoad, forceFraction, forceLoadPerUse, healSelfLoad, rollCollapse } from './forceMeter';
@@ -389,7 +389,9 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   const stop = stopAt(k);
   const closerOn = k.closer && st.triggered === true;
   const desperate = x.against >= SITUATION.losingBadly || x.hurt;
-  const has = (p: NpcPower): boolean => !!k.powers[p] && reaches(p, x, k.powers[p]!);
+  // Re-gripping (m9-overnight 4.4): a hold on this foe broken in the last REGRIP_WAIT exchanges: no choke or held lightning on it yet.
+  const regrip = isMundane(foe) && s.log.some((r) => r.n > s.exchange - REGRIP_WAIT && r.force?.held?.result === 'broken' && (r.force.side === side) && r.targetId === (side === 'B' ? f.id : foe.id));
+  const has = (p: NpcPower): boolean => !!k.powers[p] && reaches(p, x, k.powers[p]!) && !(regrip && (p === 'choke' || p === 'lightning'));
   let rng = rng0;
   // Emergencies (C3): at or past the stopping point, only these, and only up to 1.0 (a reckless or enraged Sith past it).
   if (load >= stop && !closerOn) {

@@ -1,5 +1,7 @@
 // The duel panel and the exchange roll cards (rolls.md §7; D-145 beat buttons; D-143 K iPad layout: the panel is a
 // fixed box and its log scrolls inside its own box). Rendering and player actions only; no rules here.
+import { areaMeansReady } from '../engine/mundaneTools';
+import { AREA_TEXT } from '../data/mundane.config';
 import type { Choice } from '../ai/schemas/compose';
 import { collapseRiskPerUse, forceFraction } from '../engine/forceMeter';
 import { isNarratedBeat, MANEUVERS, PRECOG, STANCES, STRIKE_AT, type BeatReason, type Stance } from '../data/combat.config';
@@ -51,7 +53,7 @@ const EFFORT_KINDS = new Set<string>(['push', 'throw', 'choke', 'lightning']);
 let forceEffort: PanelEffort = 'normal';
 
 /** How a fight ended, in words (issue 21: "won (allOut)", "lost (sparring session (stopped))"). */
-const END_REASON: Readonly<Record<string, string>> = { allOut: 'every opponent is down', incapacitated: 'a fighter is down', dying: 'a fighter is dying', dead: 'a fighter is dead', spent: 'a fighter is spent', point: 'on a point', stopped: 'stopped', exhausted: 'a fighter collapsed from exhaustion', opponentsDefeated: 'your opponents defeated', yielded: 'the opponents broke (surrendered, fled or withdrew)', captured: 'subdued and taken captive', stalemate: 'an exhausted stalemate, both sides spent', brokeOff: 'an opponent beyond your power to beat broke off' };
+const END_REASON: Readonly<Record<string, string>> = { allOut: 'every opponent is down', incapacitated: 'a fighter is down', dying: 'a fighter is dying', dead: 'a fighter is dead', spent: 'a fighter is spent', point: 'on a point', stopped: 'stopped', exhausted: 'a fighter collapsed from exhaustion', opponentsDefeated: 'your opponents defeated', yielded: 'the opponents broke (surrendered, fled or withdrew)', captured: 'subdued and taken captive', stalemate: 'an exhausted stalemate, both sides spent', brokeOff: 'an opponent beyond your power to beat broke off', escaped: 'escaped: the foe broke off to protect what it guards' };
 /**
  * An opponent's armor on the card (Jared, after pass 4: the Vong's saber-resistant armor showed nowhere): its weight,
  * its own name, and whether it stands up to a lightsaber (health §5: armor counts x0.25 against a saber unless
@@ -586,6 +588,21 @@ export function renderDuelPanel(p: DuelPanelProps): HTMLElement | null {
             selectLevelExact(s, 'forceJump') >= 1 && (['engaged', 'close', 'short', 'medium'] as const).some((b) => heightAt((active.ctx as DuelContext).bandTerrain, b) > 0) ? act('Leap to the height', { action: 'move', move: 'hold', via: 'jump', onto: true }, 'small act', 'A Force leap onto the height within reach (Force load)') : null,
           ])
         : null,
+      // A soldier's tools (m9-overnight 4.2): area weapons no lightsaber deflects, the point-blank gambit in blade reach; precision strikes
+      // at beskar's gaps for a saber user facing it. Shown only when they can be used.
+      (() => {
+        const tb = facing?.band;
+        const ready = areaMeansReady(d.a, tb);
+        const charge = facing && (tb === undefined || tb === 'engaged') && areaMeansReady(d.a, 'engaged').some((m) => m === 'thermalDetonator' || m === 'fragGrenade');
+        const beskarFoe = (d.a.weapon === 'lightsaber') && d.opponents.some((o) => !o.out && o.saberResistant);
+        if (!ready.length && !charge && !beskarFoe) return null;
+        return el('div', { class: 'beat-row' }, [
+          el('span', { class: 'hint', text: 'Tools' }),
+          ...ready.map((m) => act(`${AREA_TEXT[m]}${d.a.interrupts?.left?.[m] !== undefined ? ` (${d.a.interrupts.left[m]} left)` : ''}`, { action: 'area', means: m }, 'small act', 'No lightsaber deflects it: the foe gets clear, raises a barrier, or rarely Pushes a thrown charge back')),
+          charge ? act('Point-blank gambit', { action: 'gambit' }, 'small act warn', 'A last-ditch play: set off a charge between you; both take a heavy blast, yours at least as bad') : null,
+          beskarFoe ? toggle('Precision strikes', d.a.precision === true, p.busy, () => p.act({ kind: 'beat', label: 'Precision strikes', action: { action: 'precision' } as never }), 'Strike at the gaps in the beskar: no +4 for the armour, -2 on the strike (a setting)') : null,
+        ]);
+      })(),
       el('div', { class: 'beat-row' }, [
         el('span', { class: 'hint', text: 'Tactic' }),
         act('Feint', { action: 'tactic', tactic: 'feint' }),

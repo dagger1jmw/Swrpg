@@ -502,13 +502,14 @@ export function exploitConstraint(s0: DuelState, ctx: DuelContext): DuelState {
   const ok = v.total >= d.total && v.natural !== 'nat1';
   const adv = ok ? s0.advantage : Math.max(-5, s0.advantage - CIRCUMSTANCE.openingAdvantage);
   const line = ok
-    ? `constraint: ${pc.name} goes for ${c.what}; ${npc.name} breaks off the fight to save it (${CONSTRAINT_TEXT[c.kind]}): out of the fight (${rollLine(v)} vs ${rollLine(d)})`
+    ? `constraint: ${pc.name} goes for ${c.what}; ${npc.name} breaks off the fight to save it (${CONSTRAINT_TEXT[c.kind]}) and ${pc.name} gets away: escaped, not won (${rollLine(v)} vs ${rollLine(d)})`
     : `constraint: ${pc.name} goes for ${c.what}, but ${npc.name} keeps it safe, guards it from now on, and the move leaves an opening (${rollLine(v)} vs ${rollLine(d)})`;
   const rec: ExchangeRecord = { n: s0.exchange + 1, kind: 'buildUp', targetId: npc.id, rollA: v, rollB: d, margin: v.total - d.total, advBefore: s0.advantage, advAfter: adv, striker: null, hit: null, maneuver: null, effA: tactics, effB: fc, seconds: secs, notes: [line], surprise: false };
   let s: DuelState = { ...s0, rng: r3, advantage: adv, exchange: s0.exchange + 1, seconds: s0.seconds + secs, log: [...s0.log, rec], spentNow: null, constraint: { ...c, tried: true } };
   if (ok) {
+    // The Force user breaks off to protect what it guards and the player gets away (m9-overnight 4.5): escaped, not a win.
     s = withFighter(s, { ...npc, out: true, yielded: 'withdrew' });
-    s = { ...s, constraint: { ...c, used: true } };
+    s = { ...s, constraint: { ...c, used: true }, end: { winner: null, reason: 'escaped' } };
     if (s.hold?.holderId === npc.id) {
       const { hold: _h, ...rest } = s;
       s = rest;

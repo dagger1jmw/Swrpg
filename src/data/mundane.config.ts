@@ -66,12 +66,13 @@ export const MEANS_BY_ITEM: Readonly<Record<string, InterruptMeans>> = { thermal
  * when it carries one, and anyone a feint.
  */
 export const MEANS_BY_ARCHETYPE: Readonly<Record<string, readonly InterruptMeans[]>> = {
-  mandalorian: ['flamethrower'],
+  // Mandalorian kit (m9-overnight 4.2e): the flamethrower, wrist rockets and thermal detonators, with the jetpack and beskar by era.
+  mandalorian: ['flamethrower', 'rocket', 'thermalDetonator'],
   bountyHunter: ['thermalDetonator'],
   soldier: ['fragGrenade'],
 };
 export const MEANS_BY_MINION_KIND: Readonly<Record<string, readonly InterruptMeans[]>> = {
-  mandalorian: ['flamethrower'],
+  mandalorian: ['flamethrower', 'rocket', 'thermalDetonator'],
   trooper: ['fragGrenade'],
   eliteTrooper: ['thermalDetonator'],
 };
@@ -161,3 +162,55 @@ export const FORCE_FIRST = {
  * non-Force foes the pressure builds `groupMult` times as fast (about twice as soon on average).
  */
 export const PRIDE = { breakAt: 3, behind: 1, hurt: 2, groupMult: 2 } as const;
+
+// ---------------------------------------------------------------- m9-overnight part 4: a soldier's real chance (Jared, 6 Dec 2026)
+// Lore basis: Mandalorians are the template for soldiers against Force users (the biggest arsenal, built to fight Jedi); Jango Fett killed
+// several Jedi in quick succession; Jace Malcom closed on Malgus and set off a grenade between them; Fett's casket gambit made Vader break off.
+
+/**
+ * Area weapons (brief 2a): no lightsaber deflects them. The thrower's roll: d20 + its fighting level / 10 + `bonus` (invented). The Force
+ * user gets clear (an Agility roll, d20 + Agility / 10), raises a barrier (the usual reflex rules, threat `explosion`; fire for a
+ * flamethrower), or rarely Pushes a thrown detonator or grenade back: tried with `pushBack.chance` (about rare; invented 0.15) by a Push user,
+ * a Push roll against the throw at `pushBack.penalty` (invented -4); a success lands the blast on the thrower's side. A hit is the hazard of
+ * `hazard` at `severity` (1-3, the hazard table). Reach: a flamethrower only engaged or close (invented); the rest to medium.
+ */
+export const AREA_MEANS_ACTIVE = ['thermalDetonator', 'fragGrenade', 'flamethrower', 'rocket'] as const;
+export type AreaMeans = (typeof AREA_MEANS_ACTIVE)[number];
+export const AREA_ATTACK = {
+  // Tuned once (m9-overnight 4.3; first build +2/+1/+2/+1 and severities 3/2/2/2 gave a veteran 37.5% and a regular Mandalorian 50% against a
+  // matched Knight-level Warrior, targets about 5-8% and 10%).
+  bonus: { thermalDetonator: 0, fragGrenade: 0, flamethrower: 0, rocket: 0 } as Readonly<Record<AreaMeans, number>>,
+  severity: { thermalDetonator: 2, fragGrenade: 1, flamethrower: 1, rocket: 1 } as Readonly<Record<AreaMeans, 1 | 2 | 3>>,
+  hazard: { thermalDetonator: 'explosion', fragGrenade: 'explosion', flamethrower: 'fire', rocket: 'explosion' } as Readonly<Record<AreaMeans, 'explosion' | 'fire'>>,
+  reach: { thermalDetonator: ['engaged', 'close', 'short', 'medium'], fragGrenade: ['engaged', 'close', 'short', 'medium'], flamethrower: ['engaged', 'close'], rocket: ['engaged', 'close', 'short', 'medium', 'long'] } as Readonly<Record<AreaMeans, readonly string[]>>,
+  pushBack: { chance: 0.15, penalty: -4 },
+  /** A hit moves the track this many steps toward the thrower (invented). */
+  advantage: 1,
+  /** Uses carried of the weapons that are not single-use charges (invented): wrist rockets, flamethrower bursts of fuel. */
+  uses: { rocket: 2, flamethrower: 3 } as Readonly<Partial<Record<AreaMeans, number>>>,
+} as const;
+export const AREA_TEXT: Readonly<Record<AreaMeans, string>> = { thermalDetonator: 'thermal detonator', fragGrenade: 'grenade', flamethrower: 'flamethrower', rocket: 'wrist rocket' };
+
+/**
+ * A point-blank gambit (brief 2d, Jace Malcom against Malgus): in blade reach, a Tactics roll (d20 + Tactics / 10) against the Force user's
+ * (d20 + its fighting level / 10) to set off a grenade or charge between them. A success: both take a heavy blast (`severity`), the user's
+ * wound at least as bad as the Force user's. A failure: knocked aside, an opening for the Force user (invented). A last-ditch play: it spends
+ * a single-use charge.
+ */
+export const GAMBIT = { severity: 3 as const };
+
+/**
+ * Holding range (brief 2b): a non-Force fighter with Tactics from `tacticsFrom` (invented, 50) keeps a Force user at short or medium range:
+ * each closing move from there is a Tactics roll (d20 + Tactics / 10, + `coverBonus` in cover; invented 2) against the Force user's (d20 +
+ * its fighting level / 10); a success holds it where it was.
+ */
+export const RANGE_HOLD = { tacticsFrom: 50, coverBonus: 2, bands: ['short', 'medium'] as readonly string[] } as const;
+
+/**
+ * Beskar (brief 2f, preliminary): about +4 on defence rolls against lightsaber strikes for a fighter wearing it (saberResistant armour). A saber
+ * user may strike at the gaps: no +4, but about -2 on the strike. NPC saber users switch to precision once they have seen beskar hold.
+ */
+export const BESKAR = { defence: 4, precisionPenalty: -2 } as const;
+
+/** Re-gripping (brief 4): after a hold is broken, the Force user cannot grip that target again for about this many exchanges. */
+export const REGRIP_WAIT = 2;

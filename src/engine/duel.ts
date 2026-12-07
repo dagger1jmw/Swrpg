@@ -60,7 +60,7 @@ import { forceSensePrecog, stackedSkill, styleEdge } from './martialStyles';
 import type { StyleEdgeKind } from '../data/martialStyles';
 import { isFittedAid, lastingPenalty, lastingState, limbState, type LastingInjury } from './lasting';
 import { aidHit, causeOfWeapon, withCondition } from './medicine';
-import { basicRoll, levelTermsOf, type BasicRoll, type Modifier } from './rolls';
+import { basicRoll, levelTermsOf, rollLine, type BasicRoll, type Modifier } from './rolls';
 import { nextFloat, nextInt, type RngState } from './rng';
 import { effectiveSeverity, isDying, isIncapacitated, killsWhileDying, takesMinionOut, woundPenalty, type Wound } from './wounds';
 import type { ForceActionRecord } from './combatForce';
@@ -76,7 +76,7 @@ import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesB
 import { applyForceLoad, rollCollapse } from './forceMeter';
 import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 import { holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
-import type { InterruptMeans } from '../data/mundane.config';
+import { BESKAR, RANGE_HOLD, type InterruptMeans } from '../data/mundane.config';
 
 export type SideId = 'A' | 'B';
 
@@ -153,6 +153,8 @@ export interface Fighter {
   dead: boolean;
   /** The maneuver to take at this fighter's next strike instead of a hit (player choice at a beat). */
   pendingManeuver: Maneuver | null;
+  /** Strikes at the gaps in beskar (m9-overnight 4.2f): no +4 for the armour, -2 on the strike. A setting; NPCs switch once beskar held. */
+  precision?: boolean;
   /** The next strike aims at this body part (D-171): -2 to that strike, and the location roll is replaced. */
   aim?: BodyPart | null;
   /** Teamwork for the numbers bonus (D-158): minion kinds set it; named fighters count 1. */
@@ -336,6 +338,14 @@ export interface ExchangeRecord {
   step?: number;
   /** The opponents' exchange while the player used the Force (D-204): the player only defended. */
   duringForce?: boolean;
+  /** An area weapon used this exchange (m9-overnight 4.2a): the means and how it went. */
+  area?: { means: string; result: string };
+  /** A point-blank gambit this exchange (m9-overnight 4.2d): whether it went off. */
+  gambit?: { ok: boolean };
+  /** Beskar met a lightsaber strike this exchange (m9-overnight 4.2f): 'held' (+4 on the defence), or 'gaps' (a precision strike at the gaps). */
+  beskar?: 'held' | 'gaps';
+  /** A closing move the defender's Tactics held off this exchange (m9-overnight 4.2b). */
+  rangeHeld?: boolean;
   /**
    * The track held back by the reach rule (D-721; m9-overnight 1E11): the player out of reach of the foe, so the track stops at the strike
    * (STRIKE_AT) even on a won roll. The card's header says so instead of "the foe gains ground".
@@ -369,7 +379,7 @@ export type RedirectOutcome = 'sentBack' | 'gainedGround' | 'deflectedAway' | 'h
 
 export type DuelEnd =
   | { winner: SideId; reason: 'incapacitated' | 'dying' | 'dead' | 'allOut' | 'spent' | 'point' | 'exhausted' | 'opponentsDefeated' | 'yielded' | 'captured' }
-  | { winner: null; reason: 'stopped' | 'stalemate' | 'brokeOff' };
+  | { winner: null; reason: 'stopped' | 'stalemate' | 'brokeOff' | 'escaped' };
 
 export interface DuelState {
   /** Terrain accident rolls so far and the exchange of the last (D-185); absent on older duels. */
@@ -1217,6 +1227,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
   let margin: number;
   const exNo = s.log.length;
   const nOpp = engaged(s).length;
+  let beskarMet: 'held' | 'gaps' | null = null;
   if (striker === null) {
     [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false)], termsA);
     [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false)], termsB);
@@ -1231,6 +1242,18 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       ...traitMods(striker === 'A' ? A : B, 'strikeBy', exNo, surprise),
     ];
     const def = [...(striker === 'A' ? modsB.defense : modsA.defense), ...(striker === 'A' ? styleMods(B, A, ctx, exNo, 'strikeAgainst', surprise, 1) : styleMods(A, B, ctx, exNo, 'strikeAgainst', surprise, nOpp)), ...traitMods(striker === 'A' ? B : A, 'strikeAgainst', exNo, surprise)];
+    // Beskar against a lightsaber (m9-overnight 4.2f): about +4 on the defence, or a precision strike at the gaps, about -2 on the strike.
+    const strikerF = striker === 'A' ? A : B;
+    const defenderF = striker === 'A' ? B : A;
+    if (!redirectStrike && (strikerF.weapon === 'lightsaber') && defenderF.saberResistant === true) {
+      if (strikerF.precision) {
+        atk.push({ source: 'precision strike at the gaps in the beskar', value: BESKAR.precisionPenalty });
+        beskarMet = 'gaps';
+      } else {
+        def.push({ source: 'beskar', value: BESKAR.defence });
+        beskarMet = 'held';
+      }
+    }
     // Build-up rolls use attack AND defense (net); a strike uses attack vs defense.
     if (striker === 'A') {
       [rollA, rng] = basicRoll(rng, effA, atk, termsA);
@@ -1558,6 +1581,11 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
       end = { winner: 'B', reason: ra === 'allOut' ? 'incapacitated' : ra };
     }
   }
+  // An NPC saber user that saw beskar hold switches to precision strikes at the gaps (m9-overnight 4.2f).
+  if (striker === 'B' && beskarMet === 'held' && !bOut.precision && !(hit && !hit.avoided && hit.severity)) {
+    bOut = { ...bOut, precision: true };
+    notes.push(`${B.name} has seen the beskar hold: strikes at the gaps from now on`);
+  }
   let next: DuelState = { ...s, a: aOut, rng };
   next = withSide(next, 'B', bOut);
   if (!end) {
@@ -1687,6 +1715,7 @@ export function resolveExchange(initial: DuelState, ctx: DuelContext, day: numbe
     notes,
     surprise,
     ...(extras.step !== undefined ? { step: extras.step } : {}),
+    ...(beskarMet ? { beskar: beskarMet } : {}),
     ...(defendOnly ? { duringForce: true } : {}),
     ...(reachCap ? { reachCap: true } : {}),
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
@@ -1751,6 +1780,34 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
   const t = currentTarget(s);
   const r = moveBands(s.a, s.opponents, t?.id ?? null, move, ctx.bandTerrain, s.moveProgress ?? {});
   const notes: string[] = [];
+  // Holding range (m9-overnight 4.2b): a non-Force fighter with the Tactics for it keeps a Force user at short or medium range and in cover:
+  // each closing move from there is a Tactics roll against the Force user's fighting level; a success holds it where it was.
+  let rngHold = s.rng;
+  let rangeHeld = false;
+  const pcTactics = s.a.tactics ?? 0;
+  const pcOutside = (s.a.forceResistance ?? 0) <= 0 && s.a.forceSense < FORCE_USER_MIN_LEVEL;
+  if (pcOutside && pcTactics >= RANGE_HOLD.tacticsFrom && !s.a.out) {
+    for (const st of r.steps) {
+      if (st.id === 'pc' || st.picking || st.from === st.to || !RANGE_HOLD.bands.includes(st.from)) continue;
+      const o = s.opponents.find((x) => x.id === st.id);
+      if (!o || !(o.npcForce || (o.forceResistance ?? 0) > 0)) continue;
+      const cover = inCover(s.a, true, ctx, s) ? [{ source: 'in cover', value: RANGE_HOLD.coverBonus }] : [];
+      let a: BasicRoll;
+      let d: BasicRoll;
+      [a, rngHold] = basicRoll(rngHold, pcTactics, cover, [{ source: 'Tactics', value: pcTactics / 10 }]);
+      const lvl = fighterEffectiveLevel(o);
+      [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${o.name}'s fighting level`, value: lvl / 10 }]);
+      if (a.total >= d.total && a.natural !== 'nat1') {
+        r.bands[o.id] = st.from as Band;
+        st.to = st.from;
+        st.picking = false;
+        rangeHeld = true;
+        notes.push(`${s.a.name} keeps ${o.name} at ${BAND_TEXT[st.from as Band]}: the closing move is held off (${rollLine(a)} vs ${rollLine(d)})`);
+      } else notes.push(`${o.name} closes despite ${s.a.name}'s fire and footwork (${rollLine(a)} vs ${rollLine(d)})`);
+    }
+  }
+  s = { ...s, rng: rngHold };
+  void rangeHeld;
   // A foe that moved itself leaves its cover and height; the player moving leaves the player's.
   const selfMoved = new Set(r.steps.filter((x) => !x.picking && x.id !== 'pc').map((x) => x.id));
   let opponents = s.opponents.map((o) => (o.band !== undefined && r.bands[o.id] !== o.band ? { ...(selfMoved.has(o.id) ? leavesPlace(o) : o), band: r.bands[o.id]! } : o));

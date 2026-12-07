@@ -42,6 +42,8 @@ import { selectAbilityTerm, selectApplicationOpen, selectApplicationWhyNot, sele
 import { selectRank } from '../ranks/selectors';
 import { buildContext, buildMinionFighter, buildNpcFighter, buildPlayerFighter, sparringModeFor } from './build';
 import { fightConstraint, partnerOf } from './mundane';
+import { areaAttack, areaMeansReady, pointBlankGambit } from '../../engine/mundaneTools';
+import type { AreaMeans } from '../../data/mundane.config';
 import { exploitConstraint } from '../../engine/forceHold';
 import { INTERRUPT_MEANS, type InterruptMeans } from '../../data/mundane.config';
 import { stopAt as npcStopAt } from '../../engine/npcForce';
@@ -183,6 +185,12 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
       surprise = 'B';
       notes.push(`ambush: perception ${d.total.toFixed(1)} vs stealth ${a.total.toFixed(1)}; the opponent strikes first`);
     } else notes.push(`ambush spotted: perception ${d.total.toFixed(1)} vs stealth ${a.total.toFixed(1)}`);
+  }
+  // A planned ambush (m9-overnight 4.2c): an ambush the player laid and the code's check passed (planTried, here, still ready) gives the
+  // player the first strike, Force user or not.
+  if (surprise === null && spec.stakes !== 'spar' && spec.opponentRefs.some((id) => (s.combat.plans ?? []).some((p) => p.npcId === id && p.kind === 'ambush' && p.success) && selectPlanReady(s, id))) {
+    surprise = 'A';
+    notes.push('ambush: the planned ambush holds; the player strikes first');
   }
   // A plan holds unless the foe struck first (D-493).
   const planned = surprise !== 'B' && spec.stakes !== 'spar' && selectCanPlan(s) ? spec.opponentRefs.filter((id) => selectDuelistBar(s, selectNpc(s, id)?.canonId ?? null) === 'top' && selectPlanReady(s, id)) : [];
@@ -928,7 +936,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         // posture / clarify: natural combat words read from the player's text, or a question back when none (D-179).
         // A stance is a setting, not an action (D-182): stanceSet, outside the turn.
         // acceptTruce: the player accepts the narrator's truce offer (D-181). target: a setting now (targetSet, D-182).
-        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move', 'interrupt', 'exploit']),
+        action: z.enum(['acceptTruce', 'tactic', 'maneuver', 'aim', 'formChange', 'posture', 'clarify', 'force', 'shatterpoint', 'sequence', 'fightOn', 'narrate', 'resolve', 'continue', 'playBout', 'stopSession', 'move', 'interrupt', 'exploit', 'area', 'gambit', 'precision']),
         /** interrupt (m9-sith-vs-mundane 6): the means the held player breaks the Force user's concentration with this exchange. */
         means: z.enum(INTERRUPT_MEANS).optional(),
         /** move (m9-distances, D-721): close one band on the target, back off one from everyone, or hold; by foot, Force Speed or Force Jump. */
@@ -1028,6 +1036,29 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             const settled = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
             return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
           }
+        }
+        // A soldier's tools (m9-overnight 4.2): an area weapon (no lightsaber deflects it), the point-blank gambit, precision strikes.
+        if (action === 'precision') {
+          const on = duel.a.precision !== true;
+          const d2 = { ...duel, a: { ...duel.a, precision: on } };
+          return { slice: { ...slice, active: { ...active, duel: d2 } }, notes: [on ? 'precision strikes at the gaps in the armour: no beskar bonus to beat, -2 on the strike' : 'ordinary strikes'] };
+        }
+        if (action === 'area' || action === 'gambit') {
+          const t0 = duel.opponents[duel.target] ?? null;
+          if (action === 'area') {
+            const means = (e['means'] as AreaMeans | undefined) ?? areaMeansReady(duel.a, t0?.band)[0];
+            if (!means || !areaMeansReady(duel.a, t0?.band).includes(means)) return { reject: 'no area weapon to hand that reaches the target' };
+            duel = areaAttack(duel, 'A', means, day).s;
+          } else {
+            if (t0?.band !== undefined && t0.band !== 'engaged') return { reject: 'a point-blank gambit needs the foe in blade reach' };
+            const r0 = pointBlankGambit(duel, day);
+            if (r0.s === duel) return { reject: 'no grenade or charge left for a gambit' };
+            duel = r0.s;
+          }
+          const last = duel.log[duel.log.length - 1];
+          if (last) notes.push(...last.notes);
+          const settledA = settle({ ...slice, active }, s, active, before, duel, beatAfter(duel) ?? 'sequence', true, notes);
+          return { slice: settledA.slice, emit: settledA.emit, notes: settledA.notes, rng: settledA.rng };
         }
         let mode: RunMode | null = 'beat';
         let narrated = false;
