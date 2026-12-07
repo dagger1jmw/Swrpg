@@ -8,7 +8,9 @@ import { resolveExchange, startDuel, type DuelState, type Fighter } from '../../
 import { seedRng } from '../../src/engine/rng';
 import { interp } from '../../src/engine/interp';
 import { STRIKE_MIN_MARGIN } from '../../src/data/combat.config';
-import { AREA_ATTACK, NPC_TOOLS, PARTNER } from '../../src/data/mundane.config';
+import { AREA_ATTACK, MANDALORIAN_KIT, NPC_TOOLS, PARTNER } from '../../src/data/mundane.config';
+import { decideNpc, npcForceKit } from '../../src/engine/npcForce';
+import { npcMundane, minionMundane } from '../../src/features/combat/mundane';
 import { BUDGET } from '../../src/data/progression.config';
 import { TRIALS } from '../../src/data/ranks.config';
 import { INITIATE_TRIALS } from '../../src/data/rankMinimums';
@@ -189,6 +191,71 @@ describe('3: non-Force NPCs use the soldier\'s tools against a Force-user player
       if (s.log.some((r) => r.beskar === 'held')) held++;
     }
     expect(held).toBeGreaterThan(0);
+  });
+});
+
+describe('3, tuned: the Mandalorian pair rows (Jared, 7 Dec 2026)', () => {
+  it("a blast meets a barrier with its own size: a flamethrower burst is held far more often than a detonator", () => {
+    const held = (means: 'flamethrower' | 'thermalDetonator'): number => {
+      let n = 0;
+      for (let i = 0; i < 200; i++) {
+        const s = startDuel(jedi({ defense: { barrier: 60, bubble: 0, forceSense: 60, forceControl: 50, shield: { power: 'barrier', mode: 'self', left: 0.5 } as never } }), [npcSoldier({ band: 'close' })], seedRng(`bp${means}${i}`));
+        const r = areaAttack({ ...s, a: { ...s.a, defense: { ...s.a.defense!, shield: null } } }, 'B', means, 0, 'm1');
+        if (r.outcome.result === 'barrier') n++;
+      }
+      return n;
+    };
+    expect(held('flamethrower')).toBeGreaterThan(held('thermalDetonator') + 20);
+  });
+
+  it('a Force user raises a deliberate barrier more often against a foe with area weapons', () => {
+    const LV: Record<string, number> = { forceControl: 60, forceSense: 50, forceOutput: 40, willpower: 60, forcePush: 60, telekinesis: 50, forceBarrier: 60, soresu: 60 };
+    const kit = npcForceKit({ levels: LV, archetype: 'jediGuardian', path: 'jedi', rank: 'knight', seed: 'k', pronoun: 'she', saber: true, ci: 20 })!;
+    const count = (foe: Fighter): number => {
+      let n = 0;
+      for (let i = 0; i < 400; i++) {
+        const me = forceUser('b', 60, { name: 'Jedi', npcForce: kit, band: 'short', defense: { barrier: 60, bubble: 0, forceSense: 50, forceControl: 60 }, forceResistance: 60 });
+        const d = startDuel(foe, [me], seedRng(`db${i}`));
+        const [dec] = decideNpc(d, REAL, 'B', me, d.a, seedRng(`dd${i}`));
+        if (dec?.power === 'barrier') n++;
+      }
+      return n;
+    };
+    const armed = soldier({ interrupts: { means: ['thermalDetonator', 'blaster'], left: { thermalDetonator: 2 } } });
+    expect(count(armed)).toBeGreaterThan(count(soldier()));
+  });
+
+  it("no throw into a barrier the player holds up, and none while an ally still stands (NPC_TOOLS.groupAreaChance 0)", () => {
+    for (let i = 0; i < 40; i++) {
+      const up = startDuel(jedi({ defense: { barrier: 50, bubble: 0, forceSense: 50, forceControl: 50, shield: { power: 'barrier', mode: 'self', left: 2 } as never } }), [npcSoldier({ band: 'short' })], seedRng(`hs${i}`));
+      expect(npcToolTurn(up, 0, 'm1')!.used).toBe(false);
+      const pair = startDuel(jedi(), [npcSoldier({ band: 'short' }), { ...npcSoldier({ band: 'short' }), id: 'm2', name: 'Mandalorian warrior 2' }], seedRng(`gp${i}`));
+      expect(npcToolTurn(pair, 0, 'm1')!.used).toBe(NPC_TOOLS.groupAreaChance > 0 ? expect.any(Boolean) : false);
+    }
+  });
+
+  it("a Mandalorian's kit is used up for the fight: one detonator, one rocket and one tank of two bursts", () => {
+    for (const k of [npcMundane('mandalorian'), minionMundane('mandalorian')]) {
+      expect(k.interrupts?.left).toEqual(MANDALORIAN_KIT.regular);
+      expect(k.jetpack?.lit).toBe(true);
+    }
+    expect(AREA_ATTACK.uses.flamethrower).toBe(2);
+  });
+
+  it('fighting airborne: a lit, skilled flyer boosts back out of blade reach as a Force user closes, both directions; unlit never', () => {
+    const flyer = { jetpack: { model: 'twinThruster', thrust: 6, lit: true }, agility: 70, tactics: 75 };
+    let npcBoosts = 0;
+    let pcBoosts = 0;
+    for (let i = 0; i < 40; i++) {
+      const s = resolveExchange(startDuel(jedi(), [noKit(npcSoldier({ band: 'close', ...flyer }))], seedRng(`ab${i}`)), REAL, 0, { move: { kind: 'advance' } });
+      if (s.log.some((r) => r.notes.some((n) => /Mandalorian warrior 1 boosts back out of blade reach/.test(n)))) npcBoosts++;
+      const grounded = resolveExchange(startDuel(jedi(), [noKit(npcSoldier({ band: 'close', ...flyer, jetpack: { model: 'twinThruster', thrust: 6, lit: false } }))], seedRng(`ag${i}`)), REAL, 0, { move: { kind: 'advance' } });
+      expect(grounded.log.some((r) => r.notes.some((n) => /boost/.test(n)))).toBe(false);
+      const p = resolveExchange(startDuel(soldier({ ...flyer }), [forceUser('vex', 50, { name: 'Vex', band: 'close', forceResistance: 40 })], seedRng(`ap${i}`)), REAL, 0);
+      if (p.log.some((r) => r.notes.some((n) => /Kara boosts back out of blade reach/.test(n)))) pcBoosts++;
+    }
+    expect(npcBoosts).toBeGreaterThan(0);
+    expect(pcBoosts).toBeGreaterThan(0);
   });
 });
 

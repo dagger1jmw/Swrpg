@@ -9,6 +9,7 @@ import {
   MEANS_BY_ITEM,
   MEANS_BY_MINION_KIND,
   MISSION_CONSTRAINTS,
+  KIT_COUNTS,
   SINGLE_USE_COUNT,
   SINGLE_USE_MEANS,
   type InterruptMeans,
@@ -24,6 +25,8 @@ function kitOf(means: readonly InterruptMeans[], counts: Partial<Record<Interrup
   if (!means.length) return undefined;
   const left: Partial<Record<InterruptMeans, number>> = {};
   for (const m of means) if (SINGLE_USE_MEANS.includes(m)) left[m] = counts[m] ?? SINGLE_USE_COUNT;
+  // A kit's own count for the rest (a Mandalorian's one rocket: m9-overnight-followup 3); else AREA_ATTACK.uses.
+  for (const m of means) if (!SINGLE_USE_MEANS.includes(m) && counts[m] !== undefined) left[m] = counts[m]!;
   return { means: [...new Set(means)], ...(Object.keys(left).length ? { left } : {}) };
 }
 
@@ -42,14 +45,14 @@ export function playerMundane(s: GameState): { interrupts?: InterruptKit; jetpac
 
 /** A named NPC's means and jetpack by archetype (a Mandalorian's pack is lit: they fight in the air). */
 export function npcMundane(archetype: string): { interrupts?: InterruptKit; jetpack?: Jetpack } {
-  const kit = kitOf(MEANS_BY_ARCHETYPE[archetype] ?? []);
+  const kit = kitOf(MEANS_BY_ARCHETYPE[archetype] ?? [], KIT_COUNTS[archetype]);
   const model = JETPACK_BY_ARCHETYPE[archetype];
   return { ...(kit ? { interrupts: kit } : {}), ...(model ? { jetpack: jetpackOf(model, true) } : {}) };
 }
 
 /** A minion's means and jetpack by kind. */
 export function minionMundane(kind: string): { interrupts?: InterruptKit; jetpack?: Jetpack } {
-  const kit = kitOf(MEANS_BY_MINION_KIND[kind] ?? []);
+  const kit = kitOf(MEANS_BY_MINION_KIND[kind] ?? [], KIT_COUNTS[kind]);
   const model = JETPACK_BY_MINION_KIND[kind];
   return { ...(kit ? { interrupts: kit } : {}), ...(model ? { jetpack: jetpackOf(model, true) } : {}) };
 }

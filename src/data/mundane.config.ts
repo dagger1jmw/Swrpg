@@ -78,6 +78,22 @@ export const MEANS_BY_MINION_KIND: Readonly<Record<string, readonly InterruptMea
 };
 /** Grenades and detonators carried: this many of each single-use means (invented). */
 export const SINGLE_USE_COUNT = 2;
+/**
+ * A Mandalorian's kit, used up for the fight (m9-overnight-followup 3, Jared: about 1-2 detonators and one flamethrower tank): uses of each
+ * means (a tank is AREA_ATTACK.uses.flamethrower bursts). The game's Mandalorians, named and minions, carry the regular kit; the elite is
+ * the measured type (Tactics 75). Was: 2 detonators, 2 rockets and 3 bursts (the elite type 3 detonators, 2 grenades).
+ */
+export const MANDALORIAN_KIT = {
+  regular: { thermalDetonator: 1, rocket: 1, flamethrower: 2 },
+  elite: { thermalDetonator: 2, rocket: 2, flamethrower: 2 },
+} as const satisfies Readonly<Record<string, Partial<Record<InterruptMeans, number>>>>;
+/** The kit counts by archetype or minion kind (the rest: SINGLE_USE_COUNT of each single-use means, the rest as AREA_ATTACK.uses). */
+/**
+ * An elite fights this many fighting-level points above a matched regular (m9-overnight-followup 3, Jared: the elite level step, both
+ * directions; invented, tuned): the measured Mandalorian elite type, the player's elite soldier and the NPC elite alike.
+ */
+export const ELITE = { step: 8 as number };
+export const KIT_COUNTS: Readonly<Record<string, Partial<Record<InterruptMeans, number>>>> = { mandalorian: MANDALORIAN_KIT.regular };
 
 /**
  * Jetpacks (brief 2c): a thrust rating by model, in d20 points (invented; Legends names). The Z-6 is Boba Fett's (Mitrinomon), the JT-12
@@ -103,6 +119,13 @@ export const JETPACK_BY_ARCHETYPE: Readonly<Record<string, string>> = { mandalor
  * strong user (strength at least `strongUser`, invented). Never against a choke, lightning or a grip.
  */
 export const JETPACK_RECOVERY = { skillFrom: 60, overpowerBy: 4, strongUser: 60 } as const;
+
+/**
+ * Fighting airborne (m9-overnight-followup 3, Jared): a non-Force fighter on a lit jetpack boosts back out of blade reach when a Force user
+ * closes into it (engine/duel.ts movementPhase): a skilled flyer (JETPACK_RECOVERY.skillFrom; the elites) every time it can, others at
+ * `unskilledChance` (invented). The recovery limits are unchanged.
+ */
+export const AIRBORNE = { skilledChance: 1, unskilledChance: 0.5 } as const;
 
 /**
  * Scene constraints (brief 3, the casket rule): something the Force user must protect. Uncommon: set only from a mission's stage, a named
@@ -192,7 +215,8 @@ export const AREA_ATTACK = {
   /** A hit moves the track this many steps toward the thrower (invented). */
   advantage: 1,
   /** Uses carried of the weapons that are not single-use charges (invented): wrist rockets, flamethrower bursts of fuel. */
-  uses: { rocket: 2, flamethrower: 3 } as Readonly<Partial<Record<AreaMeans, number>>>,
+  // One flamethrower tank is 2 bursts (m9-overnight-followup 3; was 3).
+  uses: { rocket: 2, flamethrower: 2 } as Readonly<Partial<Record<AreaMeans, number>>>,
 } as const;
 export const AREA_TEXT: Readonly<Record<AreaMeans, string>> = { thermalDetonator: 'thermal detonator', fragGrenade: 'grenade', flamethrower: 'flamethrower', rocket: 'wrist rocket' };
 
@@ -237,8 +261,18 @@ export const PARTNER = { helpBetweenMundane: 1 } as const;
  * interrupts on the player's holds read the NPC's own Tactics, armour, pack and kit as they read the player's.
  */
 export const NPC_TOOLS = {
-  areaChance: 0.5,
+  areaChance: 0.2,
   gambitHurt: 0.35,
   gambitTacticsFrom: 45,
+  /**
+   * The Force user's side (m9-overnight-followup 3): against a non-Force foe with an area weapon left, a deliberate barrier is a choice at
+   * this times its usual weight (the NPC policy and the measured player alike; invented). Its costs are the held shield's: the load to raise
+   * it, wear by each blast's weight (an explosion counts double), collapse when spent.
+   */
+  barrierWeight: 2 as number,
+  /** No area weapon into a shield the player holds up (invented): a soldier keeps the charge for when it is down. */
+  holdForShield: true as boolean,
+  /** The area-weapon chance an exchange for a soldier with an ally still standing (invented; tuned for the pair rows). */
+  groupAreaChance: 0 as number,
   order: ['thermalDetonator', 'rocket', 'flamethrower', 'fragGrenade'] as readonly AreaMeans[],
 } as const;

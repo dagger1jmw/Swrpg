@@ -7,7 +7,7 @@ import { FORCE_USER_MIN_LEVEL } from '../data/forceResistance.config';
 import { harmByForce, type ForceActionRecord } from './combatForce';
 import { hazardDamage } from './damage';
 import { currentTarget, fighterAgility, fighterEffectiveLevel, settleEnd, windedText, woundHitText, type DuelState, type ExchangeRecord, type Fighter } from './duel';
-import { shieldIncoming } from './forceDefense';
+import { hazardPower, shieldIncoming } from './forceDefense';
 import { basicRoll, rollLine, type BasicRoll } from './rolls';
 import { nextFloat, nextInt } from './rng';
 import { SEVERITIES } from '../data/health.config';
@@ -61,10 +61,12 @@ export function areaAttack(s0: DuelState, by: 'A' | 'B', means: AreaMeans, day: 
   let result: AreaOutcome['result'] = 'hit';
   let factor = 1;
   let defRoll: BasicRoll | null = null;
-  const threat = AREA_ATTACK.hazard[means] === 'fire' ? 'explosion' : 'explosion';
-  // 1. A barrier, by reflex or held (the usual rules).
+  const threat = 'explosion' as const;
+  // 1. A barrier, by reflex or held (the usual rules). The blast meets it with its own size, as a hazard does (hazardPower; the area
+  // harm factor included), not the thrower's skill (m9-overnight-followup 3b: the first build put a thrower's fighting level on it).
   if (victim.defense) {
-    const sh = shieldIncoming(victim, rng, { side: by === 'A' ? 'B' : 'A', fighterId: victim.id, threat, power: lvl, label: AREA_TEXT[means], surprised: false, precogFired: false, actingWithForce: false, exchange: s0.exchange });
+    const blastPower = hazardPower(AREA_ATTACK.hazard[means], AREA_ATTACK.severity[means]) * AREA_ATTACK.harm;
+    const sh = shieldIncoming(victim, rng, { side: by === 'A' ? 'B' : 'A', fighterId: victim.id, threat, power: blastPower, label: AREA_TEXT[means], surprised: false, precogFired: false, actingWithForce: false, exchange: s0.exchange });
     rng = sh.rng;
     victim = sh.f;
     if (sh.event) notes.push(sh.event.line);
@@ -227,8 +229,12 @@ export function npcToolTurn(s0: DuelState, day: number, foeId: string): { s: Due
   }
   const ready = areaMeansReady(foe, foe.band);
   if (!ready.length) return null;
+  // No blast into a barrier the player holds up (m9-overnight-followup 3): the charge is kept for when it is down; the blaster wears it.
+  if (NPC_TOOLS.holdForShield && s0.a.defense?.shield) return { s: s0, used: false };
   const [u, rng] = nextFloat(s0.rng);
-  if (u >= NPC_TOOLS.areaChance) return { s: { ...s0, rng }, used: false };
+  // With an ally still standing the soldier keeps fire on the Force user and uses its charges less often (m9-overnight-followup 3).
+  const withAlly = s0.opponents.some((o) => o.id !== foe.id && !o.out && !o.engagedElsewhere);
+  if (u >= (withAlly ? NPC_TOOLS.groupAreaChance : NPC_TOOLS.areaChance)) return { s: { ...s0, rng }, used: false };
   const means = NPC_TOOLS.order.find((m) => ready.includes(m)) ?? ready[0]!;
   return { s: areaAttack({ ...s0, rng }, 'B', means, day, foe.id).s, used: true };
 }

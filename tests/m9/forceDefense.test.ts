@@ -159,8 +159,12 @@ describe('A5: a reflex use counts as practice of Push', () => {
     const k = await devCharacter('knight', 30);
     const h0 = selectTechniqueHours(k, 'push');
     const u0 = k.progression.appUses?.['barrier'] ?? 0;
-    const f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, 'practice');
-    const n = f.finalDuel!.log.flatMap((r) => (r.defense ?? []).filter((x) => x.side === 'A' && x.mode !== 'raised')).length;
+    // A fight with at least one reflex attempt (m9-overnight-followup 3: Mandalorians boosting out of blade reach changed the 'practice'
+    // seed's fight to one with none).
+    const reflexes = (x: ReturnType<typeof runFight>): number => x.finalDuel!.log.flatMap((r) => (r.defense ?? []).filter((d) => d.side === 'A' && d.mode !== 'raised')).length;
+    let f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, 'practice');
+    for (let i = 1; i < 12 && reflexes(f) === 0; i++) f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, `practice${i}`);
+    const n = reflexes(f);
     expect(n).toBeGreaterThan(0);
     expect(selectTechniqueHours(f.state, 'push') - h0).toBeCloseTo(0.25 * n);
     expect((f.state.progression.appUses?.['barrier'] ?? 0) + (f.state.progression.appUses?.['protectionBubble'] ?? 0) - u0 - (k.progression.appUses?.['protectionBubble'] ?? 0)).toBe(n);

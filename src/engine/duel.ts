@@ -75,8 +75,8 @@ import { TERRAIN_BY_ID } from '../data/terrain';
 import { bandIndex, bandTerm, coverAt, heightAt, moveBands, positionAt, reachesBand, type BandTerrain, type PlayerMove } from './bands';
 import { applyForceLoad, rollCollapse } from './forceMeter';
 import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
-import { holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
-import { BESKAR, RANGE_HOLD, type InterruptMeans } from '../data/mundane.config';
+import { flyingSkill, holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
+import { AIRBORNE, BESKAR, JETPACK_MODELS, JETPACK_RECOVERY, RANGE_HOLD, type InterruptMeans } from '../data/mundane.config';
 import { npcToolTurn, outsideForce as outsideForceFighter } from './mundaneTools';
 
 export type SideId = 'A' | 'B';
@@ -1835,6 +1835,44 @@ function movementPhase(s: DuelState, ctx: DuelContext, day: number, extras: Exch
       rangeHeld = true;
       notes.push(`${holder.name} keeps ${s.a.name} at ${BAND_TEXT[pcStep.from as Band]}: the closing move is held off (${rollLine(a)} vs ${rollLine(d)})`);
     } else notes.push(`${s.a.name} closes despite ${holder.name}'s fire and footwork (${rollLine(a)} vs ${rollLine(d)})`);
+  }
+  // Fighting airborne (m9-overnight-followup 3, Jared): a non-Force fighter on a lit jetpack boosts back out of blade reach when a Force
+  // user closes into it, both directions: flying (the mean of Agility and Tactics) / 10 + the pack's thrust against the Force user's
+  // fighting level. A skilled flyer (JETPACK_RECOVERY.skillFrom) always tries, others at AIRBORNE.unskilledChance. Out of blade reach it is
+  // airborne, so a Push only ever softens as the recovery rules say (never cancelled, never against one that overpowers the thrust).
+  const boost = (flyer: Fighter, closer: Fighter): boolean => {
+    const jp = flyer.jetpack;
+    if (!jp?.lit || flyer.out || flyer.knockedDown || !outsideForceFighter(flyer) || outsideForceFighter(closer)) return false;
+    let u: number;
+    [u, rngHold] = nextFloat(rngHold);
+    if (u >= (flyingSkill(flyer) >= JETPACK_RECOVERY.skillFrom ? AIRBORNE.skilledChance : AIRBORNE.unskilledChance)) return false;
+    const sk = flyingSkill(flyer);
+    let a: BasicRoll;
+    let d: BasicRoll;
+    [a, rngHold] = basicRoll(rngHold, sk, [{ source: `${JETPACK_MODELS[jp.model]?.name ?? 'jetpack'} thrust`, value: jp.thrust }], [{ source: 'flying (Agility and Tactics)', value: sk / 10 }]);
+    const lvl = fighterEffectiveLevel(closer);
+    [d, rngHold] = basicRoll(rngHold, lvl, [], [{ source: `${closer.name}'s fighting level`, value: lvl / 10 }]);
+    const ok = a.total >= d.total && a.natural !== 'nat1';
+    notes.push(ok ? `${flyer.name} boosts back out of blade reach on the jetpack (${rollLine(a)} vs ${rollLine(d)})` : `${closer.name} gets inside before ${flyer.name} can boost clear (${rollLine(a)} vs ${rollLine(d)})`);
+    return ok;
+  };
+  {
+    const into = r.steps.find((x) => x.id === 'pc' && !x.picking && x.to === 'engaged' && x.from !== 'engaged');
+    const flyer = into && t ? s.opponents.find((o) => o.id === t.id) : undefined;
+    if (into && flyer && boost(flyer, s.a)) {
+      const ownStep = new Set(r.steps.filter((x) => x.id !== 'pc').map((x) => x.id));
+      r.bands[flyer.id] = 'close';
+      for (const o of s.opponents) if (o.id !== flyer.id && o.band === into.from && !ownStep.has(o.id) && r.bands[o.id] === 'engaged') r.bands[o.id] = 'close';
+      into.to = 'close';
+    }
+    for (const st of r.steps) {
+      if (st.id === 'pc' || st.picking || st.to !== 'engaged' || st.from === 'engaged') continue;
+      const o = s.opponents.find((x) => x.id === st.id);
+      if (o && boost(s.a, o)) {
+        r.bands[o.id] = 'close';
+        st.to = 'close';
+      }
+    }
   }
   s = { ...s, rng: rngHold };
   void rangeHeld;

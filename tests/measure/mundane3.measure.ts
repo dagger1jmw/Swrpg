@@ -14,6 +14,7 @@ import { buildPlayerFighter } from '../../src/features/combat/build';
 import { forceMirror, runFight } from '../support/fightHarness';
 import { TEST_START_DATE } from '../support/dates';
 import * as MUNDANE from '../../src/data/mundane.config';
+import { MANDALORIAN_KIT } from '../../src/data/mundane.config';
 
 // Exploring values (tuning only): TUNE='{"NPC_TOOLS.areaChance":0.3}' sets config values for this run.
 for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') as Record<string, unknown>)) {
@@ -25,12 +26,12 @@ for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') a
 
 const N = Number(process.env['N'] ?? 20);
 
-interface Kind { id: string; label: string; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean; faction: string }
+interface Kind { id: string; label: string; step?: boolean; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean; faction: string }
 const KINDS: Kind[] = [
   { id: 'ordinary', label: 'ordinary soldier', tactics: 25, armor: 'medium', beskar: false, means: [], counts: {}, jetpack: false, faction: 'republic' },
   { id: 'veteran', label: 'veteran', tactics: 60, armor: 'heavy', beskar: false, means: ['thermalDetonator', 'fragGrenade'], counts: { thermalDetonator: 2, fragGrenade: 2 }, jetpack: false, faction: 'republic' },
-  { id: 'mando', label: 'regular Mandalorian', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { thermalDetonator: 2 }, jetpack: true, faction: 'mandalorians' },
-  { id: 'elite', label: 'Mandalorian elite', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator', 'fragGrenade'], counts: { thermalDetonator: 3, fragGrenade: 2 }, jetpack: true, faction: 'mandalorians' },
+  { id: 'mando', label: 'regular Mandalorian', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.regular }, jetpack: true, faction: 'mandalorians' },
+  { id: 'elite', step: true, label: 'Mandalorian elite', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.elite }, jetpack: true, faction: 'mandalorians' },
 ];
 const PLAYERS = [
   { id: 'jedi', label: 'Jedi Knight (Guardian)', archetype: 'jediGuardian' as const },
@@ -60,6 +61,8 @@ const kitted = (k: Kind) => (d: DuelState): DuelState => ({
   ...d,
   opponents: d.opponents.map((o) => ({
     ...o,
+    // The elite's level step (m9-overnight-followup 3): above the matched level by ELITE.step.
+    level: o.level + (k.step ? MUNDANE.ELITE.step : 0),
     tactics: k.tactics,
     armor: k.armor,
     saberResistant: k.beskar,
@@ -75,7 +78,10 @@ it('a Force-user player against soldiers', async () => {
   for (const p of PLAYERS) {
     const base = await player(p.archetype);
     const lvl = buildPlayerFighter(base).level;
-    const pattern = forceMirror(base);
+    // The player strikes at the gaps once beskar has held against its saber, as an NPC saber user does (m9-overnight 4.2f); else the
+    // NPC policy's Force choices (forceMirror).
+    const mirror = forceMirror(base);
+    const pattern: typeof mirror = (t, d) => (!d.a.precision && d.log.some((r) => r.beskar === 'held' && r.striker === 'A') ? { action: 'precision' } : mirror(t, d));
     rows.push(`| ${p.label} (fighting level ${lvl.toFixed(1)}) | | | | | |`);
     for (const k of KINDS) {
       const cell = (count: number): { pct: string; tools: string } => {
@@ -88,6 +94,9 @@ it('a Force-user player against soldiers', async () => {
         let barriers = 0;
         let harmArea = 0;
         let harmOther = 0;
+        let boosts = 0;
+        let boostFails = 0;
+        let pushes = 0;
         for (let j = 0; j < N; j++) {
           const { s, ids } = addSoldiers(base, k, j, count, lvl);
           for (let rep = 0; rep < 2; rep++) {
@@ -108,10 +117,15 @@ it('a Force-user player against soldiers', async () => {
               if (npcArea) harmArea += lost;
               else harmOther += lost;
               for (const nt of rec.notes) if (/keeps .* at .*: the closing move is held off/.test(nt) && !nt.startsWith('Player')) held++;
+              for (const nt of rec.notes) {
+                if (/boosts back out of blade reach/.test(nt)) boosts++;
+                if (/can boost clear/.test(nt)) boostFails++;
+              }
+              if (rec.force?.side === 'A' && rec.force.kind === 'push') pushes++;
             }
           }
         }
-        detail.push(`${p.id} ${k.id} x${count}: win ${((100 * win) / n).toFixed(1)}; NPC area ${area} ${JSON.stringify(res)}; deliberate barriers ${barriers}; harm to the player from area weapons ${harmArea.toFixed(0)}, from the rest ${harmOther.toFixed(0)}`);
+        detail.push(`${p.id} ${k.id} x${count}: win ${((100 * win) / n).toFixed(1)}; NPC area ${area} ${JSON.stringify(res)}; deliberate barriers ${barriers}; harm to the player from area weapons ${harmArea.toFixed(0)}, from the rest ${harmOther.toFixed(0)}; boosts ${boosts} (failed ${boostFails}); player Pushes ${pushes}`);
         return { pct: ((100 * win) / n).toFixed(1), tools: `${area} / ${gambit} / ${held}` };
       };
       const a = cell(1);

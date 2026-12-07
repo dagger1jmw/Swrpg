@@ -1,6 +1,6 @@
 # m9-overnight-followup: tuning and the gaps left by m9-overnight-6dec (Jared, 7 Dec 2026)
 
-Decision D-735. One commit on rebuild, "m9-overnight-followup". Not published: Jared held the publish until item 3's Mandalorian pair rows are tuned (a follow-up commit).
+Decisions D-735 and D-736 (item 3 tuned, section 3b). Commits on rebuild: 8a07ac8 "m9-overnight-followup", then "m9-overnight-followup item 3 tuning". Not published: Jared held the publish for item 3's Mandalorian pair rows; after the tuning the elite-alone row still misses on the larger sample (section 3b).
 
 ## Gates
 
@@ -166,6 +166,90 @@ That is the agreed 64%. The 80% measured on 6 Dec was the first test alone; the 
 
 Changed, by the rule: tests/engine/strikeIntent (it found the capture case above; the code changed, the test did not).
 
+## 3b. Item 3 tuned: the Mandalorian pair rows (Jared, 7 Dec 2026; D-736)
+
+Jared held the publish: with item 3 as first built (commit 8a07ac8) a player Knight won 25% against two regular Mandalorians and 2.5% against two elites. Targets for a player Knight against matched NPCs: one regular about 90%, one elite 70-75%, two regulars 65-70%, two elites 35-45%. Item 1's rows are to stay within about 3 points of their targets, item 3's within about 5.
+
+**What caused the drop** (tests/measure/mundane3.measure.ts at 20 a row; it now breaks down every NPC area attack, the player's deliberate barriers and where the harm comes from):
+- **Area weapons did most of the harm.** Against veterans and Mandalorians they caused 60-85% of the harm to the player.
+- **Too much kit.** A regular carried 7 uses (2 detonators, 2 rockets, 3 flame bursts) and an elite 10. A pair threw 400-500 in 40 fights, 10-12 a fight, and in a pair the longer fight emptied both kits.
+- **A bug from 6 Dec: the blast's power was the thrower's skill.** A blast met a barrier with the thrower's fighting level (58), not its own size as a hazard does. About a third of the barriers raised were torn through.
+- **No deliberate barrier against grenades.** The NPC policy, which the scripted player shares, raised one only against Force powers and, at half weight, against shooting. The scripted Jedi raised 0-4 in 40 fights.
+- **The scripted player never struck at the gaps.** NPC saber users switch to precision strikes once they have seen beskar hold; the scripted player kept losing +4 to beskar. That is a measure gap, not a game rule.
+
+**What changed** (data/mundane.config; engine/mundaneTools.ts, npcForce.ts, duel.ts; features/combat/mundane.ts):
+
+| number or rule | before | after |
+|---|---|---|
+| blast against a barrier | the thrower's fighting level | the blast's own size (hazardPower x the area harm): a detonator 80, a rocket or grenade 40, a flame burst 19.2 |
+| deliberate barrier against area weapons (`NPC_TOOLS.barrierWeight`, policy and scripted player alike) | none | weight 2 (x the barrier's usual weight; the held shield's usual load, wear and collapse) |
+| a Mandalorian's kit (`MANDALORIAN_KIT`, `KIT_COUNTS`; the game's Mandalorians, named and minions) | 2 detonators, 2 rockets, 3 flame bursts | regular: 1 detonator, 1 rocket, one tank; elite (measured type): 2, 2, one tank; no grenades |
+| a flamethrower tank (`AREA_ATTACK.uses.flamethrower`) | 3 bursts | 2 bursts |
+| NPC area-weapon chance an exchange, alone (`NPC_TOOLS.areaChance`) | 0.5 | 0.2 |
+| ... with an ally still standing (`NPC_TOOLS.groupAreaChance`, new) | 0.5 | 0 |
+| no blast into a barrier the player holds up (`NPC_TOOLS.holdForShield`, new) | thrown | kept for when it is down |
+| elite level step (`ELITE.step`, Jared: both directions) | 0 | +8 fighting level above matched, for the elite type alone (the NPC elite in item 3, the player's elite soldier in item 1) |
+| fighting airborne (`AIRBORNE`, Jared: within the jetpack limits) | none | a non-Force fighter on a lit jetpack boosts back out of blade reach when a Force user closes into it. The roll is flying (mean of Agility and Tactics) / 10 + thrust against the Force user's fighting level. A skilled flyer (60+) always tries, others half the time. Out of reach it is airborne, so a Push only softens, as the recovery rules say. Both directions |
+| scripted player (measure only) | never precision | strikes at the gaps once beskar has held, as NPCs do |
+
+Area harm x1.6 and the +1 partner help are unchanged.
+
+**Tried and not kept** (Knight rows: one regular / two regulars / one elite / two elites; 40 a row unless marked):
+
+| setting | Knight rows | why not |
+|---|---|---|
+| barrier weight 2 or 3, area chance 0.3 (before the precision switch) | 96 / 45-51 / 90-94 / 27-34 | pairs still far |
+| precision switch, barrier weight 2 | 98.8 / 66.3 / 95.0 / 41.3 | singles too easy |
+| + no blast into a raised barrier | 95.0 / 58.8 / 88.8 / 41.3 | elite alone too easy |
+| holding-range bonus +3, +6, +10 (a lever added and removed) | elite alone 88.8-91.3 | no effect |
+| harm 1.8 / 2.0 / 2.2 | 85 / 46.3 / 72.5 / 22.5 (1.8) | pairs far too hard; item 1 veteran 30% (the cliff) |
+| explosives barred from blade reach | 93.8 / 73.8 / 96.3 / 62.5 | elite too easy both ways; item 1 elite 6% |
+| group throw gap 4 or 8 exchanges (added and removed) | within 2 points of none | no effect |
+| elite step 5 / 8 / 12 (100 a row, no area with an ally) | elite alone 86.0 / 84.0 / 80.5; elite pair 42.5 / 30.5 / ~35 | the elite alone barely moves |
+| solo area chance 0.8 or 1.0 (100 a row) | elite alone 89.5-92.5 | each throw replaces a blaster shot: easier |
+| regular kit 2 detonators (100 a row) | 95.0 / 58.5 / 84.5 / 32.5; item 1 regular partner 26.7 | pairs too hard, item 1 over |
+
+**Rows, player win % against matched NPCs, alone / a pair**:
+
+| player | soldier type | 8a07ac8, 20 a row | 8a07ac8, 40 a row | after, 20 a row | after, 100 a row | target (Knight) |
+|---|---|---|---|---|---|---|
+| Jedi Knight | ordinary soldier | 100.0 / 97.5 | 100.0 / 98.8 | 100.0 / 97.5 | 100.0 / 99.0 | |
+| Jedi Knight | veteran | 97.5 / 92.5 | 98.8 / 93.8 | 92.5 / 80.0 | 95.0 / 80.0 | |
+| Jedi Knight | regular Mandalorian | 87.5 / 25.0 | 91.3 / 28.8 | 95.0 / 67.5 | 97.5 / 68.0 | about 90 / 65-70 |
+| Jedi Knight | Mandalorian elite | 77.5 / 2.5 | 76.3 / 8.8 | 75.0 / 35.0 | 84.5 / 32.5 | 70-75 / 35-45 |
+| Sith Lord | ordinary soldier | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 / 100.0 | 99.5 / 99.5 | |
+| Sith Lord | veteran | 100.0 / 87.5 | 100.0 / 88.8 | 97.5 / 70.0 | 94.5 / 62.5 | |
+| Sith Lord | regular Mandalorian | 95.0 / 35.0 | 90.0 / 36.3 | 95.0 / 47.5 | 92.0 / 44.0 | |
+| Sith Lord | Mandalorian elite | 72.5 / 17.5 | 70.0 / 16.3 | 80.0 / 37.5 | 78.5 / 27.0 | |
+
+At the standard 20 a row every Knight row is within 5 points of its target. At 100 a row (each cell 200 fights, about +-3) two singles miss: one regular 97.5 (7.5 over) and one elite 84.5 (9.5 over). Both pair rows land at either sample. At 100 a row the Knight's deliberate barriers went up 167-291 times per 200 fights against Mandalorians, and the elites boosted out of blade reach about six times a fight.
+
+**Why the singles miss.** One on one the Knight wins mostly with Pushes a non-Force fighter cannot resist, so the Mandalorian's level and kit barely move it: steps 5, 8 and 12 give the elite alone 86, 84 and 80.5. More area weapons make it easier, because each throw replaces a blaster shot that a barrier or Agility answers. Fighting airborne made the elites boost often but moved the elite alone only from 84 to 84.5. With the step shared between both items, a step large enough for the elite alone breaks item 1's elite rows (step 12: 27.1 / 45.8) and the elite pair.
+
+**Item 1 re-checked** (the player soldier against matched Knight-level foes, alone / with a partner):
+
+| soldier | target | 8a07ac8 (20) | after, 20 a row | after, 40 a row |
+|---|---|---|---|---|
+| ordinary soldier | 0-3 alone | 1.7 / 3.3 | 1.7 / 3.3 | 1.7 / 2.9 |
+| veteran | 5-8 alone | 6.7 / 17.5 | 10.0 / 19.2 | 10.4 / 18.3 |
+| regular Mandalorian | about 10 / 20 | 9.2 / 20.8 | 10.0 / 13.3 | 7.5 / 17.1 |
+| Mandalorian elite | 25-30 / 35-40 | 23.3 / 35.8 | 25.8 / 39.2 | 25.4 / 38.8 |
+
+At 40 a row every row is within about 3 points: the veteran is 2.4 over, the regular 2.5 and 2.9 under. At 20 a row the regular's partner row reads 13.3, the noise of a 120-fight cell; its 40-a-row value is 17.1. Neither the harm nor the help needed changing.
+
+**Gates after the tuning:** npm test 3,162 green (143 s); typecheck and lint clean; test:all 3,224 green (1,474 s, alone); sweep 123 green (3,356 s, alone); pooled duel win rate 45.0% over 2,700 duels, every row identical; D-268 withdrawal 93 of 312 (29.8%).
+
+**Tests:** overnightFollowup "3, tuned":
+- a blast meets a barrier with its own size (a flame burst held far more often than a detonator);
+- a Force user raises a barrier more often against a foe with area weapons;
+- no throw into a raised barrier, none while an ally stands;
+- the Mandalorian kit, the tank of 2;
+- fighting airborne, both directions, never on an unlit pack.
+
+Changed, by the rule: tests/m9/forceDefense A5, where the reflex-practice fight now searches seeds for a fight with a reflex attempt (the airborne Mandalorians made the "practice" seed's fight one with none).
+
+**Not published:** the elite-alone row on the larger sample does not reach 70-75 (Jared: report the closest result and do not publish).
+
 ## 4. Routine duty turns into something
 
 **Before:** in a long skip at a posting, garrison days were quiet; only a mission assignment, a fight or a major event stopped the skip.
@@ -220,6 +304,6 @@ Named Mandalorians against Jedi Knights as an NPC-against-NPC fight: not built, 
 
 ## For Jared
 
-- Item 3: a pair of Mandalorians (regular or elite) now beats a Knight-level player most of the time (the Jedi wins 25-29% against a regular pair and 3-9% against an elite pair). That is more than "somewhat"; the levers are named above.
+- Item 3 (after section 3b): the pairs land (Knight 68.0 / 32.5 at 100 a row); the singles miss on the larger sample (one regular 97.5, one elite 84.5), because one on one the Knight wins with unresisted Pushes.
 - Item 2a: easy opens at the same age as standard (Force Control's 19 gates both at about 10.7), not later. The easy day is the class day through childhood. A routine below 4 h could not reach the Forms II-VI floor in the survey year.
 - Item 1: the elite alone at 20 a row is 23.3 (27.1 at 40). If the alone rows should sit mid-range, harm 1.7 measured the same; past 1.8 is a cliff.

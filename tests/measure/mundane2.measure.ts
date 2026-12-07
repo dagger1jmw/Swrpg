@@ -16,6 +16,7 @@ import { buildPlayerFighter } from '../../src/features/combat/build';
 import { runFight, type Pattern } from '../support/fightHarness';
 import { TEST_START_DATE } from '../support/dates';
 import * as MUNDANE from '../../src/data/mundane.config';
+import { MANDALORIAN_KIT } from '../../src/data/mundane.config';
 import { PARTNER } from '../../src/data/mundane.config';
 
 // Exploring values (tuning only): TUNE='{"AREA_ATTACK.severity.fragGrenade":2,"BESKAR.defence":5}' sets config values for this run.
@@ -29,12 +30,12 @@ for (const [path, v] of Object.entries(JSON.parse(process.env['TUNE'] ?? '{}') a
 const N = Number(process.env['N'] ?? 20);
 const TOOLS = process.env['TOOLS'] !== 'off';
 
-interface Kind { id: string; label: string; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean }
+interface Kind { id: string; label: string; step?: boolean; tactics: number; armor: 'medium' | 'heavy'; beskar: boolean; means: string[]; counts: Record<string, number>; jetpack: boolean }
 const KINDS: Kind[] = [
   { id: 'ordinary', label: 'ordinary soldier (low Tactics, no area weapons)', tactics: 25, armor: 'medium', beskar: false, means: [], counts: {}, jetpack: false },
   { id: 'veteran', label: 'veteran (good kit, area weapons, Tactics 60)', tactics: 60, armor: 'heavy', beskar: false, means: ['thermalDetonator', 'fragGrenade'], counts: { thermalDetonator: 2, fragGrenade: 2 }, jetpack: false },
-  { id: 'mando', label: 'regular Mandalorian (Mandalorian kit, Tactics 45)', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { thermalDetonator: 2 }, jetpack: true },
-  { id: 'elite', label: 'Mandalorian elite (full kit, Tactics 75)', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator', 'fragGrenade'], counts: { thermalDetonator: 3, fragGrenade: 2 }, jetpack: true },
+  { id: 'mando', label: 'regular Mandalorian (Mandalorian kit, Tactics 45)', tactics: 45, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.regular }, jetpack: true },
+  { id: 'elite', step: true, label: 'Mandalorian elite (full kit, Tactics 75)', tactics: 75, armor: 'heavy', beskar: true, means: ['flamethrower', 'rocket', 'thermalDetonator'], counts: { ...MANDALORIAN_KIT.elite }, jetpack: true },
 ];
 const FOES: { id: string; label: string; role: string; faction: string; archetype?: string; age: number; gap: number | null }[] = [
   { id: 'acolyte', label: 'Sith acolyte (its own level)', role: 'sithAcolyte', faction: 'sithEmpire', age: 18, gap: null },
@@ -61,14 +62,16 @@ function addFoe(base: GameState, f: (typeof FOES)[number], j: number, level: num
 }
 
 const kitted = (k: Kind, partner: boolean, level: number) => (d: DuelState): DuelState => {
+  const up = k.step ? MUNDANE.ELITE.step : 0;
   const a: Fighter = {
     ...d.a,
+    level: d.a.level + up,
     tactics: k.tactics,
     armor: k.armor,
     saberResistant: k.beskar,
     ...(k.means.length ? { interrupts: { means: [...k.means, 'blaster'] as never, left: { ...k.counts } as never } } : {}),
     ...(k.jetpack ? { jetpack: { model: 'twinThruster', thrust: 6, lit: true } } : {}),
-    ...(partner ? { partner: { name: 'Partner', level, weapon: 'blasterRifle', means: k.means as never }, help: { source: 'help from Partner', value: PARTNER.helpBetweenMundane } } : {}),
+    ...(partner ? { partner: { name: 'Partner', level: level + up, weapon: 'blasterRifle', means: k.means as never }, help: { source: 'help from Partner', value: PARTNER.helpBetweenMundane } } : {}),
   } as Fighter;
   return { ...d, a };
 };

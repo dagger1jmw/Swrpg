@@ -41,7 +41,8 @@ import {
   type Temperament,
 } from '../data/npcForce.config';
 import type { ForceEffort } from '../data/health.config';
-import { CONSTRAINT_FORBIDS, FORCE_FIRST, PRIDE, REGRIP_WAIT, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
+import { CONSTRAINT_FORBIDS, FORCE_FIRST, NPC_TOOLS, PRIDE, REGRIP_WAIT, SITH_VS_MUNDANE, UNCOUNTERABLE } from '../data/mundane.config';
+import { areaMeansReady, outsideForce } from './mundaneTools';
 import { bandIndex, forceBandMod, stepBand } from './bands';
 import { CI_TRACK_TEXT, ciTargetOf, combatIntegration, forceActionOnly, type ForceActionKind, type ForceActionRecord } from './combatForce';
 import { applyForceLoad, forceFraction, forceLoadPerUse, healSelfLoad, rollCollapse } from './forceMeter';
@@ -290,6 +291,8 @@ interface Situation {
   lethal: boolean;
   foeShield: boolean;
   foeRanged: boolean;
+  /** The foe is outside the Force and has an area weapon left (m9-overnight-followup 3): a grenade, a detonator, a rocket, flame. */
+  foeArea: boolean;
   objects: ObjectSize | null;
 }
 
@@ -314,6 +317,7 @@ function situation(s: DuelState, ctx: DuelContext, side: SideId, f: Fighter, foe
     lethal: recent.some((r) => r.force!.kind === 'lightning' || r.force!.kind === 'choke' || (r.force!.kind === 'push' && r.force!.damage !== null)),
     foeShield: !!foe.defense?.shield,
     foeRanged: isRanged(foe),
+    foeArea: outsideForce(foe) && areaMeansReady(foe, undefined).length > 0,
     objects: objs as ObjectSize | null,
   };
 }
@@ -431,6 +435,8 @@ export function decideNpc(s: DuelState, ctx: DuelContext, side: SideId, f: Fight
   if (x.foeMind && !f.defense?.aura) add('aura', ACTION_WEIGHTS.aura, 'the aura against mind powers', true);
   if (x.foeSpamming && !f.defense?.shield) add('barrier', ACTION_WEIGHTS.barrier, 'a barrier against the Force powers coming at it', true);
   if (x.hurt) add('heal', ACTION_WEIGHTS.heal, 'Heal Self out of blade reach', true);
+  // A deliberate barrier against area weapons (m9-overnight-followup 3; the held shield's usual load and wear): no saber turns a blast.
+  if (x.foeArea && !f.defense?.shield) add('barrier', ACTION_WEIGHTS.barrier * NPC_TOOLS.barrierWeight, 'a barrier against the grenades and rockets', true);
   if (x.engaged) {
     if (x.against >= SITUATION.losing) {
       add('push', ACTION_WEIGHTS.push, 'a Push to break contact', true);
