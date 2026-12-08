@@ -1,6 +1,6 @@
 # m9-mandalorian-kit: Mandalorian doctrine and kit against Jedi, and cover against Push (Jared, 7 Dec 2026)
 
-Decision D-738. Commit on rebuild: "m9-mandalorian-kit". **Not published:** two item 9 rows miss their ranges (the Knight against two regulars and against two elites; section 9).
+Decision D-738. Commit on rebuild: "m9-mandalorian-kit". Two item 9 rows miss their ranges (the Knight against two regulars and against two elites; section 9); Jared accepted them as built and the build is published (see the end).
 
 ## Gates
 
@@ -246,3 +246,7 @@ Area harm (1.6), the partner's +1, and NPC area chances are unchanged.
   - (c) re-anchor the targets on the old unmatched measure (93 / 54 / 73 / 15 with the kit: the pairs still miss).
 - **The elite type's Melee** (8 below its fighting level) is the measure value that sets the elite alone. Say if the elite should be as good with the blade as with the blaster; then the elite alone measures about 58.
 - **Not built:** darts (item 6). **Backing off** is a reaction at the moment a Force user closes, not a free attempt every exchange.
+
+## Jared's ruling (7 Dec 2026)
+
+Jared accepts the rows as built, the pair rows included (Knight 49% against two regulars, 13% against two elites): pairs, especially elites, should be very hard for a standard Knight. The elite's melee stays as built (a little below its blaster skill); no darts for now. Published. The group-fight rule (foes fighting at once instead of as duels in a row) is logged for a later build.
