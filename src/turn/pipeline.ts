@@ -61,7 +61,7 @@ import { resolveTurn, type Resolution, type TurnDraft } from './resolve';
 import { resumeSkipChoice, summonsAnswerChoice, skipAheadChoice } from './skipAhead';
 import { choicesAfterTurn, outsideForceOpponents, sparStrikeChoices, withoutForceOnImmune } from './fightChoices';
 import { blockadeChoices } from './travel';
-import { missionChoices } from './missionTurn';
+import { missionChoices, padawanRequestChoices } from './missionTurn';
 import { escapeChoices } from './escape';
 import { holdChoices } from './holdFacts';
 import { selectWorldIdsToTell } from '../features/world/selectors';
@@ -825,6 +825,8 @@ export async function narrateTurn(deps: TurnDeps, session: Session, pending: Pen
   if (answer && !choices.some((c) => c.label === answer.label)) choices.unshift(answer);
   // A mission's own choices (m9-missions B3, B4, B5): the code's, first; while a fight or battle runs, its panel holds them.
   if (!inBattle && !state.combat.active) choices.unshift(...missionChoices(state).filter((c) => !choices.some((x) => x.label === c.label)));
+  // A Padawan's own requests at home (m9-padawan-solo, D-739), after the story's choices.
+  if (!inBattle && !state.combat.active) choices.push(...padawanRequestChoices(state).filter((c) => !choices.some((x) => x.label === c.label)));
   const skip = inBattle ? null : skipAheadChoice(state, choices);
   const skipNotes: string[] = fc.dropped ? [`fight over: ${fc.dropped} tactical choice(s) dropped (D-181)`] : [];
   if (hinted.length) skipNotes.push(`narrator's choice(s) offering a mission or a summons dropped (m9-release A4): ${hinted.map((c) => `"${c.label}"`).join(', ')}`);

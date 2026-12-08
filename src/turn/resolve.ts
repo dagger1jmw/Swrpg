@@ -31,7 +31,7 @@ import { selectPerformance, selectRust } from '../features/progression/selectors
 import { selectActionMatters, selectWorldAction } from '../features/world/selectors';
 import { resolveTraining, type TrainingCard, type TrainingRequest } from '../features/progression/selectors';
 import { DEFAULT_TRAINING_HOURS, expandChoice } from './expandChoice';
-import { dutyChoices, DUTY_WITHDRAWAL, pickChoice, wantsOut } from './dutyPolicy';
+import { dutyChoices, dutyFightBeat, pickChoice } from './dutyPolicy';
 import { postingReportMove } from '../features/duty/selectors';
 import { advanceTime } from '../state/advanceTime';
 import { advanceByRoutine } from '../state/advanceRoutine';
@@ -43,7 +43,7 @@ import { tryPlan } from './planning';
 import { resolveHoldTurn, type HoldTurn } from '../features/combat/selectors';
 import { carePlan } from './medicine';
 import { planTravel, runTravelBlockade, shipTrip, watchTravelBlockade, type TravelOutcome } from './travel';
-import { missionAfterTurn, missionEndLine, tryMissionStage } from './missionTurn';
+import { missionAfterTurn, missionEndLine, tryMissionStage, tryPadawanRequest } from './missionTurn';
 import type { GameEvent, Registry, ResolvedAction } from '../state/types';
 import { decideStakes, saysStrikeForReal } from '../features/combat/selectors';
 import { STRIKE_FOR_REAL } from '../data/allegiances';
@@ -340,9 +340,7 @@ const DUTY_AUTO_TURNS = 400;
 /** One duty turn by the duty player's policy (dutyPolicy.ts), or null when duty needs nothing. */
 function dutyStep(registry: Registry<GameState>, s: GameState): Resolution | null {
   if (s.combat.active) {
-    const a = s.combat.active;
-    const beat = DUTY_WITHDRAWAL.enabled && !a.session && wantsOut(a.duel as DuelState) ? { action: 'tactic', tactic: 'disengage' } : { action: a.session ? 'resolve' : 'continue' };
-    return resolveTurn(registry, s, null, { beat: beat as CombatActionInput });
+    return resolveTurn(registry, s, null, { beat: dutyFightBeat(s) as CombatActionInput });
   }
   if (s.battles.planning && !s.battles.ground) {
     const r = resolveTurn(registry, s, null, { battle: { ground: { act: 'begin' } } });
@@ -668,7 +666,8 @@ export function resolveTurn(registry: Registry<GameState>, initial: GameState, i
     // A typed self-inflicted hazard (m9-overnight 2B9; playtest 9b: "I jump down from the high gantry ... landing hard" rolled as "mission:
     // the approach") is a hazard roll with a possible wound, never the stage's approach; a stage choice picked from the list still is.
     const selfHazard = intent.risk !== undefined && !opts.mission && !NO_RISK_ACTIONS.includes(intent.actionType);
-    const stage = selfHazard ? null : tryMissionStage(registry, state, intent, opts.mission ?? null);
+    // The Padawan's own request (m9-padawan-solo, D-739): take a stage alone, a mission of their own, to be lent to a Jedi.
+    const stage = selfHazard ? null : (tryPadawanRequest(registry, state, opts.mission ?? null) ?? tryMissionStage(registry, state, intent, opts.mission ?? null));
     if (selfHazard && state.duty.mission) report.push('a hazard of the player’s own making: rolled as a hazard, not as the mission stage (m9-overnight 2B9)');
     if (stage) {
       state = stage.state;

@@ -23,7 +23,7 @@ import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../.
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
 import { ciTargetOf, FORCE_ACTION_ABILITY, forceShareText, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
-import { beatAfter, cannotDuel, cannotStandText, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
+import { beatAfter, cannotDuel, cannotStandText, currentTarget, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
 import { whipcordAttack, whipcordReady } from '../../engine/mandoKit';
 import { MOVE_KINDS, MOVE_VIA, type MoveKind, type MoveVia } from '../../data/bands.config';
@@ -61,7 +61,7 @@ import { selectCanBeat, selectCanPlan, selectDuelistBar, selectDuelTier, selectF
 import { fateIsLive, selectActiveFight, selectCombat, selectPlanReady } from './selectors';
 import { decideStakes, instructorsStopFor, selectHostilityBacked } from './stakes';
 import { selectEnemyFaction, selectTraitorAgainstPlayer } from '../npcs/selectors';
-import { selectAtHome, selectCompanionIds } from '../duty/selectors';
+import { callInTest, selectAtHome, selectCompanionIds } from '../duty/selectors';
 import { STAGE_RULES } from '../../data/missions.config';
 import { STRIKE_FOR_REAL } from '../../data/allegiances';
 import { EXCHANGE_SECONDS } from '../../data/combat.config';
@@ -1000,6 +1000,19 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           notes.push('truce offer declined: the fight goes on');
           active = { ...active, truceOffer: null };
         }
+        // The master called in last beat arrives (m9-padawan-solo, D-739): beside the player (+2, at most +4 in all) and holding half the
+        // foes still standing (the last of them), as a master on the mission holds half a fight stage's foes.
+        const extraEmit: GameEvent[] = [];
+        if (active.masterCall && !active.masterCall.arrived && !active.session) {
+          const standing = duel.opponents.filter((o) => !o.out);
+          const held = new Set(standing.slice(standing.length - Math.floor(standing.length / 2)).map((o) => o.id));
+          const was = duel.a.help?.value ?? 0;
+          const value = Math.min(STAGE_RULES.allyBonusMax, was + STAGE_RULES.allyBonus);
+          duel = { ...duel, a: { ...duel.a, help: { source: duel.a.help ? `${duel.a.help.source} and ${active.masterCall.name}` : `help from ${active.masterCall.name}`, value } }, opponents: duel.opponents.map((o) => (held.has(o.id) ? { ...o, out: true } : o)) };
+          if (held.has(currentTarget(duel)?.id ?? '')) duel = { ...duel, target: Math.max(0, duel.opponents.findIndex((o) => !o.out)) };
+          notes.push(`${active.masterCall.name} arrives and fights beside ${duel.a.name} (+${value} help)${held.size ? `, holding ${held.size} of the foes (${duel.opponents.filter((o) => held.has(o.id)).map((o) => o.name).join(', ')})` : ''}`);
+          active = { ...active, masterCall: { ...active.masterCall, arrived: true } };
+        }
         // A sparring session (D-168): by default the rest resolves in code with one narration; Play this bout plays the
         // current bout out with the normal beats (any tactical action does too); Stop ends the session.
         const session = active.session;
@@ -1138,7 +1151,16 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
             const c = conclude(slice, s, { ...active, duel }, 'lost', 'surrendered');
             return { slice: c.slice, emit: [...syncEmits(s, before, duel, active.meta), ...c.emit], notes: c.notes, rng: c.rng };
           }
-          if (t === 'disengage') {
+          if (t === 'callMaster') {
+            // A Padawan on work of their own calls the master in (m9-padawan-solo, D-739): the work counts as assisted; the master is
+            // there at the next beat. This beat the fight goes on.
+            const c = callInTest(s);
+            if (active.masterCall) return { reject: `${active.masterCall.name} is already called` };
+            if (!c.ok) return { reject: `no help in range: ${c.why}` };
+            active = { ...active, masterCall: { name: c.master, arrived: false } };
+            extraEmit.push({ type: 'missionMasterCalled', why: c.why });
+            notes.push(`${duel.a.name} calls ${c.master} in: ${c.why}; they will be here next beat`);
+          } else if (t === 'disengage') {
             // A contest that ends the fight as fled: d20 + Agility/10 (+ position) vs d20 + the opponent's skill/10.
             const dc = disengageContest(duel);
             const u = dc.mine;
@@ -1233,7 +1255,7 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
           narrated = beat !== null && isNarratedBeat(beat as BeatReason);
         }
         const settled = settle({ ...slice, active }, s, active, before, duel, beat, narrated, notes);
-        return { slice: settled.slice, emit: settled.emit, notes: settled.notes, rng: settled.rng };
+        return { slice: settled.slice, emit: [...extraEmit, ...settled.emit], notes: settled.notes, rng: settled.rng };
       },
     },
     /**

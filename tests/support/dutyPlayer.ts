@@ -8,7 +8,7 @@ import { REGISTRY } from '../../src/state/registry';
 import type { GameState } from '../../src/state/gameState';
 import { expandChoice } from '../../src/turn/expandChoice';
 import { resolveTurn, type Resolution } from '../../src/turn/resolve';
-import { dutyChoices, DUTY_WITHDRAWAL, pickChoice, wantsOut } from '../../src/turn/dutyPolicy';
+import { dutyChoices, dutyFightBeat, DUTY_WITHDRAWAL, pickChoice } from '../../src/turn/dutyPolicy';
 
 export { dutyChoices, dutyNeedsPlayer, DUTY_WITHDRAWAL, pickChoice, wantsOut } from '../../src/turn/dutyPolicy';
 
@@ -17,8 +17,10 @@ export const dutyWithdrawals = { tried: 0, away: 0 };
 
 function fightTurn(s: GameState): Resolution {
   const a = s.combat.active!;
+  const beat = dutyFightBeat(s);
   if (!DUTY_WITHDRAWAL.enabled || a.session) return resolveTurn(REGISTRY, s, null, { beat: { action: 'resolve' } as never });
-  if (!wantsOut(a.duel as never)) return resolveTurn(REGISTRY, s, null, { beat: { action: 'continue' } as never });
+  // The master called in to a Padawan's work of their own (m9-padawan-solo, D-739) before breaking off.
+  if (beat.tactic !== 'disengage') return resolveTurn(REGISTRY, s, null, { beat: beat as never });
   dutyWithdrawals.tried += 1;
   const r = resolveTurn(REGISTRY, s, null, { beat: { action: 'tactic', tactic: 'disengage' } as never });
   if (r.state.combat.active === null && r.state.combat.last?.reason === 'disengaged') dutyWithdrawals.away += 1;

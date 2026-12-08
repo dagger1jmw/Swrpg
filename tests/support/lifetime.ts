@@ -21,6 +21,8 @@ import { selectCapacities, selectE, selectForceBoost, selectLevelExact, selectPe
 import type { Priority } from '../../src/features/routines/selectors';
 import { advanceByRoutine, nextWakeAbs, type DayLog } from '../../src/state/advanceRoutine';
 import { dutyNeedsPlayer, dutyWithdrawals, playDutyTurn } from './dutyPlayer';
+import { selectTrust } from '../../src/features/duty/selectors';
+import { emptyPadawanWork } from '../../src/features/duty/duty';
 import { applyEvents } from '../../src/state/applyEvents';
 import type { GameState } from '../../src/state/gameState';
 import { REGISTRY } from '../../src/state/registry';
@@ -263,7 +265,14 @@ export const missionStats = {
   bouts: { harness: { bouts: 0, long: 0, ramped: 0 }, duty: { bouts: 0, long: 0, ramped: 0 } },
   /** m9-tune2 item 5: the duty player's withdrawals (tried, got away): the duty player's own counter. */
   withdrawals: dutyWithdrawals,
+  /**
+   * m9-padawan-solo (D-739): by whole age, the days as a Padawan or apprentice, the work of their own (role, solo, detached: alone,
+   * assisted, failed), the master's trust at the year's start, and the best form then (the ability).
+   */
+  padawan: { days: {} as Record<number, number>, work: {} as Record<number, Record<string, [number, number, number]>>, trust: {} as Record<number, number>, form: {} as Record<number, number> },
 };
+/** LIFE_MASTER=off: the missions-on life keeps the stub master, as before m9-padawan-solo (a named master on missions is the game's). */
+const LIFE_MASTER = process.env['LIFE_MASTER'] !== 'off';
 
 /** m9-tune2 item 7: counts a fightResolved's bouts (a bout's exchange numbers restart at 1) and its long and ramped exchanges. */
 export function tallyBouts(where: 'harness' | 'duty', exchanges: readonly { gap: number; n?: number; adv?: number; skillId: string }[]): void {
@@ -286,7 +295,7 @@ export function tallyBouts(where: 'harness' | 'duty', exchanges: readonly { gap:
 
 /** Zeroes the missions-on counts before a life (the lifegap jobs). */
 export function resetMissionStats(): void {
-  Object.assign(missionStats, { missions: 0, success: 0, failure: 0, cutShort: 0, missionDays: 0, turns: 0, types: {}, dutyDays: 0, dutyFormXp: 0, routineHours: 0, routineFormXp: 0, dutyXpBy: {}, routineFormXpBy: {}, dutyTrainedHours: 0, dutyFights: 0, postedDays: 0, stabilized: 0, cared: 0, bouts: { harness: { bouts: 0, long: 0, ramped: 0 }, duty: { bouts: 0, long: 0, ramped: 0 } } });
+  Object.assign(missionStats, { missions: 0, success: 0, failure: 0, cutShort: 0, missionDays: 0, turns: 0, types: {}, dutyDays: 0, dutyFormXp: 0, routineHours: 0, routineFormXp: 0, dutyXpBy: {}, routineFormXpBy: {}, dutyTrainedHours: 0, dutyFights: 0, postedDays: 0, stabilized: 0, cared: 0, bouts: { harness: { bouts: 0, long: 0, ramped: 0 }, duty: { bouts: 0, long: 0, ramped: 0 } }, padawan: { days: {}, work: {}, trust: {}, form: {} } });
   Object.assign(dutyWithdrawals, { tried: 0, away: 0 });
 }
 
@@ -702,7 +711,29 @@ function runLife(p: LifeProfile, years: number, opts: LifetimeOpts): LifeResult 
     // Rank ages (D-131 rankSet; ranks are story-granted from M7).
     {
       const want = rankFor(p, age);
-      if (s.ranks.rank !== want) s = setRoutine(p, applyEvents(REGISTRY, s, [{ type: 'rankSet', rank: want }], { source: 'engine' }).state, want);
+      if (s.ranks.rank !== want) {
+        s = setRoutine(p, applyEvents(REGISTRY, s, [{ type: 'rankSet', rank: want }], { source: 'engine' }).state, want);
+        // A named master for the Padawan years with missions on (m9-padawan-solo, D-739): on the master's missions as in play (the
+        // party's help, half a fight's foes), with the trust the work of their own reads. The routine's sessions keep the stub master.
+        if (MISSIONS_ON && LIFE_MASTER && (want === 'padawan' || want === 'apprentice')) {
+          const sith = want === 'apprentice';
+          const name = sith ? 'Lord Varn Kesh' : 'Master Ilsa Varn';
+          const intro = applyEvents(REGISTRY, s, [{ type: 'npcIntroduced', name, species: 'human', faction: sith ? 'sith' : 'jediOrder', role: sith ? 'sithLord' : 'jediMaster', ageApprox: 48, description: 'the master of the measured life' }, { type: 'masterSet', npcRef: name }], { source: 'engine' });
+          if (intro.rejected.length) throw new Error(`life master refused: ${intro.rejected[0]!.reason}`);
+          s = intro.state;
+        }
+      }
+    }
+    // m9-padawan-solo (D-739): the Padawan years by whole age, the trust at each year's start, the ability then.
+    if (MISSIONS_ON && rowOf(age) === 'padawan') {
+      const a = Math.floor(age);
+      const pd = missionStats.padawan;
+      if (pd.days[a] === undefined) {
+        const t = selectTrust(s);
+        if (t) pd.trust[a] = t.value;
+        pd.form[a] = Math.max(0, ...FORM_IDS.filter((f) => f !== 'jarKai').map((f) => selectPerformance(s, f)));
+      }
+      pd.days[a] = (pd.days[a] ?? 0) + 1;
     }
     // Where the life is today (D-445: the Temple, Dagobah, the field). With missions on (A15), duty decides where the life is while
     // a mission or a posting holds it.
@@ -714,6 +745,7 @@ function runLife(p: LifeProfile, years: number, opts: LifetimeOpts): LifeResult 
       const x0 = formXp(s);
       const skills0 = s.progression.skills;
       const wounds0 = new Set(s.health.wounds.map((w) => w.id));
+      const work0 = s.duty.padawanWork ?? emptyPadawanWork();
       // m9-tune2 item 5: a fight now takes a turn a beat (the duty player withdraws when hurt and losing), so the bound is wider.
       for (let k = 0; k < 600 && dutyNeedsPlayer(s); k++) {
         const m = s.duty.mission;
@@ -755,6 +787,19 @@ function runLife(p: LifeProfile, years: number, opts: LifetimeOpts): LifeResult 
       }
       missionStats.dutyDays += s.clock.now.day - d0;
       missionStats.dutyFormXp += formXp(s) - x0;
+      {
+        // The work of their own done in this block (D-739), at the age it began.
+        const w1 = s.duty.padawanWork ?? emptyPadawanWork();
+        const a = Math.floor(age);
+        for (const k of ['role', 'solo', 'detached'] as const) {
+          const d: [number, number, number] = [w1[k].alone - work0[k].alone, w1[k].assisted - work0[k].assisted, w1[k].failed - work0[k].failed];
+          if (d.some((x) => x !== 0)) {
+            const row = (missionStats.padawan.work[a] ??= {});
+            const was = row[k] ?? [0, 0, 0];
+            row[k] = [was[0] + d[0], was[1] + d[1], was[2] + d[2]];
+          }
+        }
+      }
       for (const [k, v] of Object.entries(s.progression.skills)) {
         const d = v.xp - (skills0[k]?.xp ?? 0);
         if (d > 0) missionStats.dutyXpBy[k] = (missionStats.dutyXpBy[k] ?? 0) + d;

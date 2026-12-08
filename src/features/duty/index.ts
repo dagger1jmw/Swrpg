@@ -12,8 +12,16 @@ import { nextFloat } from '../../engine/rng';
 import type { GameState } from '../../state/gameState';
 import type { FeatureModule, GameEvent, InitCtx } from '../../state/types';
 import { selectWounds } from '../health/selectors';
+import { selectNpcLevels as selectNpcLevelsFor } from '../npcs/selectors';
+import { FORM_IDS } from '../../data/skills';
 import { resolveLocationRef, selectLocationChain } from '../locations/selectors';
-import { dutySliceSchema, emptyRecord, missionCommandSchema, missionSchema, postingSchema, type DutySlice, type Mission, type MissionCommand } from './duty';
+import { dutySliceSchema, emptyPadawanWork, emptyRecord, missionCommandSchema, missionSchema, postingSchema, type DutySlice, type Mission, type MissionCommand } from './duty';
+import { aloneStanding, lendTest, selectTrust, soloTest, workRecorded, type WorkKind } from './padawanSolo';
+import { MASTER_NAMES } from '../../data/padawanPath.config';
+import { SOLO } from '../../data/padawanSolo.config';
+import { DETACH, TRUST } from '../../data/padawanSolo.config';
+import type { RngState } from '../../engine/rng';
+const SITH_CALL_STANDING = TRUST.sithCallStanding;
 import { selectJediCommandLine, selectYoungPadawan } from '../battles/selectors';
 import { selectAtHome, selectAtPlace, selectCurrentWorld, selectHomeBase } from './home';
 import { buildMission, fitWorldToType, worldOpen, frontRunning, migrateDutyV2, missionBase, pickMissionType, pickWorld, postingEligible, postingFor, stageFromDef, stageNeedsPlayer } from './missions';
@@ -38,7 +46,9 @@ function canBeAssigned(s: GameState): boolean {
 /** A mission's end in the record and the history (B9): counts, standing, the history line. */
 function recorded(slice: DutySlice, m: Mission, outcome: string, day: number, chained = false): Pick<DutySlice, 'record' | 'history'> {
   const r = slice.record;
-  const delta = outcome === 'success' ? MISSION_STANDING.success : outcome === 'failure' ? MISSION_STANDING.failure : MISSION_STANDING.cutShort;
+  // Work done alone grows standing more (m9-padawan-solo, D-739): a solo mission done without calling the master in.
+  const alone = outcome === 'success' && m.work?.kind === 'solo' && !m.work.calledIn ? aloneStanding('solo') : 0;
+  const delta = (outcome === 'success' ? MISSION_STANDING.success : outcome === 'failure' ? MISSION_STANDING.failure : MISSION_STANDING.cutShort) + alone;
   const record = {
     missions: r.missions + 1,
     successes: r.successes + (outcome === 'success' ? 1 : 0),
@@ -60,6 +70,34 @@ function missionThreadClosed(s: GameState, title: string, outcome: string, note:
   const open = selectOpenThreads(s).filter((t) => t.title === title);
   // The thread says what the Mission card says (m9-playtest8 item 8): a mission cut short is cut short on its thread too.
   return open.map((t) => ({ type: 'missionThreadClosed', threadRef: t.id, outcome: outcome === 'success' ? 'resolved' : outcome === 'cutShort' ? 'cutShort' : 'failed', note: note.slice(0, 200) }));
+}
+
+/**
+ * A Padawan's own mission ended (m9-padawan-solo, D-739): a solo mission or a detachment goes on the record (alone, assisted or failed;
+ * a capture and a serious failure on top); a detachment leaves the lead's form familiar and the lead on People. Cut short: nothing.
+ */
+function missionWork(slice: DutySlice, s: GameState, m: Mission, outcome: string, day: number): { work?: DutySlice['padawanWork']; emit: GameEvent[]; notes: string[] } {
+  if (!m.work || outcome === 'cutShort') return { emit: [], notes: [] };
+  const kind: WorkKind = m.work.kind;
+  const captured = s.world.captivity !== null;
+  const how = outcome === 'success' ? (m.work.calledIn ? 'assisted' : 'alone') : 'failed';
+  let work = workRecorded(slice.padawanWork, kind, how, day, { captured, serious: outcome === 'failure' && captured });
+  const emit: GameEvent[] = [];
+  const notes = [`${kind === 'solo' ? 'solo mission' : 'detachment'} on the record: ${how}${captured ? ' (captured)' : ''}`];
+  const lead = m.work.leadId ? s.npcs.byId[m.work.leadId] : undefined;
+  if (kind === 'detached' && lead) {
+    work = { ...work, lentTo: [...work.lentTo.filter((x) => x !== lead.name), lead.name].slice(-12) };
+    const form = leadForm(s, lead.id);
+    if (form) emit.push({ type: 'familiarityRecorded', npcRef: lead.id, knowsYou: {}, youKnow: { [form]: DETACH.familiarity } });
+  }
+  if (how === 'failed' && captured) notes.push('a serious failure: your master summons you back to the Temple when you are free');
+  return { work, emit, notes };
+}
+
+/** The lead's best form (a detachment makes it familiar), or null. */
+function leadForm(s: GameState, id: string): string | null {
+  const lv = s.npcs.byId[id]?.gen ? Object.entries(selectNpcLevelsFor(s, id)).filter(([k]) => FORM_IDS.includes(k) && k !== 'jarKai').sort((a, b) => b[1] - a[1])[0] : undefined;
+  return lv && lv[1] > 0 ? lv[0] : null;
 }
 
 /** A stage's world (a travel stage) or the mission's target: where the stage is decided. */
@@ -90,6 +128,71 @@ function joinedMission(s: GameState, m: Mission, masterId: string): Mission {
   return { ...rest, type: type.id, title: `${mission.title} (with your master)`.slice(0, 80), objective: mission.objective, stages, current: done, phase: 'onSite', leftHome: true, deadlineDay: null, party: { ...m.party, masterId }, ...(mission.role ? { role: mission.role } : {}) };
 }
 
+/**
+ * A Padawan's assignment shaped by the master's trust (m9-padawan-solo, D-739): a granted request first (a mission of their own, of a
+ * type they can take alone; lent to the named Jedi), else a true solo mission at SOLO.chance when every test holds, else a detachment
+ * to another Jedi at DETACH.chance when the master agrees. Otherwise the master's own mission, unchanged.
+ */
+function shapeForPadawan(s: GameState, m: Mission, rng0: RngState, base: { name: string; planet: string | null }): { mission: Mission; emit: GameEvent[]; rng: RngState; how: string | null } {
+  let rng = rng0;
+  const trust = selectTrust(s);
+  if (!trust || m.party.masterId !== trust.masterId || m.joins) return { mission: m, emit: [], rng, how: null };
+  const w = s.duty.padawanWork;
+  const req = w?.request ?? null;
+  const solo = (x: Mission): Mission => ({ ...x, title: `${x.title} (your own)`.slice(0, 80), party: { ...x.party, masterId: null }, work: { kind: 'solo', masterId: trust.masterId, leadId: null, calledIn: false } });
+  if (req?.kind === 'solo') {
+    if (soloTest(s, m).ok) return { mission: solo(m), emit: [], rng, how: 'a mission of your own (granted)' };
+    // A type the Padawan can take alone, on the same world (the request was granted on trust; the type comes from the ability).
+    for (const t of SOLO.types) {
+      const b = buildMission(s, { type: MISSION_TYPES[t]!, world: m.targetWorld, base, id: m.id, here: null }, rng);
+      if (soloTest(s, b.mission).ok) return { mission: solo(b.mission), emit: [], rng: b.rng, how: 'a mission of your own (granted)' };
+    }
+    return { mission: m, emit: [], rng, how: null };
+  }
+  let u: number;
+  [u, rng] = nextFloat(rng);
+  if (!req && u < SOLO.chance && soloTest(s, m).ok) return { mission: solo(m), emit: [], rng, how: 'a mission of your own' };
+  [u, rng] = nextFloat(rng);
+  if ((req?.kind === 'lend' || u < DETACH.chance) && lendTest(s).ok) {
+    const lead = pickLead(s, trust.masterId, req?.npcId ?? null, rng);
+    rng = lead.rng;
+    if (lead.name) {
+      const work = { kind: 'detached' as const, masterId: trust.masterId, leadId: lead.id, leadName: lead.name, calledIn: false };
+      return { mission: { ...m, title: `${m.title} (with ${lead.name})`.slice(0, 80), party: { ...m.party, masterId: lead.id }, work }, emit: lead.introduce, rng, how: `lent to ${lead.name}` };
+    }
+  }
+  return { mission: m, emit: [], rng, how: null };
+}
+
+/** The Jedi a Padawan is lent to: the one asked for, else a known Knight or Master of the side (half the time), else a new one (Jedi only). */
+function pickLead(s: GameState, masterId: string, wanted: string | null, rng0: RngState): { id: string | null; name: string | null; introduce: GameEvent[]; rng: RngState } {
+  let rng = rng0;
+  const master = s.npcs.byId[masterId];
+  const sith = s.character.path === 'sith';
+  const roles = sith ? ['sithLord'] : ['jediKnight', 'jediMaster'];
+  const ok = (n: GameState['npcs']['byId'][string]): boolean => n.status === 'active' && n.id !== masterId && roles.includes(n.role) && !n.whereabouts && (!master || n.factionId === master.factionId);
+  const w = wanted ? s.npcs.byId[wanted] : undefined;
+  if (w && ok(w)) return { id: w.id, name: w.name, introduce: [], rng };
+  const known = Object.values(s.npcs.byId).filter(ok);
+  let u: number;
+  [u, rng] = nextFloat(rng);
+  if (known.length && (u < 0.5 || sith)) {
+    [u, rng] = nextFloat(rng);
+    const k = known[Math.min(known.length - 1, Math.floor(u * known.length))]!;
+    return { id: k.id, name: k.name, introduce: [], rng };
+  }
+  if (sith) return { id: null, name: null, introduce: [], rng };
+  const used = new Set(Object.values(s.npcs.byId).map((n) => n.name));
+  const free = MASTER_NAMES.filter((n) => !used.has(n));
+  if (!free.length) return { id: null, name: null, introduce: [], rng };
+  [u, rng] = nextFloat(rng);
+  const name = free[Math.min(free.length - 1, Math.floor(u * free.length))]!;
+  const role = /^Master /.test(name) ? 'jediMaster' : 'jediKnight';
+  [u, rng] = nextFloat(rng);
+  const age = Math.round((role === 'jediMaster' ? 45 : 30) + u * 20);
+  return { id: null, name, introduce: [{ type: 'npcIntroduced', name, species: 'human', faction: master?.factionId ?? 'jediOrder', role, ageApprox: age, description: `a Jedi ${role === 'jediMaster' ? 'Master' : 'Knight'} who asked for a Padawan's help on a mission` }], rng };
+}
+
 export const dutyFeature: FeatureModule<DutySlice, GameState> = {
   id: 'duty',
   version: 2,
@@ -107,8 +210,17 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
       handle: (slice, e, ctx): R => {
         if (slice.status === 'mission') return { reject: 'already on a mission' };
         const day = ctx.state.clock.now.day;
-        const m = e['mission'] as Mission;
-        return { slice: { ...slice, status: 'mission', since: day, mission: m, seq: slice.seq + 1, proposal: null, log: logged(slice, day, `assigned: ${short(m)}`) }, notes: [`mission assigned: ${short(m)}`] };
+        let m = e['mission'] as Mission;
+        // A lead introduced with the assignment (D-739) is found by name.
+        if (m.work?.kind === 'detached' && !m.work.leadId && m.work.leadName) {
+          const lead = Object.values(ctx.state.npcs.byId).find((n) => n.name === m.work!.leadName);
+          if (!lead) return { reject: `the lead ${m.work.leadName} is not known` };
+          m = { ...m, work: { ...m.work, leadId: lead.id }, party: { ...m.party, masterId: lead.id } };
+        }
+        // A request the master granted is used by the assignment it shaped (m9-padawan-solo, D-739).
+        const pw = slice.padawanWork && m.work && slice.padawanWork.request ? { padawanWork: { ...slice.padawanWork, request: null } } : {};
+        const how = m.work?.kind === 'solo' ? ' (a mission of your own)' : m.work?.kind === 'detached' ? ' (lent to another Jedi)' : '';
+        return { slice: { ...slice, ...pw, status: 'mission', since: day, mission: m, seq: slice.seq + 1, proposal: null, log: logged(slice, day, `assigned: ${short(m)}${how}`) }, notes: [`mission assigned: ${short(m)}${how}`] };
       },
     },
     /** Engine only: the character has reached the target world (outbound) or a travel stage's world (B4). */
@@ -220,22 +332,37 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         if (!m || m.phase !== 'onSite' || m.outcome !== null) return { reject: 'no stage on site' };
         const st = m.stages[m.current]!;
         const day = ctx.state.clock.now.day;
+        // A delegated role (m9-padawan-solo, D-739): its stage (or the complication stage it brought) is the Padawan's alone.
+        const d = m.delegated ?? null;
+        const onRole = d !== null && d.stage === m.current;
         if (e['success'] === true) {
           const counted = withStage(m, m.current, { progress: st.progress + 1, fightId: null, battleFrom: null });
           // An attached Jedi's charge ends with its stage (m9-jedi-command2).
           const next0 = st.progress + 1 >= st.need ? advanced(counted) : counted;
-          const next = st.progress + 1 >= st.need && next0.role?.charge?.stageId === st.id ? { ...next0, role: { ...next0.role, charge: null } } : next0;
-          const what = next.outcome === 'success' ? `${st.label}: done; the work is done` : st.progress + 1 >= st.need ? `${st.label}: done` : `${st.label}: progress ${st.progress + 1} of ${st.need}`;
+          const next1 = st.progress + 1 >= st.need && next0.role?.charge?.stageId === st.id ? { ...next0, role: { ...next0.role, charge: null } } : next0;
+          const what = next1.outcome === 'success' ? `${st.label}: done; the work is done` : st.progress + 1 >= st.need ? `${st.label}: done` : `${st.label}: progress ${st.progress + 1} of ${st.need}`;
+          if (onRole && st.progress + 1 >= st.need) {
+            const how = d.calledIn ? 'assisted' : 'alone';
+            const extra = how === 'alone' ? aloneStanding('role') : 0;
+            const record = extra ? { ...slice.record, standing: Math.min(MISSION_STANDING.max, slice.record.standing + extra) } : slice.record;
+            return { slice: { ...slice, record, mission: { ...next1, delegated: null }, padawanWork: workRecorded(slice.padawanWork, 'role', how, day), log: logged(slice, day, `${what} (your role: ${how === 'alone' ? 'done alone' : 'done with your master called in'})`) }, notes: [what, `delegated role on the record: ${how}`] };
+          }
+          const next = d && d.extra === m.current && st.progress + 1 >= st.need ? { ...next1, delegated: { ...d, extra: null } } : next1;
           return { slice: { ...slice, mission: next, log: logged(slice, day, what) }, notes: [what] };
         }
+        // A delegated role lost (the stage closed failed, or the mission failed on it): on the record; captured or the mission lost is serious.
+        const roleLost = d !== null && (d.stage === m.current || d.extra === m.current) && (e['failMission'] === true || e['close'] === true);
+        const captured = ctx.state.world.captivity !== null;
+        const roleWork = roleLost ? { padawanWork: workRecorded(slice.padawanWork, 'role', 'failed', day, { captured, serious: e['failMission'] === true }) } : {};
+        const roleNote = roleLost ? [`delegated role on the record: failed${captured ? ' (captured)' : e['failMission'] === true ? ' (the objective lost)' : ''}`] : [];
         const comp = String(e['complication'] ?? 'things go wrong');
         // The stage went wrong: the officer takes an attached Jedi's charge back (m9-jedi-command2).
         const back = m.role?.charge?.stageId === st.id ? `the stage went wrong (${comp})`.slice(0, 160) : null;
         const backNote = back ? [`${m.role!.officer ?? 'the officer'} takes your charge back: ${back}`] : [];
         if (back) m = { ...m, role: { ...m.role!, charge: null, takenBack: { stageId: st.id, why: back } } };
         if (e['failMission'] === true) {
-          const failed = withStage({ ...m, complications: [...m.complications, comp].slice(-12), outcome: 'failure', phase: 'return' }, m.current, { status: 'failed', fightId: null, battleFrom: null });
-          return { slice: { ...slice, mission: failed, log: logged(slice, day, `${short(m)} failed: ${comp}`) }, notes: [`the mission has failed: ${comp}`] };
+          const failed = withStage({ ...m, complications: [...m.complications, comp].slice(-12), outcome: 'failure', phase: 'return', ...(roleLost ? { delegated: null } : {}) }, m.current, { status: 'failed', fightId: null, battleFrom: null });
+          return { slice: { ...slice, ...roleWork, mission: failed, log: logged(slice, day, `${short(m)} failed: ${comp}`) }, notes: [`the mission has failed: ${comp}`, ...roleNote] };
         }
         // A stage that cannot be tried again (m9-playtest5 item 7: a battle lost, or one the character stood down from, "the battle went
         // on without you"): it closes as failed and the mission moves on; past the last stage the mission has failed.
@@ -244,7 +371,7 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
           const last = m.current + 1 >= m.stages.length;
           const moved: Mission = last ? { ...closed, outcome: 'failure', phase: 'return' } : withStage({ ...closed, current: m.current + 1 }, m.current + 1, { status: 'active' });
           const what = last ? `${st.label}: closed (${comp}); the mission has failed` : `${st.label}: closed (${comp}); on to ${moved.stages[moved.current]!.label}`;
-          return { slice: { ...slice, mission: moved, log: logged(slice, day, what) }, notes: [what, ...backNote] };
+          return { slice: { ...slice, ...roleWork, mission: roleLost ? { ...moved, delegated: null } : moved, log: logged(slice, day, what) }, notes: [what, ...backNote, ...roleNote] };
         }
         let next: Mission = withStage({ ...m, complications: [...m.complications, comp].slice(-12) }, m.current, { harder: st.harder + 1, fightId: null, battleFrom: null });
         if (e['insert'] === true && next.stages.length < 12) {
@@ -253,6 +380,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
           stages.splice(m.current, 0, { ...extra, status: 'active' });
           stages[m.current + 1] = { ...stages[m.current + 1]!, status: 'pending' };
           next = { ...next, stages };
+          // The role's failure brought the complication: the Padawan plays it alone too, and the role's stage moves one on.
+          if (onRole) next = { ...next, delegated: { ...d, stage: d.stage + 1, extra: m.current } };
         }
         return { slice: { ...slice, mission: next, log: logged(slice, day, `complication: ${comp}`) }, notes: [`complication: ${comp}`, ...backNote] };
       },
@@ -280,7 +409,8 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const what = `${short(m)} ended: ${outcome} (${String(e['how'])})`;
         // A home day only after a mission taken up (m9-playtest6 item 7): never after one given to someone else unstarted.
         const taken = m.leftHome || m.setOut === true || m.phase !== 'outbound';
-        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: taken ? day + 1 : null, ...recorded(slice, m, outcome, day), log: logged(slice, day, what) }, notes: [what], emit: missionThreadClosed(ctx.state, m.threadTitle, outcome, what) };
+        const w = missionWork(slice, ctx.state, m, outcome, day);
+        return { slice: { ...slice, status: 'home', since: day, mission: null, homeDay: taken ? day + 1 : null, ...recorded(slice, m, outcome, day), ...(w.work ? { padawanWork: w.work } : {}), log: logged(slice, day, what) }, notes: [what, ...w.notes], emit: [...missionThreadClosed(ctx.state, m.threadTitle, outcome, what), ...w.emit] };
       },
     },
     /** Engine only (B6): the Council's best sent straight on: the mission done is recorded and the next one begins where they are. */
@@ -296,7 +426,64 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
         const what = `${short(m)} done; sent straight on (${how}): ${short(next)}`;
         // A follow-up goes on with the same thread; another front or a recall closes the old one (m9-playtest5 item 13).
         const close = next.threadTitle !== m.threadTitle ? missionThreadClosed(ctx.state, m.threadTitle, m.outcome ?? 'success', what) : [];
-        return { slice: { ...slice, mission: next, since: day, seq: slice.seq + 1, ...recorded(slice, m, m.outcome ?? 'success', day, true), log: logged(slice, day, what) }, notes: [what], emit: close };
+        const w = missionWork(slice, ctx.state, m, m.outcome ?? 'success', day);
+        return { slice: { ...slice, mission: next, since: day, seq: slice.seq + 1, ...recorded(slice, m, m.outcome ?? 'success', day, true), ...(w.work ? { padawanWork: w.work } : {}), log: logged(slice, day, what) }, notes: [what, ...w.notes], emit: [...close, ...w.emit] };
+      },
+    },
+    /**
+     * Engine only (m9-padawan-solo, D-739): the master's decision for the current stage of their own mission: handed to the Padawan
+     * as a delegated role (by the master's choice or the Padawan's request, granted), or kept. Decided once a stage.
+     */
+    missionDelegation: {
+      schema: z.object({ type: z.literal('missionDelegation'), delegate: z.boolean(), by: z.enum(['master', 'request']), what: z.string().max(80), why: z.string().max(160) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const m = slice.mission;
+        if (slice.status !== 'mission' || !m || m.phase !== 'onSite' || m.outcome !== null) return { reject: 'no stage on site' };
+        const day = ctx.state.clock.now.day;
+        const by = e['by'] as 'master' | 'request';
+        const asked = by === 'request' ? { asked: m.current } : {};
+        if (e['delegate'] !== true) {
+          const refused = by === 'request' ? { padawanWork: { ...(slice.padawanWork ?? emptyPadawanWork()), refusedDay: day } } : {};
+          return { slice: { ...slice, ...refused, mission: { ...m, considered: m.current, ...asked } }, notes: by === 'request' ? [`request refused: ${String(e['why'])}`] : [] };
+        }
+        const what = String(e['what']);
+        const st = m.stages[m.current]!;
+        const line = `your master hands you ${what} (${st.label}): you take it alone`;
+        return { slice: { ...slice, mission: { ...m, considered: m.current, ...asked, delegated: { stage: m.current, extra: null, calledIn: false, by, what } }, log: logged(slice, day, line) }, notes: [line] };
+      },
+    },
+    /**
+     * Engine only (D-739): the master called in to a delegated role or a solo mission in range: the work counts as assisted from now on.
+     * A Sith apprentice's call costs standing with the master.
+     */
+    missionMasterCalled: {
+      schema: z.object({ type: z.literal('missionMasterCalled'), why: z.string().max(160) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const m = slice.mission;
+        if (slice.status !== 'mission' || !m) return { reject: 'not on a mission' };
+        const day = ctx.state.clock.now.day;
+        let next: Mission;
+        if (m.work && m.work.kind === 'solo' && !m.work.calledIn) next = { ...m, work: { ...m.work, calledIn: true }, party: { ...m.party, masterId: m.work.masterId } };
+        else if (m.delegated && !m.delegated.calledIn) next = { ...m, delegated: { ...m.delegated, calledIn: true } };
+        else return { reject: 'no work apart from the master to call them in to' };
+        const line = `your master is called in: ${String(e['why'])}`;
+        const emit: GameEvent[] = ctx.state.character.path === 'sith' ? [{ type: 'orderStandingLost', cause: 'called your master for help', points: SITH_CALL_STANDING }] : [];
+        return { slice: { ...slice, mission: next, log: logged(slice, day, line) }, notes: [line], emit };
+      },
+    },
+    /** Engine only (D-739): the master's answer to the Padawan's request for a mission of their own, or to be lent to a named Jedi. */
+    padawanRequestAnswered: {
+      schema: z.object({ type: z.literal('padawanRequestAnswered'), kind: z.enum(['solo', 'lend']), granted: z.boolean(), npcId: z.string().nullable(), why: z.string().max(160) }),
+      sources: ['engine'],
+      handle: (slice, e, ctx): R => {
+        const day = ctx.state.clock.now.day;
+        const w = slice.padawanWork ?? emptyPadawanWork();
+        const kind = e['kind'] as 'solo' | 'lend';
+        const line = `${kind === 'solo' ? 'asked for a mission of your own' : 'asked to be lent to another Jedi'}: ${e['granted'] === true ? 'granted' : 'refused'} (${String(e['why'])})`;
+        const padawanWork = e['granted'] === true ? { ...w, request: { kind, npcId: (e['npcId'] as string | null) ?? null, day } } : { ...w, refusedDay: day };
+        return { slice: { ...slice, padawanWork, log: logged(slice, day, line) }, notes: [line] };
       },
     },
     /** Engine only: an assignment came up but a wound held it back (the injury check). */
@@ -672,12 +859,15 @@ export const dutyFeature: FeatureModule<DutySlice, GameState> = {
     const fitted = fitWorldToType(sx, pickMissionType(sx, u), pickWorld(sx, base, w), w);
     const type = fitted.type;
     const world = fitted.world;
-    const built = buildMission(sx, { type, world, base, id: `m${next.seq + 1}`, here: selectCurrentWorld(sx) }, rng);
+    const built0 = buildMission(sx, { type, world, base, id: `m${next.seq + 1}`, here: selectCurrentWorld(sx) }, rng);
+    // A Padawan's assignment shaped by the master's trust (D-739): a mission of their own, or lent to another Jedi.
+    const built = shapeForPadawan(sx, built0.mission, built0.rng, base);
     rng = built.rng;
     const m = built.mission;
+    emit.push(...built.emit);
     const stakes = s.character.path === 'jedi' ? 'The assignment the Order has given you.' : s.character.path === 'sith' ? 'The task your superiors have set you.' : 'The assignment your command has given you.';
     emit.push({ type: 'threadOpened', title: m.threadTitle, stakes, entityRefs: [] }, { type: 'missionAssigned', mission: m });
-    notices.push(`Duty: a mission assignment, ${short(m)}${hands ? ` (all hands: ${hands})` : ''}.`);
+    notices.push(`Duty: a mission assignment, ${short(m)}${built.how ? ` (${built.how})` : ''}${hands ? ` (all hands: ${hands})` : ''}.`);
     return { slice: next, rng, emit, notices, interrupt: `A mission assignment: ${short(m)}` };
   },
   selectors: { line: selectDutyLine, fitness: selectFitnessLine },

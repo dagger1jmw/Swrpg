@@ -33,7 +33,7 @@ import { selectCurrentLocationId, selectLocationChain, selectLocations } from '.
 import { selectArc, selectChapters, selectCurrentChapter, selectFacts, selectOpenReview, selectPlayerPins } from '../features/memory/selectors';
 import { selectNpcAge, selectNpcGen, selectNpcPronouns, selectNpcs } from '../features/npcs/selectors';
 import { ROLE_ARCHETYPES } from '../data/npcGen.config';
-import { selectCompanionIds } from '../features/duty/selectors';
+import { selectCompanionIds, selectPadawanWork, selectTrustWords, workWords } from '../features/duty/selectors';
 import { selectPacingLevel, selectPresentNpcIds } from '../features/pacing/selectors';
 import { selectRelationship, selectRelationshipLabel } from '../features/relationships/selectors';
 import { selectOpenThreads, selectThreads } from '../features/threads/selectors';
@@ -417,6 +417,9 @@ function character(p: SidePanelProps): HTMLElement[] {
       ageing.bodyAge > PRIME_H ? kv('Body', `${ageing.bodyAge - PRIME_H < JUST_PAST_PRIME_YEARS ? 'just past its prime' : 'past its prime'}: reads as a Human of ${Math.round(ageing.bodyAge)}`) : null,
       kv('Path', `${c.path}, ${archetypeDef(c.archetype).name}`),
       kv('Rank', selectRankName(s)),
+      // The master's trust in plain words (m9-padawan-solo, D-739), and the work done without them.
+      selectTrustWords(s) ? kv('Your master', selectTrustWords(s)!) : null,
+      selectTrustWords(s) && workWords(selectPadawanWork(s)) ? kv('Work of your own', workWords(selectPadawanWork(s))!) : null,
       kv('Training', c.trainingStartAge === null ? 'untrained' : `since age ${c.trainingStartAge}`),
       // Every form in training or above level 1 (m9-playtest2 item 14), highest first; the main and second forms marked.
       kv('Forms', sheetForms(s, views).join(', ') || 'none'),

@@ -236,3 +236,5 @@ export { allyBonus, masterSceneHelp, approachFor, approachRating, buildMission, 
 export { allHandsNow, allHandsWorld } from './rules';
 export type { Mission, MissionCommand, MissionRole } from './duty';
 export { battleWorldAllowed, narratorBattleRefusal, warScaleEnemy } from './fronts';
+/** Padawans on their own (m9-padawan-solo, D-739): trust, the tests, help in range, the record. */
+export { callInTest, delegableWork, delegateChance, delegationTest, detachChance, lendTest, requestOpen, selectMasterApart, selectPadawanWork, selectTrust, selectTrustWords, soloChance, soloTest, workWords } from './padawanSolo';

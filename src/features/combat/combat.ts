@@ -108,6 +108,11 @@ export const activeFightSchema = z.object({
    * free-for-all). Its end reports the round's numbers to the Padawan path. Absent = not a tournament round.
    */
   tournament: z.object({ round: z.number().int().min(0).max(2), ffa: z.boolean() }).optional(),
+  /**
+   * The master called in to a Padawan's work of their own (m9-padawan-solo, D-739): arrives at the next beat, fighting beside the player
+   * (+2) and holding half the foes still standing. Absent = not called.
+   */
+  masterCall: z.object({ name: z.string(), arrived: z.boolean() }).optional(),
 });
 export type ActiveFight = z.infer<typeof activeFightSchema>;
 

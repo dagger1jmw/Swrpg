@@ -12,7 +12,7 @@ import { selectControl } from '../features/world/selectors';
 import { efficiency } from '../engine/fatigue';
 import { nextFloat, type RngState } from '../engine/rng';
 import { checkRating, rollLine, type CheckCard } from '../engine/rolls';
-import { warFrontWorld, allHandsNow, allHandsWorld, allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, pickMissionType, postingFor, selectCurrentWorld, selectDutySide, selectHomeBase, selectSideWar, stageFoeCount, woundVerdict, worldOpen, type Mission } from '../features/duty/selectors';
+import { callInTest, delegateChance, delegationTest, lendTest, requestOpen, selectTrust, soloTest, warFrontWorld, allHandsNow, allHandsWorld, allyBonus, approachFor, approachRating, buildMission, chainRoll, complicationLine, councilBestReason, currentStage, failsMission, frontsFor, pickMissionType, postingFor, selectCurrentWorld, selectDutySide, selectHomeBase, selectSideWar, stageFoeCount, woundVerdict, worldOpen, type Mission } from '../features/duty/selectors';
 import { selectFatigue, selectIsSpent, selectLastingPenalty, selectWoundPenalty, selectWounds } from '../features/health/selectors';
 import { selectLevelExact, selectPerformance, selectRust } from '../features/progression/selectors';
 import { DIFFICULTY_STAKES } from '../data/skillXp.config';
@@ -156,6 +156,80 @@ function enemyKind(s: GameState, m: Mission): string {
 }
 
 /**
+ * The master's decision for the current stage of their own mission (m9-padawan-solo, D-739): once a stage, a stage that needs only one
+ * Jedi is handed to the Padawan when the age, trust and ability tests hold, at the trust's chance (DELEGATE). Engine events only.
+ */
+function considerDelegation(run: ReturnType<typeof runner>): void {
+  const s = run.out.state;
+  const m = s.duty.mission;
+  if (!m || s.duty.status !== 'mission' || m.phase !== 'onSite' || m.outcome !== null || m.considered === m.current || m.delegated) return;
+  const st = m.stages[m.current];
+  if (!st || st.kind === 'travel' || st.kind === 'battle' || st.fightId !== null) return;
+  const t = delegationTest(s, m);
+  if (!t.what || !t.trust) return;
+  const delegate = t.ok && run.draw() < delegateChance(t.trust);
+  run.apply([{ type: 'missionDelegation', delegate, by: 'master', what: t.what, why: t.why }]);
+  if (delegate) run.out.report.push(`mission: ${t.why} (${st.label}): the Padawan takes it alone`);
+}
+
+/** The master called in (D-739): help in range after its delay; the work counts as assisted. */
+function callIn(run: ReturnType<typeof runner>): MissionStep {
+  const c = callInTest(run.out.state);
+  if (!c.ok) {
+    run.out.notices.push(`No help in range: ${c.why}.`);
+    run.out.report.push(`mission: calling the master in refused (${c.why})`);
+    return run.out;
+  }
+  run.pass(c.hours, 'activity', 'mission: waiting for the master');
+  run.apply([{ type: 'missionMasterCalled', why: c.why }]);
+  run.out.report.push(`mission: ${c.master} called in (${c.why}; ${c.hours} h)`);
+  return run.out;
+}
+
+/**
+ * The Padawan's request (D-739; the player's say): take the current stage alone ('askRole'), a mission of their own ('askSolo', 18+),
+ * or to be lent to a named Jedi ('askLend:<npc id>'). Each is a trust and ability check; a refusal says why. Null for anything else.
+ */
+export function tryPadawanRequest(registry: Registry<GameState>, state: GameState, explicit: string | null): MissionStep | null {
+  if (!explicit || !/^ask(?:Role|Solo|Lend:)/.test(explicit)) return null;
+  const run = runner(registry, state);
+  if (explicit === 'askRole') {
+    const m = state.duty.mission;
+    const t = m ? delegationTest(state, m) : null;
+    if (!m || !t || !t.what) {
+      run.out.notices.push('There is no part of this stage to take alone.');
+      return run.out;
+    }
+    run.apply([{ type: 'missionDelegation', delegate: t.ok, by: 'request', what: t.what, why: t.why }]);
+    run.out.notices.push(t.ok ? `Granted: ${t.why}.` : `Refused: ${t.why}.`);
+    run.out.report.push(`mission: asked to take ${t.what} alone: ${t.ok ? 'granted' : `refused (${t.why})`}`);
+    return run.out;
+  }
+  const kind = explicit === 'askSolo' ? 'solo' : 'lend';
+  const npcId = kind === 'lend' ? explicit.slice('askLend:'.length) : null;
+  const t = kind === 'solo' ? soloTest(state, null) : lendTest(state);
+  run.apply([{ type: 'padawanRequestAnswered', kind, granted: t.ok, npcId, why: t.why }]);
+  run.out.notices.push(t.ok ? `Granted: ${t.why}; ${kind === 'solo' ? 'your next assignment is your own, of a kind you can take alone' : 'your next assignment is at their side'}.` : `Refused: ${t.why}.`);
+  run.out.report.push(`padawan: asked for ${kind === 'solo' ? 'a mission of your own' : 'to be lent to another Jedi'}: ${t.ok ? 'granted' : `refused (${t.why})`}`);
+  return run.out;
+}
+
+/** The Padawan's request choices at home (D-739): a mission of their own (18+), to be lent to a Jedi here. None while one waits. */
+export function padawanRequestChoices(s: GameState): Choice[] {
+  const t = selectTrust(s);
+  if (!t || s.duty.status !== 'home' || !requestOpen(s) || s.combat.active) return [];
+  const out: Choice[] = [];
+  const age = soloTest(s, null);
+  if (!/comes only from/.test(age.why)) out.push({ label: `Ask ${t.master} for a mission of your own`, intent: { actionType: 'other', missionApproach: 'askSolo' } });
+  const roles = s.character.path === 'sith' ? ['sithLord'] : ['jediKnight', 'jediMaster'];
+  for (const id of s.pacing.scene.presentNpcIds) {
+    const n = s.npcs.byId[id];
+    if (n && n.id !== t.masterId && n.status === 'active' && roles.includes(n.role)) out.push({ label: `Ask ${t.master} to lend you to ${n.name} for a mission`, intent: { actionType: 'other', missionApproach: `askLend:${n.id}` } });
+  }
+  return out.slice(0, 3);
+}
+
+/**
  * A turn's approach to the current stage (B3): a check rolled, a fight or a battle begun. Null when the mission has no stage on
  * site or the turn takes no approach to it (the turn is story; the stage waits).
  */
@@ -166,10 +240,21 @@ export function tryMissionStage(registry: Registry<GameState>, state: GameState,
   if (state.combat.active || state.battles.active || state.battles.ground || state.battles.planning) return null;
   // A stage fight that is no longer being fought (m9-playtest5 item 2: interrupted by the narrator) never locks the stage.
   if (stage.fightId !== null && stageFightLive(state, stage.fightId)) return null;
+  if (explicit === 'callIn') return callIn(runner(registry, state));
   const approach = approachFor(stage, intent, explicit, forceUser(state));
   if (approach === null && !(explicit === 'battle' && stage.kind === 'battle') && !(explicit === 'go' && stage.kind !== 'check')) return null;
   const run = runner(registry, state);
+  // The master's decision for this stage comes before the first attempt (D-739); the attempt reads the state after it.
+  considerDelegation(run);
+  return attemptStage(run, explicit, approach);
+}
+
+/** The attempt itself, on the state after the master's decision (a delegated role leaves the master out of the party's help). */
+function attemptStage(run: ReturnType<typeof runner>, explicit: string | null, approach: ApproachId | null): MissionStep {
   const { apply } = run;
+  const state = run.out.state;
+  const m = state.duty.mission!;
+  const stage = currentStage(m)!;
   // An attached Jedi (m9-jedi-command2): the officer gives them charge of a task within the unit as the stage begins (data).
   const charge = chargeForStage(state, stage.id);
   if (charge) apply([{ type: 'missionChargeGiven', what: charge }]);
@@ -415,6 +500,8 @@ export function missionAfterTurn(registry: Registry<GameState>, state: GameState
     const here = selectCurrentWorld(out.state);
     if (here && m3.base.planet && here.toLowerCase() === m3.base.planet.toLowerCase()) apply([{ type: 'missionEnded', how: 'back at base', outcome: m3.outcome }]);
   }
+  // The master's decision for the stage now current (D-739), so the card and the choices show a delegated role before it is tried.
+  if (!out.state.combat.active) considerDelegation(run);
   return out;
 }
 
@@ -534,7 +621,14 @@ export function missionChoices(s: GameState): Choice[] {
           { label: 'Resolve missions as duty for the rest of the skip', intent: { actionType: 'other', missionApproach: 'asDutyAlways' } },
         ]
       : [];
-    const withLapse = (cs: Choice[]): Choice[] => [...cs, ...asDuty, ...(lapse && !asDuty.length ? [lapse] : [])];
+    // A Padawan's own work (D-739): call the master in while apart (in range); ask to take a stage that needs one Jedi alone.
+    const call = callInTest(s);
+    const ask = !m.delegated && m.asked !== m.current ? delegationTest(s, m) : null;
+    const own: Choice[] = [
+      ...(call.ok && st.kind !== 'travel' && !(st.fightId && stageFightLive(s, st.fightId)) ? [{ label: `Call ${call.master} in (${call.why})`, intent: { actionType: 'other' as const, missionApproach: 'callIn' } }] : []),
+      ...(ask?.what && ask.trust ? [{ label: `Ask ${ask.trust.master} to let you take ${ask.what} yourself`, intent: { actionType: 'other' as const, missionApproach: 'askRole' } }] : []),
+    ];
+    const withLapse = (cs: Choice[]): Choice[] => [...cs, ...own, ...asDuty, ...(lapse && !asDuty.length ? [lapse] : [])];
     if (st.kind === 'travel' && st.world) return [travel(`${st.label[0]!.toUpperCase()}${st.label.slice(1)}: travel to ${st.world}`, st.world)];
     if (st.kind === 'fight') return withLapse([{ label: `Go in: ${st.label} (a fight)`, intent: { actionType: 'other', missionApproach: 'go' } }]);
     if (st.kind === 'battle') return withLapse([{ label: `Take your place: ${st.label} (${st.battle === 'ship' ? 'a fleet action' : 'a battle'})`, intent: { actionType: 'other', missionApproach: 'battle' } }]);

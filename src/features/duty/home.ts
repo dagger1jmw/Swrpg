@@ -7,6 +7,7 @@ import { dateFromAbsDay } from '../../engine/calendar';
 import type { GameState } from '../../state/gameState';
 import { selectLocationChain } from '../locations/selectors';
 import { selectSide } from '../ranks/selectors';
+import { masterApartOn } from './duty';
 
 export interface HomeBase {
   /** The place's name ("the Jedi Temple", "Korriban"). */
@@ -163,7 +164,8 @@ function atWhereabouts(s: GameState, w: NonNullable<NpcView['whereabouts']>): bo
 export function selectNpcHere(s: GameState, n: NpcView): boolean {
   const w = n.whereabouts;
   if (w) return atWhereabouts(s, w);
-  if (isMasterOf(s, n.id)) return true;
+  // The master apart from the Padawan (m9-padawan-solo, D-739: a delegated role, a solo mission, a detachment) is not here until called in.
+  if (isMasterOf(s, n.id)) return !(s.duty?.status === 'mission' && masterApartOn(s.duty.mission));
   if (selectNpcOtherWorld(s, n)) return false;
   return s.locations.currentId === null || selectAtHome(s) || s.duty?.status === 'mission' || (n.lastLocationId !== null && n.lastLocationId === s.locations.currentId);
 }
@@ -205,7 +207,9 @@ export function selectCompanionIds(s: GameState): string[] {
   const master = id ? s.npcs.byId[id] : undefined;
   if (master && isMasterOf(s, master.id) && selectNpcHere(s, master)) out.push(master.id);
   const m = s.duty?.mission;
-  if (s.duty?.status === 'mission' && m) for (const x of [m.party.masterId, m.party.padawanId, ...m.party.allyIds]) if (x && s.npcs.byId[x] && s.npcs.byId[x]!.status !== 'deceased' && !s.npcs.byId[x]!.whereabouts) out.push(x);
+  // A delegated role (D-739): the master is elsewhere on the same mission until called in.
+  const apart = s.duty?.status === 'mission' && masterApartOn(m) ? s.ranks.masterId : null;
+  if (s.duty?.status === 'mission' && m) for (const x of [m.party.masterId, m.party.padawanId, ...m.party.allyIds]) if (x && x !== apart && s.npcs.byId[x] && s.npcs.byId[x]!.status !== 'deceased' && !s.npcs.byId[x]!.whereabouts) out.push(x);
   return [...new Set(out)];
 }
 

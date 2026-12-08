@@ -114,7 +114,8 @@ export const STANCE_MODS: Record<Stance, { attack: number; defense: number }> = 
   balanced: { attack: 0, defense: 0 },
   defensive: { attack: -1, defense: 1 },
 };
-export const TACTICS = ['feint', 'taunt', 'takePosition', 'disengage', 'surrender', 'useEnvironment'] as const;
+// callMaster (m9-padawan-solo, D-739): a Padawan on work of their own calls the master in; the master arrives at the next beat.
+export const TACTICS = ['feint', 'taunt', 'takePosition', 'disengage', 'surrender', 'useEnvironment', 'callMaster'] as const;
 export type Tactic = (typeof TACTICS)[number];
 /** Form change at a beat costs this many advantage steps toward the opponent (Q32). */
 export const FORM_CHANGE_COST = 1;

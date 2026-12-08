@@ -5,6 +5,7 @@
 // decision (CLAUDE.md rule 6).
 import { ARCHETYPE_BY_ID } from '../../src/data/archetypes';
 import { FRONT_PACE } from '../../src/data/progression.config';
+import { DELEGATE, DETACH, SOLO } from '../../src/data/padawanSolo.config';
 import { FORM_IDS } from '../../src/data/skills';
 import { levelExact } from '../../src/engine/curve';
 import { missionStats, resetMissionStats } from '../support/lifetime';
@@ -15,6 +16,12 @@ export const GAP_ARCHETYPES = ['jediGuardian', 'jediConsular', 'jediSentinel', '
 export const GAP_SEEDS = Number(process.env['SEEDS'] ?? 20);
 /** FRONT_PACE_W (a JSON map of archetype id to W) runs a candidate front pace without editing the config (m9-tune3; tuning only). */
 if (process.env['FRONT_PACE_W']) Object.assign(FRONT_PACE.byArchetype as Record<string, number>, JSON.parse(process.env['FRONT_PACE_W']) as Record<string, number>);
+/** PADAWAN_SOLO=off (m9-padawan-solo, D-739; measurement only): no delegated roles, solo missions or detachments, to isolate them. */
+if (process.env['PADAWAN_SOLO'] === 'off') {
+  (DELEGATE as { max: number }).max = 0;
+  (SOLO as { chance: number }).chance = 0;
+  (DETACH as { chance: number }).chance = 0;
+}
 
 export interface GapRow {
   id: string;
@@ -134,7 +141,26 @@ export function summarize(rows: readonly GapRow[]): Record<string, unknown>[] {
       withdrawAway: mean(rs.map((r) => r.missions.withdrawals?.away ?? 0)),
       bouts: Object.fromEntries((['harness', 'duty'] as const).map((w) => [w, { bouts: mean(rs.map((r) => r.missions.bouts?.[w].bouts ?? 0)), long: mean(rs.map((r) => r.missions.bouts?.[w].long ?? 0)), ramped: mean(rs.map((r) => r.missions.bouts?.[w].ramped ?? 0)) }])),
       seconds: mean(rs.map((r) => r.seconds)),
+      padawan: padawanSummary(rs),
     });
+  }
+  return out;
+}
+
+/**
+ * m9-padawan-solo (D-739): the work of their own per Padawan-year by whole age, over the life's seeds: Padawan-years, roles, solo
+ * missions and detachments a Padawan-year (alone, assisted, failed), the mean trust at the year's start, and the mean best form.
+ */
+function padawanSummary(rs: readonly GapRow[]): Record<string, unknown> {
+  const ages = [...new Set(rs.flatMap((r) => Object.keys(r.missions.padawan?.days ?? {}).map(Number)))].sort((a, b) => a - b);
+  const out: Record<string, unknown> = {};
+  for (const a of ages) {
+    const years = rs.reduce((t, r) => t + (r.missions.padawan?.days[a] ?? 0), 0) / 368;
+    if (years <= 0) continue;
+    const per = (k: string): number[] => [0, 1, 2].map((i) => r2(rs.reduce((t, r) => t + (r.missions.padawan?.work[a]?.[k]?.[i] ?? 0), 0) / years));
+    const trusts = rs.map((r) => r.missions.padawan?.trust[a]).filter((x): x is number => x !== undefined);
+    const forms = rs.map((r) => r.missions.padawan?.form[a]).filter((x): x is number => x !== undefined);
+    out[a] = { years: r2(years), role: per('role'), solo: per('solo'), detached: per('detached'), trust: trusts.length ? r2(trusts.reduce((x, y) => x + y, 0) / trusts.length) : null, form: forms.length ? r2(forms.reduce((x, y) => x + y, 0) / forms.length) : null };
   }
   return out;
 }

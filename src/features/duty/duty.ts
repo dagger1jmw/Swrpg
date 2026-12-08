@@ -53,6 +53,25 @@ export const missionRoleSchema = z.object({
 });
 export type MissionRole = z.infer<typeof missionRoleSchema>;
 
+const workTally = z.object({ alone: z.number().int().min(0), assisted: z.number().int().min(0), failed: z.number().int().min(0) });
+export const padawanWorkSchema = z.object({
+  role: workTally,
+  solo: workTally,
+  detached: workTally,
+  captures: z.number().int().min(0),
+  serious: z.number().int().min(0),
+  /** No solo offers (and no granted solo request) before this day: a failure's months. */
+  noSoloUntil: z.number().int().nullable(),
+  /** The master's grant for the next assignment: a solo mission, or lent to a named Jedi. */
+  request: z.object({ kind: z.enum(['solo', 'lend']), npcId: z.string().nullable(), day: z.number().int() }).nullable(),
+  /** The last refused request's day (asked again only after REQUEST.againDays). */
+  refusedDay: z.number().int().nullable(),
+  /** The Jedi the Padawan was lent to (names, for People). */
+  lentTo: z.array(z.string().max(80)).max(12),
+});
+export type PadawanWork = z.infer<typeof padawanWorkSchema>;
+export const emptyPadawanWork = (): PadawanWork => ({ role: { alone: 0, assisted: 0, failed: 0 }, solo: { alone: 0, assisted: 0, failed: 0 }, detached: { alone: 0, assisted: 0, failed: 0 }, captures: 0, serious: 0, noSoloUntil: null, request: null, refusedDay: null, lentTo: [] });
+
 export const missionSchema = z.object({
   id: z.string().max(40),
   type: z.string().max(40),
@@ -102,6 +121,19 @@ export const missionSchema = z.object({
   role: missionRoleSchema.nullable().optional(),
   /** The stage whose "the mission needs you" stopped a skip (m9-playtest7 item 2): it stops once; a later skip lets the mission lapse. */
   waitTold: z.number().int().optional(),
+  /**
+   * m9-padawan-solo (D-739): a Padawan's own work. 'solo': a true solo mission (the master stays at base); 'detached': lent to another
+   * Jedi, who leads in the master's place (`leadId`, also in the party). calledIn: the master was called in (an assisted success).
+   */
+  work: z.object({ kind: z.enum(['solo', 'detached']), masterId: z.string(), leadId: z.string().nullable(), leadName: z.string().max(80).optional(), calledIn: z.boolean() }).optional(),
+  /**
+   * A delegated role (D-739): the master hands the stage at `stage` to the Padawan, who plays it alone (the master nearby on the same
+   * mission); `extra` a complication stage the role's failure inserted, played alone too; calledIn: the master was called in.
+   */
+  delegated: z.object({ stage: z.number().int().min(0), extra: z.number().int().min(0).nullable(), calledIn: z.boolean(), by: z.enum(['master', 'request']), what: z.string().max(80) }).nullable().optional(),
+  /** The last stage index the master's delegation was decided for (D-739), and the last one the Padawan asked for. */
+  considered: z.number().int().optional(),
+  asked: z.number().int().optional(),
 });
 export type Mission = z.infer<typeof missionSchema>;
 
@@ -168,7 +200,23 @@ export const dutySliceSchema = z.object({
   devAllHands: z.boolean().optional(),
   /** Duty switched off: a harness that measures the training routine alone (the lifetime runs). Never set in play. */
   off: z.boolean().optional(),
+  /**
+   * m9-padawan-solo (D-739): a Padawan's record of work done without the master at their side (logged events only: the trust reads it),
+   * the days solo offers wait after a failure, and a request the master granted for the next assignment. Absent: none yet.
+   */
+  padawanWork: padawanWorkSchema.optional(),
 });
 export type DutySlice = z.infer<typeof dutySliceSchema>;
+
+/**
+ * The master is apart from the Padawan on this mission now (m9-padawan-solo, D-739): a delegated role on the current stage (or the
+ * complication it brought), a solo mission, or a detachment, until the master is called in.
+ */
+export function masterApartOn(m: Mission | null | undefined): boolean {
+  if (!m) return false;
+  if (m.work) return !m.work.calledIn;
+  const d = m.delegated;
+  return !!d && !d.calledIn && (d.stage === m.current || d.extra === m.current) && m.outcome === null && m.phase === 'onSite';
+}
 
 export const emptyRecord = (): DutySlice['record'] => ({ missions: 0, successes: 0, failures: 0, cutShort: 0, chains: 0, standing: 0 });

@@ -14,7 +14,7 @@ import { selectLevelExact } from '../progression/selectors';
 import { selectNpc, selectNpcLevel } from '../npcs/selectors';
 import { selectAtPlace, selectCompanionIds, selectDutySide } from './home';
 import { missionRoleFor } from '../battles/selectors';
-import { emptyRecord, type DutySlice, type Mission, type MissionStage, type Posting } from './duty';
+import { emptyRecord, masterApartOn, type DutySlice, type Mission, type MissionStage, type Posting } from './duty';
 
 const yearOf = (s: GameState): number => dateFromAbsDay(s.clock.now.day).year;
 /** A world on the galaxy map (charted, or mentioned with a grid square: Ruusan), as travel reads it. */
@@ -342,7 +342,8 @@ export function approachRating(stage: MissionStage, approach: ApproachId): { rat
  * character's master helps on every roll he is in (m9-playtest5b item 3), whatever his level in the skill.
  */
 export function allyBonus(s: GameState, m: Mission, skill: string, own: number): { value: number; who: string[] } {
-  const ids = [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter((x): x is string => !!x);
+  const apart = partyApart(m);
+  const ids = [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter((x): x is string => !!x && x !== apart);
   const master = s.ranks.masterId;
   const who = ids.filter((id) => id === master || selectNpcLevel(s, id, skill) > own).map((id) => selectNpc(s, id)?.name ?? id);
   return { value: Math.min(STAGE_RULES.allyBonusMax, who.length * STAGE_RULES.allyBonus), who };
@@ -364,11 +365,15 @@ export function masterSceneHelp(s: GameState, named: readonly string[], text: st
   return named.includes(id) || said ? { value: STAGE_RULES.allyBonus, who: n.name } : null;
 }
 
-/** A fight stage's foes (B7: an ally on the mission holds a share of them). */
+/** The party member away from the Padawan on this stage (m9-padawan-solo, D-739): the master on a delegated role, until called in. */
+const partyApart = (m: Mission): string | null => (masterApartOn(m) && !m.work ? m.party.masterId : null);
+
+/** A fight stage's foes (B7: an ally on the mission holds a share of them; none while the master is apart, D-739). */
 export function stageFoeCount(stage: MissionStage, m: Mission, u: number): number {
   const [lo, hi] = stage.foes?.count ?? STAGE_RULES.defaultFoes.count;
   const n = Math.round(lo + u * (hi - lo));
-  const allies = [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter(Boolean).length;
+  const apart = partyApart(m);
+  const allies = [m.party.masterId, m.party.padawanId, ...m.party.allyIds].filter((x) => !!x && x !== apart).length;
   return Math.max(1, allies ? Math.ceil(n * (1 - STAGE_RULES.allyHoldsShare)) : n);
 }
 
