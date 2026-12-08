@@ -194,3 +194,14 @@ Each exchange begins with a movement phase: the player's move, then each opponen
 - **Typed words** move too: "fall back", "with Force speed", "leap onto the catwalk". An advance with a blow named stays a strike, and the strike closes the distance itself.
 - **The narrator's block** gives the distances, the terrain by band and the rule: blades only engaged, no shot beyond a weapon's reach.
 - **The check** (`rangeWrong`) flags melee contact told with a foe never engaged in the passage, and a shot told from out of reach.
+
+## 10. Group fights (m9-padawan-solo part 3, D-741; Jared, 7 Dec 2026)
+
+Replaces D-738's reading of a pair as two duels in a row (the second foe adding +1 while the player fought the first, wounds carrying over). Code: engine/duel.ts (`sideFoes`, `splitAgainst`, `sidePressure`, `carrySideTrack`), engine/fireGeometry.ts (`angleWeight`).
+
+- **Every duelist in reach acts each exchange.** The target fights the player on the fight's track as before. Every other duelist who can reach the player (in its weapon's reach, standing, not knocked down, bound or sealed in the bubble trap; not the foe that used the Force this exchange) fights them at once on its own track (`DuelState.sideAdv`, from the player's side). The player only defends against it: its rolls against the player's defence move its track by the build-up bands, but a won roll only pushes it back to even. At -3 it strikes: a margin of 4 lands by the strike quality bands, through precognition, the shield (a bolt past the blade meets the reflex, section 9 and D-740) and the main exchange's damage; a landed strike resets its track, a miss eases it a step. Real fights only; none in a surprise exchange.
+- **The split of attention** (rolls §5's numbers term, D-158, on part 2's geometry): against any attacker, every other attacker in reach weighs on the player, a duelist by its angle (front 1, flank 2, behind 3), a minion by its kind's coordination; a side foe also by its own angle past the front (the player faces the target, not it). Rounded down, at most +3. A front pair is +1 as before; a flanker +2, a foe behind +3.
+- **Minion groups** keep D-158's model: they press through the numbers term and the cut-down rule, not as side foes (they are mass, not duelists).
+- **The target falls:** the next foe's own track becomes the fight's (the pressure it built meanwhile).
+- **Record:** each exchange's `side` lists the side foes' rolls, tracks and landed strikes; the strike notes reach the narrator with the exchange.
+

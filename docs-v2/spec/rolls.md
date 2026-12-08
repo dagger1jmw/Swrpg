@@ -246,7 +246,7 @@ Sparring sessions (Jared, D-168): a spar is a session of bouts up to 34 exchange
     moderate); a hit is a hazard by the health rules (a fall lands by the fall location weights),
     synced to health like duel damage and narrated as ground truth. In every sparring mode,
     training sabers included.
-  Numbers: +1 per extra attacker engaged on the same target (max +3).
+  Numbers: +1 per extra attacker engaged on the same target (max +3). Amended by D-741 (combat-scales.md section 10): a duelist counts by its angle (front 1, flank 2, behind 3), a minion by its coordination; every other duelist in reach also fights at once on its own track.
   Form matchups: +/-1 (e.g. Soresu vs blasters, Makashi in one-on-one saber duels; Makashi vs
     several opponents -1). Build the full table from Docs/SWRPG lore/SW_Force_Abilities_Forms_v3_complete.md.
   State of mind (progression spec sec 17):

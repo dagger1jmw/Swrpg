@@ -78,7 +78,7 @@ import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 import { flyingSkill, holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
 import { AIRBORNE, BESKAR, DOCTRINE, JETPACK_MODELS, JETPACK_RECOVERY, RANGE_HOLD, SLUG_BLOCK, VIBROBLADE, WHIPCORD, type BladeMaterial, type InterruptMeans } from '../data/mundane.config';
 import { npcToolTurn, outsideForce as outsideForceFighter } from './mundaneTools';
-import { deflectionCapacity, fireLoad, overflowChance, type FireLoad } from './fireGeometry';
+import { angleWeight, deflectionCapacity, fireLoad, overflowChance, type FireLoad } from './fireGeometry';
 import { armForReach, doctrinal, doctrineCoverBand, doctrineRoll, firesSlugs, loseBlade, moltenSpray, ordinaryBladeInHand, saberInHand, switchToKinetic } from './mandoKit';
 
 export type SideId = 'A' | 'B';
@@ -404,6 +404,11 @@ export interface ExchangeRecord {
    * the overflow, and whether this bolt was one past the blade (the reflex may answer only such a bolt).
    */
   fire?: { shots: number; capacity: number; overflow: number; bolt: boolean };
+  /**
+   * The other duelists who fought the player at once this exchange (m9-padawan-solo part 3, D-741): each one's roll against the player's
+   * defence, its track after, and whether its strike landed.
+   */
+  side?: { id: string; kind: 'buildUp' | 'strike'; margin: number; adv: number; hit?: boolean }[];
 }
 
 /**
@@ -425,6 +430,11 @@ export type DuelEnd =
   | { winner: null; reason: 'stopped' | 'stalemate' | 'brokeOff' | 'escaped' };
 
 export interface DuelState {
+  /**
+   * Group fights (m9-padawan-solo part 3, D-741): each duelist besides the target fighting the player at once keeps its own track, from the
+   * player's side (negative: the foe pressing; never above 0, the player only defends against it). Absent = none.
+   */
+  sideAdv?: Readonly<Record<string, number>>;
   /** Terrain accident rolls so far and the exchange of the last (D-185); absent on older duels. */
   hazardRolls?: number;
   lastHazardAt?: number;
@@ -1013,6 +1023,141 @@ function precogTrialUpkeep(s: DuelState, ctx: DuelContext): DuelState {
   return next;
 }
 
+// ---------------------------------------------------------------- Group fights (m9-padawan-solo part 3, D-741)
+
+/**
+ * The duelists besides the target who fight the player at once this exchange (D-741): standing, in their weapon's reach, not knocked down,
+ * bound or sealed in the bubble trap, not `skip` (the foe that used the Force). Minions are not among them: a minion group is D-158's mass,
+ * pressing through the numbers term.
+ */
+export function sideFoes(s: DuelState, targetId: string, skip: string | null = null): Fighter[] {
+  const trapped = trappedId(s);
+  return engaged(s).filter((o) => o.id !== targetId && o.id !== skip && !o.minion && o.id !== trapped && !o.bound && reachesPlayer(o));
+}
+
+/**
+ * The player's attention split against one attacker (D-741 on D-158's numbers term and part 2's angles): every other attacker in reach
+ * weighs on it, a minion by its kind's coordination, a duelist by its angle (front 1, flank 2, behind 3); an attacker the player does not
+ * face (a side foe) by its own angle past the front as well. Rounded down, at most +3.
+ */
+export function splitAgainst(s: DuelState, attacker: Fighter, faced: boolean): number {
+  const trapped = trappedId(s);
+  const others = engaged(s).filter((o) => o.id !== attacker.id && o.id !== trapped && reachesPlayer(o));
+  const w = others.reduce((sum, o) => sum + (o.minion ? CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1) : angleWeight(o)), 0) + (faced ? 0 : angleWeight(attacker) - 1);
+  return Math.min(CIRCUMSTANCE.maxNumbers, Math.floor(w + 1e-9));
+}
+
+/**
+ * The other duelists' exchanges (D-741): each fights the player on its own track, the player only defending (a won roll pushes the foe
+ * back to even at most). Its rolls carry the split (splitAgainst) and the usual terms; at -STRIKE_AT it strikes: a margin of
+ * STRIKE_MIN_MARGIN lands, by the strike quality bands, through precognition, the shield (a bolt past the blade meets the reflex, part 2)
+ * and the damage of the main exchange; a landed strike resets its track, a miss eases it a step.
+ */
+function sidePressure(x: { s: DuelState; a: Fighter; targetId: string; skip: string | null; ctx: DuelContext; day: number; rng: RngState; notes: string[]; defenseEvents: DefenseEvent[] }): { a: Fighter; rng: RngState; sideAdv: Record<string, number>; recs: NonNullable<ExchangeRecord['side']> } {
+  const { s, ctx, day, notes } = x;
+  let a = x.a;
+  let rng = x.rng;
+  const was = s.sideAdv ?? {};
+  const sideAdv: Record<string, number> = {};
+  const recs: NonNullable<ExchangeRecord['side']> = [];
+  for (const X of sideFoes(s, x.targetId, x.skip)) {
+    if (a.out || a.vitality <= 0) break;
+    const t0 = was[X.id] ?? 0;
+    const modsX = withRead(sideMods(X, a, ctx, splitAgainst(s, X, false), 1, { band: X.band, cover: inCover(X, false, ctx, s) }), readModifier(X, a));
+    const modsA = withRead(sideMods(a, X, ctx, 0, engaged(s).length, { band: X.band, cover: inCover(a, true, ctx, s) }), readModifier(a, X));
+    const strike = t0 <= -STRIKE_AT;
+    let rx: BasicRoll;
+    let ra: BasicRoll;
+    [rx, rng] = basicRoll(rng, fighterEffectiveLevel(X), strike ? modsX.attack : netMods(modsX, []), fighterLevelTerms(X));
+    [ra, rng] = basicRoll(rng, fighterEffectiveLevel(a), modsA.defense, fighterLevelTerms(a));
+    const m = band(rx.total - ra.total);
+    let t: number;
+    let hit: boolean | undefined;
+    if (strike) {
+      if (m >= STRIKE_MIN_MARGIN) {
+        const quality = qualityOf(m)!;
+        const pc = precog(a, false, rng, { force: !(ctx.forceNegated || X.forceTraits?.includes('forceInvisible')), meleeAttack: !isRanged(X) });
+        rng = pc.rng;
+        if (pc.used && !pc.anticipation && !PRECOG_TRIAL.enabled) {
+          const paid = chargeFlatLoad(a, PRECOG.load, rng);
+          a = paid.f;
+          rng = paid.rng;
+          if (paid.note) notes.push(paid.note);
+        }
+        // A shooter's bolt (part 2): only a bolt past the blade meets the reflex.
+        let bolt = false;
+        if (isRanged(X) && !pc.avoided) {
+          const load = fireAtPlayer({ ...s, a }, ctx);
+          if (load.overflow > 0) {
+            let u: number;
+            [u, rng] = nextFloat(rng);
+            bolt = u < overflowChance(load);
+          }
+        }
+        const sh = pc.avoided ? null : strikeShield(a, X, 'A', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false, overflow: bolt, exchange: s.exchange, fromFlank: X.flank === true || X.rear === true });
+        if (sh) {
+          rng = sh.rng;
+          a = sh.f;
+          if (sh.event) {
+            x.defenseEvents.push(sh.event);
+            notes.push(sh.event.line);
+          }
+        }
+        const from = X.rear ? ' from behind' : X.flank ? ' from the flank' : '';
+        if (pc.avoided) notes.push(`${a.name}: precognitive defense against ${X.name}${from}`);
+        else if (sh?.outcome === 'held') notes.push(`${X.name} strikes${from}: the ${sh.event!.power} holds`);
+        else {
+          const torn = sh?.outcome === 'tornThrough';
+          const q = torn ? STEP_DOWN[quality] : quality;
+          const means = subduingMeans(X);
+          const before = a;
+          if (means) a = subdueFighter(a, q, X.weapon, means).f;
+          else {
+            const d = damageFighter(a, q, torn ? Math.min(m, qualityMin(q)) : m, X.weapon, ctx, rng, day, a.wounds.length + 1, X.weapon === 'trainingSaber', X.aim ?? null, X.intent ?? null);
+            rng = d.rng;
+            a = d.f;
+            notes.push(`${X.name} strikes${from} while ${a.name} is engaged: ${hitText({ ...d.hit, vitalityLost: before.vitality - a.vitality }, a.name)}`);
+          }
+          if (means) notes.push(`${X.name} strikes${from} to subdue ${a.name}`);
+          hit = true;
+        }
+        t = hit ? 0 : t0 - Math.sign(t0) * Math.min(Math.abs(t0), MISSED_STRIKE_STEP);
+        hit = hit ?? false;
+      } else {
+        t = t0 - Math.sign(t0) * Math.min(Math.abs(t0), MISSED_STRIKE_STEP);
+        hit = false;
+      }
+    } else if (Math.abs(m) <= BUILD_UP.tieWithin) t = t0 < 0 ? t0 + 1 : 0;
+    else {
+      const step = BUILD_UP.steps.find(([min]) => Math.abs(m) >= min)?.[1] ?? 0;
+      t = m > 0 ? clampTrack(t0 - step) : Math.min(0, t0 + step);
+      if (t <= -STRIKE_AT && t0 > -STRIKE_AT) notes.push(`${X.name} presses ${a.name}${X.rear ? ' from behind' : X.flank ? ' from the flank' : ''}: a strike coming`);
+    }
+    sideAdv[X.id] = t;
+    recs.push({ id: X.id, kind: strike ? 'strike' : 'buildUp', margin: rx.total - ra.total, adv: t, ...(hit !== undefined ? { hit } : {}) });
+  }
+  // A foe out of reach this exchange keeps its track; a foe out of the fight loses it.
+  for (const [id, v] of Object.entries(was)) if (!(id in sideAdv) && id !== x.targetId && s.opponents.some((o) => o.id === id && !o.out)) sideAdv[id] = v;
+  return { a, rng, sideAdv, recs };
+}
+
+/**
+ * The target fell (D-741): the next foe's own track becomes the fight's (the pressure it built while the player fought the other), and its
+ * side track ends.
+ */
+function carrySideTrack(before: DuelState, after: DuelState): DuelState {
+  const t0 = currentTarget(before)?.id;
+  const t1 = currentTarget(after)?.id;
+  const side = after.sideAdv;
+  if (!side || !t1 || t0 === t1 || after.end || !after.opponents.some((o) => o.id === t0 && o.out)) return after;
+  if (!(t1 in side)) return after;
+  const { [t1]: carried, ...rest } = side;
+  const next: DuelState = { ...after, advantage: carried! };
+  if (Object.keys(rest).length) return { ...next, sideAdv: rest };
+  const { sideAdv: _s, ...plain } = next;
+  return plain;
+}
+
 // ---------------------------------------------------------------- Force barrier and bubble (D-716)
 
 /** A strike torn through a barrier lands one quality step lower (about half, forceDefense.config TORN_THROUGH_SHARE). */
@@ -1161,7 +1306,7 @@ export interface ExchangeExtras {
  * it cutting or working free, and is free after it, whatever kind of exchange it was.
  */
 export function resolveExchange(initial: DuelState, ctx: DuelContext, day: number, extras: ExchangeExtras = {}): DuelState {
-  const out = resolveExchangeInner(initial, ctx, day, extras);
+  const out = carrySideTrack(initial, resolveExchangeInner(initial, ctx, day, extras));
   const was = new Set([initial.a, ...initial.opponents].filter((f) => f.bound).map((f) => f.id));
   if (!was.size || out === initial) return out;
   const free = (f: Fighter): Fighter => (was.has(f.id) && f.bound ? (({ bound: _b, ...rest }) => rest)(f) : f);
@@ -1244,11 +1389,11 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
   const freeStrike = mv.freeStrikeBy === B.id;
   const aCan = playerReaches(A, B);
   const bCan = freeStrike || reachesPlayer(B);
-  // Numbers (rolls §5 as amended by D-158): +1 per extra attacker engaged x its coordination, rounded down, max +3.
-  // A foe sealed in the bubble trap cannot reach the player (D-716); nor one out of its weapon's reach or knocked down (D-721).
-  const extra = engaged(s).filter((o) => o.id !== B.id && o.id !== trappedId(s) && reachesPlayer(o)).reduce((sum, o) => sum + CIRCUMSTANCE.perExtraAttacker * (o.coordination ?? 1), 0);
+  // Numbers (rolls §5 as amended by D-158 and D-741): the player's attention split by every other attacker in reach, a minion by its kind's
+  // coordination, a duelist by its angle (front 1, flank 2, behind 3); rounded down, max +3. A foe sealed in the bubble trap cannot reach the
+  // player (D-716); nor one out of its weapon's reach or knocked down (D-721).
   // A defender caught by surprise gets no numbers modifier for that strike (D-170): the others cannot cover them.
-  const numbersOnA = s.surprise === 'A' ? 0 : Math.min(CIRCUMSTANCE.maxNumbers, Math.floor(extra + 1e-9));
+  const numbersOnA = s.surprise === 'A' ? 0 : splitAgainst(s, B, true);
   // Each side's read on the other's Form or style (m9-adaptation C): on its attack and defense alike.
   // The band between the two (D-721): the shooter's range term and cover (a height a foe began on is its position).
   const bxA: BandMods = { band: B.band, cover: inCover(A, true, ctx, s) };
@@ -1671,6 +1816,17 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
     notes.push(...u.notes);
   }
 
+  // Group fights (m9-padawan-solo part 3, D-741): every other duelist in reach fights the player at once, on its own track. Real fights only;
+  // none in a surprise exchange; the foe that used the Force this exchange only defends.
+  let sideAdvNext: Record<string, number> | undefined = s.sideAdv ? { ...s.sideAdv } : undefined;
+  const sideRecs: NonNullable<ExchangeRecord['side']> = [];
+  if (ctx.sparring === null && !surprise && !aOut.out) {
+    const sp = sidePressure({ s, a: aOut, targetId: B.id, skip: bForce ? npcActorId : null, ctx, day, rng, notes, defenseEvents });
+    aOut = sp.a;
+    rng = sp.rng;
+    sideAdvNext = sp.sideAdv;
+    sideRecs.push(...sp.recs);
+  }
   const spentNow: SideId | null = A.vitality > 0 && aOut.vitality <= 0 ? 'A' : B.vitality > 0 && bOut.vitality <= 0 ? 'B' : null;
   // End conditions.
   // Down at 0 Vitality (m9-overnight 2B4; playtest 9b: "Fable Test | 0 / 73 | fighting" at exchange 120, the fight ending two exchanges
@@ -1707,7 +1863,8 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
     bOut = { ...bOut, precision: true };
     notes.push(`${B.name} has seen the beskar hold: strikes at the gaps from now on`);
   }
-  let next: DuelState = { ...s, a: aOut, rng };
+  const { sideAdv: _wasSide, ...sNoSide } = s;
+  let next: DuelState = { ...sNoSide, a: aOut, rng, ...(sideAdvNext && Object.keys(sideAdvNext).length ? { sideAdv: sideAdvNext } : {}) };
   next = withSide(next, 'B', bOut);
   if (!end) {
     const rb = status(bOut, 'B');
@@ -1857,6 +2014,7 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
     ...(defendOutcome ? { defend: defendOutcome } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
     ...(fire ? { fire } : {}),
+    ...(sideRecs.length ? { side: sideRecs } : {}),
     ...(B.band ? { band: B.band } : {}),
     ...npcLoadSnapshot(next),
   };
