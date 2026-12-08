@@ -82,12 +82,13 @@ export const DELEGABLE_STAGES: Readonly<Record<string, Readonly<Record<string, s
 /**
  * The ability test: the Padawan's best approach to a check stage against its rating, and the best form against a fight stage's foes
  * (the bar by minion grade). A delegated role needs the margin `delegate` (a battlefield role in a war `battlefield`); a solo mission
- * `solo` on every stage.
+ * `solo` on every stage. A check's margin 0 is already a margin on the roll: d20 + skill / 10 against DC 10 + rating / 10 succeeds 55% of the
+ * time at margin 0 (the first life-gap's +10 passed almost nothing: a Padawan's non-Force stage skills sit near their floors, about 20).
  */
 export const ABILITY = {
   combatBar: { 1: 15, 2: 25, 3: 35, 4: 45, 5: 55 } as Readonly<Record<number, number>>,
-  check: { delegate: 0, solo: 10 },
-  fight: { delegate: 5, battlefield: 0, solo: 15 },
+  check: { delegate: 0, solo: 0 },
+  fight: { delegate: 5, battlefield: 0, solo: 10 },
 } as const;
 
 /** How often the master hands over a delegated role the Padawan qualifies for: min(max, from + (trust - bar) / per). */
@@ -96,7 +97,7 @@ export const DELEGATE = { from: 0.2, per: 50, max: 0.6 } as const;
 /** A true solo mission: only these types (one Jedi is enough), a chance per assignment once every test holds. */
 export const SOLO = {
   types: ['escort', 'investigation', 'recon', 'diplomacy', 'manhunt', 'rescue', 'infiltration'] as readonly string[],
-  chance: 0.08,
+  chance: 0.35,
   /** Help in range only on a mission in the base's own system: the master comes after the trip between planets (hours). */
   sameSystemHours: 6,
   /** Standing for a solo mission done alone, on top of the mission's own (+2): work done alone grows standing more. */
@@ -107,7 +108,7 @@ export const SOLO = {
 export const ROLE = { callHours: 1, standingBonus: 1 } as const;
 
 /** Detached to another Jedi (any age, uncommon): a chance per assignment; the familiarity with the lead's form a detachment gives. */
-export const DETACH = { chance: 0.03, familiarity: 30 } as const;
+export const DETACH = { chance: 0.015, familiarity: 30 } as const;
 
 /** A failure: no solo offers for this many days (a serious failure: `seriousDays`). */
 export const FAILURE = { days: 90, seriousDays: 180 } as const;

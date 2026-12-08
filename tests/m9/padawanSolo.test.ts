@@ -196,7 +196,8 @@ describe('true solo missions (18 and over)', () => {
     expect(soloTest(s, recon).ok).toBe(true);
     const strike = start(s, '/mission start strike Alderaan').duty.mission!;
     expect(soloTest(s, strike).why).toMatch(/needs your master/);
-    expect(soloTest(trusted(withLevel(padawan(24), 'willpower', 60)), recon).ok).toBe(false);
+    // Skills short of a stage (every rating 95): not trusted with it alone.
+    expect(soloTest(s, { ...recon, stages: recon.stages.map((st) => ({ ...st, rating: 95 })) }).ok).toBe(false);
     // A Sith apprentice from about 16.
     expect(SOLO_AGES.soloSith).toBe(16);
     expect(soloTest(able(padawan(17, { sith: true })), null).why).not.toMatch(/only from/);
