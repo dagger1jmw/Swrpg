@@ -241,7 +241,7 @@ function settle(slice: BattlesSlice, s: GameState, r: StepResult, wrap = true): 
     // The boarding fight runs as ordinary personal combat (Jared, 26 Nov 2026); its result comes back through boardingFought.
     const fightId = `fight-${s.combat.seq}`;
     b = { ...b, boarding: b.boarding ? { ...b.boarding, fightId } : null };
-    emit.push({ type: 'fightBegun', fromPending: false, minionGroups: [{ kind: r.handoff.troops.kind, count: Math.min(BOARDING.troops['dreadnought'] ?? 6, r.handoff.troops.count) }], stakes: 'lethal', terrainTags: ['confined', 'cover'] });
+    emit.push({ type: 'fightBegun', fromPending: false, minionGroups: [{ kind: r.handoff.troops.kind, count: Math.min(BOARDING.troops['dreadnought'] ?? 6, r.handoff.troops.count) }], stakes: 'lethal', terrainTags: ['confined', 'cover'], battle: { singledOut: false } });
   }
   // Out of it (lost fighter, evacuated, taken, left the crew): the fleet fights on to its end under the NPC commanders.
   if (!b.end && b.out && b.kind === 'fleet' && !b.boarding) {
@@ -462,7 +462,7 @@ function settleGround(slice: BattlesSlice, s: GameState, r: GroundStep): R {
   if (r.handoff) {
     const fightId = `fight-${s.combat.seq}`;
     g = { ...g, fight: { fightId, result: null, offered: true } };
-    emit.push({ type: 'fightBegun', fromPending: false, minionGroups: [{ kind: r.handoff.kind, count: r.handoff.count }], stakes: 'lethal', terrainTags: ['open', 'cover'] });
+    emit.push({ type: 'fightBegun', fromPending: false, minionGroups: [{ kind: r.handoff.kind, count: r.handoff.count }], stakes: 'lethal', terrainTags: ['open', 'cover'], battle: { singledOut: false } });
   }
   // Hazards to the player as they happen (a sector collapsing round them).
   const was = (slice.ground as GroundState | null)?.hazards.length ?? 0;

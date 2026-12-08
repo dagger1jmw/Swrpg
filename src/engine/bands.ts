@@ -127,9 +127,11 @@ const stripBandWords = (text: string): string => BAND_WORDS.reduce((t, [, re]) =
  * The narrator's setup for the opponents (brief G): each clause that names a band and an opponent (by name, first name or its group's
  * kind words) places that opponent or group; "behind", "flank" or "rear" marks a flanking foe (a raised barrier faces one way).
  */
-export function setupBands(setup: string | null | undefined, opponents: readonly { id: string; name: string; kind: string | null }[]): { bands: Record<string, Band>; flank: Set<string> } {
+export function setupBands(setup: string | null | undefined, opponents: readonly { id: string; name: string; kind: string | null }[]): { bands: Record<string, Band>; flank: Set<string>; rear: Set<string> } {
   const bands: Record<string, Band> = {};
   const flank = new Set<string>();
+  // Behind the player (m9-padawan-solo part 2, D-740): a flanker too, whose fire counts triple against the blade.
+  const rear = new Set<string>();
   const all = clauses(setup ?? '');
   const names = (clause: string): boolean => opponents.some((o) => nameWords(o.name).some((w) => clause.toLowerCase().includes(w))) || minionKindFromWords(clause) !== null;
   for (const [k, clause] of all.entries()) {
@@ -138,14 +140,16 @@ export function setupBands(setup: string | null | undefined, opponents: readonly
     const b = bandsIn(clause) ?? (next && !names(next) ? bandsIn(next) : null);
     const lower = clause.toLowerCase();
     const flanking = /\bbehind (?:you|me|him|her|them)\b|\bflank(?:ing|s)?\b|\brear\b|\bfrom behind\b/i.test(clause);
+    const behind = /\bbehind (?:you|me|him|her|them)\b|\brear\b|\bfrom behind\b/i.test(clause);
     const kind = minionKindFromWords(clause);
     const hit = opponents.filter((o) => (o.kind !== null && (o.kind === kind || lower.includes(o.name.toLowerCase().replace(/\s+\d+$/, '')))) || nameWords(o.name).some((w) => new RegExp(`\\b${escapeRe(w)}\\b`).test(lower)));
     for (const o of hit) {
       if (b && b.length === 1) bands[o.id] = b[0]!;
       if (flanking) flank.add(o.id);
+      if (behind) rear.add(o.id);
     }
   }
-  return { bands, flank };
+  return { bands, flank, rear };
 }
 /** The words of a name that pick out its bearer: the whole name, and each word of 4+ letters that is not a title. */
 const TITLES = new Set(['darth', 'master', 'lord', 'lady', 'knight', 'captain', 'commander', 'general', 'admiral', 'sergeant', 'lieutenant', 'padawan', 'jedi', 'sith']);

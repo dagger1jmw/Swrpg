@@ -41,8 +41,8 @@ import { forceUser, REAL } from '../support/duelSim';
 
 const def = (over: Partial<FighterDefense> = {}): FighterDefense => ({ barrier: 60, bubble: 60, forceSense: 40, forceControl: 60, ...over });
 const holder = (over: Partial<FighterDefense> = {}, f = 0) => ({ name: 'Jedi', defense: def(over), meters: { f }, caps: { f: 6 } });
-// A volley (D-717: the reflex answers 4 or more bolts at once, not a single bolt).
-const blasterBolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false, volley: 4 };
+// A bolt past the blade's capacity (D-740, replacing D-717's volley: the reflex answers only the overflow).
+const blasterBolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false, overflow: true };
 const many = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
 const rate = (xs: boolean[]): number => xs.filter(Boolean).length / xs.length;
 
@@ -107,12 +107,14 @@ describe('A2: strength, does it hold?', () => {
   });
   it('a torn-through strike lands about half (one quality step lower) in a duel', () => {
     // Over many seeds a defender with a weak reflex barrier takes some heavy-repeater strikes torn through: the hit lands, never
-    // as a critical (D-717: the reflex answers a heavy repeating weapon, not a blade).
+    // as a critical (D-740: the reflex answers fire past the blade: a repeater in front, two more behind a young Jedi; a barrier faces
+    // the bolt from the front, D-721).
     let torn = 0;
     for (let i = 0; i < 300 && torn < 3; i++) {
-      const a = forceUser('a', 60, { defense: def({ barrier: 26, bubble: 0 }) });
-      const b = forceUser('b', 80, { weapon: 'heavy' });
-      let s: DuelState = { ...startDuel(a, [b], seedRng(`t${i}`)), advantage: -3 };
+      const a = forceUser('a', 30, { defense: def({ barrier: 26, bubble: 0 }) });
+      const b = forceUser('b', 50, { weapon: 'heavy' });
+      const behind = [1, 2].map((k) => forceUser(`r${k}`, 50, { weapon: 'heavy', flank: true, rear: true }));
+      let s: DuelState = { ...startDuel(a, [b, ...behind], seedRng(`t${i}`)), advantage: -3 };
       s = resolveExchange(s, REAL, 0);
       const rec = s.log[s.log.length - 1]!;
       const ev = rec.defense?.find((x) => x.up && !x.held);
@@ -162,8 +164,10 @@ describe('A5: a reflex use counts as practice of Push', () => {
     // A fight with at least one reflex attempt (m9-overnight-followup 3: Mandalorians boosting out of blade reach changed the 'practice'
     // seed's fight to one with none).
     const reflexes = (x: ReturnType<typeof runFight>): number => x.finalDuel!.log.flatMap((r) => (r.defense ?? []).filter((d) => d.side === 'A' && d.mode !== 'raised')).length;
-    let f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, 'practice');
-    for (let i = 1; i < 12 && reflexes(f) === 0; i++) f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'] }, PATTERNS['balanced']!, `practice${i}`);
+    // Surrounded (D-740: in front the blade handles the fire; from every side it overflows).
+    const around = (d: DuelState): DuelState => ({ ...d, opponents: d.opponents.map((o, i) => (i >= 2 ? { ...o, flank: true, rear: true } : o)) });
+    let f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'], setup: around }, PATTERNS['balanced']!, 'practice');
+    for (let i = 1; i < 12 && reflexes(f) === 0; i++) f = runFight(k, { minionGroups: [{ kind: 'mandalorian', count: 6 }], terrainTags: ['flatFloor'], setup: around }, PATTERNS['balanced']!, `practice${i}`);
     const n = reflexes(f);
     expect(n).toBeGreaterThan(0);
     expect(selectTechniqueHours(f.state, 'push') - h0).toBeCloseTo(0.25 * n);

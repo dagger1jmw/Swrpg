@@ -1,9 +1,8 @@
 // m9-force-defense2 (Jared, 4 Dec 2026; D-717): the reflex barrier is for mass threats and Force attacks, not blades or single
 // objects. A single large thrown object is met by a Force catch, a lightsaber cut or parry, or a dodge. One block per item of the brief.
 import { describe, expect, it } from 'vitest';
-import { REFLEX_VOLLEY_FROM } from '../../src/data/forceDefense.config';
 import { forceContest, resolveForceAction, thrownDefenderOf, type ForceTarget } from '../../src/engine/combatForce';
-import { resolveExchange, startDuel, volleyAtPlayer, type DuelState } from '../../src/engine/duel';
+import { fireAtPlayer, resolveExchange, startDuel, type DuelState } from '../../src/engine/duel';
 import { bestThrownDefense, canForceCatch, forceCatchRoll, raiseShield, reflexTriggers, shieldIncoming, thrownDefenseRoll, weaponPower, type FighterDefense } from '../../src/engine/forceDefense';
 import { hazardOnAll } from '../../src/engine/terrainHazard';
 import { seedRng } from '../../src/engine/rng';
@@ -16,22 +15,20 @@ const many = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n
 const shooter = (id: string, weapon: 'blasterRifle' | 'heavy' = 'blasterRifle') => forceUser(id, 20, { weapon, skillId: 'blaster', form: null, minion: true, forceSense: 0, vitality: 10, maxVitality: 10 });
 
 describe('1. reflex triggers', () => {
-  it('fires on Force attacks, explosions and debris; on blaster or slug fire only as a volley of 4+ or from a heavy repeater; never on a blade, a blow or a single thrown object', () => {
-    for (const t of ['push', 'lightning', 'explosion', 'debris'] as const) expect(reflexTriggers(t, 1), t).toBe(true);
+  it('fires on Force attacks, explosions and debris; on blaster or slug fire only for a bolt past the blade (D-740); never on a blade, a blow or a single thrown object', () => {
+    for (const t of ['push', 'lightning', 'explosion', 'debris'] as const) expect(reflexTriggers(t, false), t).toBe(true);
     for (const t of ['blaster', 'projectile'] as const) {
-      expect(reflexTriggers(t, 1, 'blasterRifle'), t).toBe(false);
-      expect(reflexTriggers(t, REFLEX_VOLLEY_FROM - 1, 'blasterRifle'), t).toBe(false);
-      expect(reflexTriggers(t, REFLEX_VOLLEY_FROM, 'blasterRifle'), t).toBe(true);
+      expect(reflexTriggers(t, false), t).toBe(false);
+      expect(reflexTriggers(t, true), t).toBe(true);
     }
-    expect(reflexTriggers('blaster', 1, 'heavy')).toBe(true);
-    for (const t of ['saber', 'melee', 'thrown'] as const) expect(reflexTriggers(t, 10), t).toBe(false);
+    for (const t of ['saber', 'melee', 'thrown'] as const) expect(reflexTriggers(t, true), t).toBe(false);
   });
-  it('a single bolt or a lightsaber strike gets no reflex (no Force spent); a volley does', () => {
-    const single = shieldIncoming(holder(), seedRng('s'), { ...bolt, volley: 1 });
+  it('a bolt the blade handles or a lightsaber strike gets no reflex (no Force spent); a bolt past the blade does', () => {
+    const single = shieldIncoming(holder(), seedRng('s'), { ...bolt, overflow: false });
     expect(single.outcome).toBe('none');
     expect(single.f.meters.f).toBe(0);
     expect(shieldIncoming(holder(), seedRng('s'), { ...bolt, threat: 'saber', weapon: 'lightsaber', power: weaponPower('lightsaber') }).outcome).toBe('none');
-    expect(shieldIncoming(holder(), seedRng('s'), { ...bolt, volley: 4 }).outcome).not.toBe('none');
+    expect(shieldIncoming(holder(), seedRng('s'), { ...bolt, overflow: true }).outcome).not.toBe('none');
   });
   it('in a duel the opponent’s lightsaber strikes never meet a reflex barrier, however strong', () => {
     let strikes = 0;
@@ -53,7 +50,7 @@ describe('1. reflex triggers', () => {
       expect(s.log[s.log.length - 1]!.defense ?? []).toEqual([]);
     }
   });
-  it('against a squad: 3 shooters get the deflection only; 4 or more shooters at once, or one heavy repeater, get the reflex', () => {
+  it('against a squad in front the blade handles it (no reflex, D-740); surrounded, the overflow meets the reflex', () => {
     const run = (opps: ReturnType<typeof shooter>[], tag: string): number => {
       let reflexes = 0;
       for (let i = 0; i < 150; i++) {
@@ -63,13 +60,17 @@ describe('1. reflex triggers', () => {
       }
       return reflexes;
     };
-    const three = [shooter('m1'), shooter('m2'), shooter('m3')];
-    const four = [...three, shooter('m4')];
-    expect(volleyAtPlayer(startDuel(forceUser('a', 60), three, seedRng('v')), three[0]!)).toBe(3);
-    expect(volleyAtPlayer(startDuel(forceUser('a', 60), four, seedRng('v')), four[0]!)).toBe(4);
-    expect(run(three, 'three')).toBe(0);
-    expect(run(four, 'four')).toBeGreaterThan(0);
-    expect(run([shooter('h', 'heavy')], 'heavy')).toBeGreaterThan(0);
+    const six = many(6, (i) => shooter(`m${i}`));
+    const ctx = { sparring: null, situations: [], footing: 0, dyingRiskStakes: true };
+    expect(fireAtPlayer(startDuel(forceUser('a', 60), six, seedRng('v')), ctx).shots).toBe(6);
+    expect(fireAtPlayer(startDuel(forceUser('a', 60), six, seedRng('v')), ctx).overflow).toBe(0);
+    expect(run(six, 'six')).toBe(0);
+    expect(run([shooter('h', 'heavy')], 'heavy')).toBe(0);
+    // Surrounded: two in front, two on the flanks (x2), two behind (x3): 12 shots against the Shii-Cho Knight's 13.3 at 60 do not
+    // overflow; eight around do.
+    const around = many(8, (i) => ({ ...shooter(`s${i}`), ...(i >= 2 && i < 5 ? { flank: true } : i >= 5 ? { flank: true, rear: true } : {}) }));
+    expect(fireAtPlayer(startDuel(forceUser('a', 60), around, seedRng('v')), ctx).overflow).toBeGreaterThan(0);
+    expect(run(around, 'around')).toBeGreaterThan(0);
   });
   it('a narrated explosion still meets the reflex (the barrier first since D-719, else the bubble)', () => {
     const a = forceUser('a', 60, { defense: def() });
@@ -207,7 +208,7 @@ describe('4. at most one reflex attempt a fighter an exchange', () => {
   });
   it('a raised shield is not limited: it absorbs every hit it can', () => {
     const h = holder({ shield: raiseShield('barrier', 80), reflexAt: 3 });
-    expect(shieldIncoming(h, seedRng('x'), { ...bolt, volley: 1, exchange: 3 }).outcome).toBe('held');
+    expect(shieldIncoming(h, seedRng('x'), { ...bolt, overflow: false, exchange: 3 }).outcome).toBe('held');
   });
 });
 

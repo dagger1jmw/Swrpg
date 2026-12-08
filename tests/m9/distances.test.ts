@@ -5,7 +5,7 @@ import { AREA_COST } from '../../src/data/forceTechniques';
 import { WEAPON_BANDS } from '../../src/data/bands.config';
 import { areaFoes, bandsLine, forceBandMod, forceReachWhy, moveBands, placeTerrain, setupBands, startingBand, terrainLine } from '../../src/engine/bands';
 import { areaSeverity, forceContest, resolveForceAction, type ForceTarget } from '../../src/engine/combatForce';
-import { currentTarget, inCover, resolveExchange, startDuel, volleyAtPlayer, type DuelContext, type DuelState, type Fighter } from '../../src/engine/duel';
+import { currentTarget, fireAtPlayer, inCover, resolveExchange, startDuel, type DuelContext, type DuelState, type Fighter } from '../../src/engine/duel';
 import { shieldIncoming, weaponPower, type FighterDefense } from '../../src/engine/forceDefense';
 import { objectWithinReach, redirectOptions, runSequence } from '../../src/engine/sequence';
 import { seedRng } from '../../src/engine/rng';
@@ -219,15 +219,15 @@ describe('C. weapons and powers by band', () => {
     expect(areaFoes('chainLightning', shooter('x', 'short'), [shooter('x', 'short'), shooter('y', 'medium'), shooter('z', 'long')]).map((f) => f.id)).toEqual(['x', 'y', 'z']);
     expect(areaFoes('chainLightning', shooter('x', 'medium'), [shooter('x', 'medium')])).toEqual([]);
   });
-  it('the volley counts every shooter who can fire at the player, at any band; not one out of reach or knocked down', () => {
+  it('the fire on the player counts every shooter who can fire at them, at any band; not one out of reach or knocked down (D-740)', () => {
     const a = forceUser('a', 60);
     const opps = [shooter('a1', 'short'), shooter('a2', 'medium'), shooter('a3', 'long'), shooter('p1', 'long', { weapon: 'blasterPistol' }), shooter('k1', 'short', { knockedDown: true })];
-    expect(volleyAtPlayer(duel(a, opps), opps[0]!)).toBe(3);
+    expect(fireAtPlayer(duel(a, opps), { sparring: null, situations: [], footing: 0, dyingRiskStakes: true }).shots).toBe(3);
   });
   it('a raised barrier faces one way: a flanking attack passes it; a bubble covers all round', () => {
     const def: FighterDefense = { barrier: 80, bubble: 80, forceSense: 60, forceControl: 60, shield: { power: 'barrier', mode: 'self', strength: 80, left: 5, exchanges: 0 } };
     const holder = { name: 'Jedi', defense: def, meters: { f: 0 }, caps: { f: 6 } };
-    const bolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false, volley: 1 };
+    const bolt = { side: 'A' as const, fighterId: 'pc', threat: 'blaster' as const, power: weaponPower('blasterRifle'), label: 'blaster', weapon: 'blasterRifle' as const, surprised: false, precogFired: false, actingWithForce: false, overflow: false };
     expect(shieldIncoming(holder, seedRng('f'), bolt).outcome).toBe('held');
     expect(shieldIncoming(holder, seedRng('f'), { ...bolt, fromFlank: true }).outcome).toBe('none');
     const bubble = { ...holder, defense: { ...def, shield: { power: 'bubble' as const, mode: 'self' as const, strength: 80, left: 5, exchanges: 0 } } };

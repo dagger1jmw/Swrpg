@@ -104,29 +104,49 @@ export const REFLEX = {
 } as const;
 
 /**
- * When the reflex fires (m9-force-defense2, Jared, 4 Dec 2026; D-717). A Jedi's first answer to a blade, a bolt or a thrown object
- * is the lightsaber or the body; the reflex barrier is for what those cannot handle, and for Force attacks. 'always': any Force
- * attack (Push and its applications, lightning and its variants), explosions, mass projectiles and debris, and the bubble's falls
- * and vacuum. 'volley': blaster or slug fire only when it comes as a volley (REFLEX_VOLLEY_FROM bolts at the character in one
- * exchange) or from a heavy repeating weapon; fewer, the lightsaber deflects (the exchange roll). 'never': a melee or lightsaber
- * strike from the fighter one is crossing blades with, or a single thrown object (catch, cut or dodge instead). A shield raised on
- * purpose, or a readied one, still stops anything it can.
+ * When the reflex fires (m9-force-defense2, Jared, 4 Dec 2026; D-717; amended by m9-padawan-solo part 2, D-740). A Jedi's first answer
+ * to a blade, a bolt or a thrown object is the lightsaber or the body; the reflex barrier is for what those cannot handle, and for Force
+ * attacks. 'always': any Force attack (Push and its applications, lightning and its variants), explosions, mass projectiles and debris,
+ * and the bubble's falls and vacuum. 'overflow': blaster or slug fire only for the shots past what the blade can deflect this exchange
+ * (BLADE_DEFLECTION: the shots aimed at the fighter against the blade's capacity, flankers and rear fire counting more); the blade still
+ * handles its share. 'never': a melee or lightsaber strike from the fighter one is crossing blades with, or a single thrown object
+ * (catch, cut or dodge instead). A shield raised on purpose, or a readied one, still stops anything it can.
  */
-export const REFLEX_TRIGGER: Readonly<Record<ThreatKind, 'always' | 'volley' | 'never'>> = {
+export const REFLEX_TRIGGER: Readonly<Record<ThreatKind, 'always' | 'overflow' | 'never'>> = {
   lightning: 'always',
   push: 'always',
   explosion: 'always',
   debris: 'always',
   fall: 'always',
   vacuum: 'always',
-  blaster: 'volley',
-  projectile: 'volley',
+  blaster: 'overflow',
+  projectile: 'overflow',
   saber: 'never',
   melee: 'never',
   thrown: 'never',
 };
-/** Heavy fire: this many bolts at the character in one exchange (invented, Jared's brief: 4 or more). */
-export const REFLEX_VOLLEY_FROM = 4;
+/**
+ * The blade against blaster fire (Jared, 7 Dec 2026, m9-padawan-solo part 2, D-740: a Jedi or Sith blade handles almost any fire it can
+ * reach; Bane practised Soresu in the rain without a drop touching him). Replaces D-718's volley trigger (4 or more bolts). Every number
+ * "about", to tune.
+ * - Capacity per exchange: formFactor x (base + perLevel x the defender's effective form level, fatigue and wounds in it): about 10 for a
+ *   Knight at 50, about 20 or more for a Shien or Soresu master; no blade in hand, none.
+ * - Shots aimed at the fighter this exchange: each shooter who can fire at them, its weapon's shots (`shots`), x the angle (front 1,
+ *   flank `flank`, behind `rear`: one blade cannot cover them at once), x `coverFront` from the front while the fighter is in cover, and
+ *   x the share of fire on them (`allyShare` split with allies at their side; a battle's `battleShare` unless singled out).
+ * - The overflow (shots past capacity) is what the reflex barrier answers, and only those: a landed bolt is an overflow bolt with the
+ *   chance overflow / shots.
+ */
+export const BLADE_DEFLECTION = {
+  base: 2,
+  perLevel: 0.16,
+  formFactor: { soresu: 1.4, shien: 1.4, shiiCho: 1.15, djemSo: 1.1, niman: 1, ataru: 0.9, juyo: 0.9, vaapad: 0.9, makashi: 0.8, trakata: 0.8 } as Readonly<Record<string, number>>,
+  shots: { blasterPistol: 1, blasterRifle: 1, heavy: 4, slugPistol: 1, slugRifle: 1, scatterGun: 1 } as Readonly<Record<string, number>>,
+  flank: 2,
+  rear: 3,
+  coverFront: 0.5,
+  battleShare: 0.35,
+} as const;
 
 /** A strong attack tears through: it lands at about half. A strike one quality step lower; lightning or a thrown object x this. */
 export const TORN_THROUGH_SHARE = 0.5;

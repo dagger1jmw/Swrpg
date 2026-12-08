@@ -154,7 +154,7 @@ Each exchange begins with a movement phase: the player's move, then each opponen
 - **Within reach.** The exchange is fought with the target when either side reaches the other; else with the nearest foe who can fight; with nobody in reach, a closing exchange with no rolls.
 - **Striking.** A side strikes only within its weapon's reach. A blade that cannot reach presses forward but the track holds at the strike until it does. A redirect sends bolts back at any band, at the nearest shooter who can fire.
 - **Numbers.** An extra attacker counts only when it can attack the player this exchange (in its weapon's reach, not knocked down).
-- **The volley** (D-717's 4+ bolts) counts every shooter who can fire at the player, at any band.
+- **The fire on the player** (D-740, replacing D-717's 4+ bolts) counts every shooter who can fire at the player, at any band, by its weapon's shots and its angle; a foe placed "behind" is a flanker whose fire counts triple (engine/fireGeometry.ts).
 - **Deflection** takes no range penalty.
 
 **The Force** (modifier by band):

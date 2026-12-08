@@ -12,7 +12,6 @@ import {
   READIED,
   REFLEX,
   REFLEX_TRIGGER,
-  REFLEX_VOLLEY_FROM,
   RESISTANCE,
   STOPS,
   THREAT_SPEED,
@@ -45,13 +44,13 @@ export function shieldStrength(pushStrength: number, open: boolean, firstUsePena
 export const hasReflex = (power: ShieldPower, strength: number): boolean => strength >= REFLEX.auto[power] - 1e-9;
 
 /**
- * Whether the reflex fires on this threat at all (D-717): always on a Force attack, an explosion, debris, a fall or vacuum; on
- * blaster or slug fire only as a volley (REFLEX_VOLLEY_FROM bolts at once) or from a heavy repeating weapon; never on a blade or
- * blow from the fighter one is crossing blades with, nor on a single thrown object.
+ * Whether the reflex fires on this threat at all (D-717, D-740): always on a Force attack, an explosion, debris, a fall or vacuum; on
+ * blaster or slug fire only for a bolt past what the blade can deflect this exchange (an overflow bolt, engine/fireGeometry.ts); never
+ * on a blade or blow from the fighter one is crossing blades with, nor on a single thrown object.
  */
-export function reflexTriggers(threat: ThreatKind, volley: number, weapon?: WeaponKind): boolean {
+export function reflexTriggers(threat: ThreatKind, overflowBolt: boolean): boolean {
   const t = REFLEX_TRIGGER[threat];
-  return t === 'always' || (t === 'volley' && (weapon === 'heavy' || volley >= REFLEX_VOLLEY_FROM));
+  return t === 'always' || (t === 'overflow' && overflowBolt);
 }
 
 /** Whether a shield stops a threat at all (a choke never; falls and vacuum only a bubble). */
@@ -240,8 +239,8 @@ export interface IncomingAttack {
   precogFired: boolean;
   /** Already acting with the Force this exchange: no reflex (a readied order still fires). */
   actingWithForce: boolean;
-  /** Bolts at the holder in this exchange (D-717: the reflex answers a volley, not a single bolt); absent = 1. */
-  volley?: number;
+  /** A bolt past the blade's capacity this exchange (D-740: the reflex answers only the overflow); absent = none (the blade's to handle). */
+  overflow?: boolean;
   /** The exchange number, for the one-reflex-an-exchange limit (D-717); absent = no limit (a story hazard). */
   exchange?: number;
   /** From the holder's flank or behind (m9-distances, D-721): a barrier faces one way and does not stop it; a bubble does. */
@@ -277,7 +276,7 @@ export function shieldIncoming<F extends ShieldHolder>(f: F, rng: RngState, x: I
     return { f: { ...f, defense: { ...d, shield: collapsed ? null : { ...sh, left } } }, rng, outcome: 'held', event: e };
   }
   const readied = d.readied && (d.readied.trigger === 'any' || d.readied.trigger === x.threat) && stops(d.readied.power, x.threat) && faces(d.readied.power) ? d.readied : null;
-  const reflexBarred = x.actingWithForce || d.reflexOff || !reflexTriggers(x.threat, x.volley ?? 1, x.weapon) || (x.exchange !== undefined && d.reflexAt === x.exchange);
+  const reflexBarred = x.actingWithForce || d.reflexOff || !reflexTriggers(x.threat, x.overflow === true) || (x.exchange !== undefined && d.reflexAt === x.exchange);
   const power: ShieldPower | null = readied ? readied.power : reflexBarred ? null : reflexPower(d, x.threat, x.fromFlank === true);
   if (!power) return { f, rng, outcome: 'none', event: null };
   const strength = power === 'barrier' ? d.barrier : d.bubble;
@@ -328,7 +327,7 @@ export interface AllyBarrierState {
  */
 export function allyBarrierIncoming<F extends ShieldHolder & { allyBarrier?: AllyBarrierState }>(r: { f: F; rng: RngState; outcome: ShieldOutcome; event: DefenseEvent | null }, x: IncomingAttack): { f: F; rng: RngState; outcome: ShieldOutcome; event: DefenseEvent | null } {
   const a = r.f.allyBarrier;
-  if (r.outcome === 'held' || r.outcome === 'tornThrough' || !a || !(a.strength > 0) || x.fromFlank || !stops('barrier', x.threat) || !reflexTriggers(x.threat, x.volley ?? 1, x.weapon)) return r;
+  if (r.outcome === 'held' || r.outcome === 'tornThrough' || !a || !(a.strength > 0) || x.fromFlank || !stops('barrier', x.threat) || !reflexTriggers(x.threat, x.overflow === true)) return r;
   const load = a.cap > 0 ? a.f / a.cap : 1;
   if (load >= a.stopAt) return r;
   const [u, r1] = nextFloat(r.rng);

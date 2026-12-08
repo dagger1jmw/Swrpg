@@ -78,6 +78,7 @@ import { npcExchangeTurn, npcLoadSnapshot, type NpcForceKit } from './npcForce';
 import { flyingSkill, holdTick, type ForceHold, type InterruptKit, type Jetpack, type Partner, type SceneConstraint } from './forceHold';
 import { AIRBORNE, BESKAR, DOCTRINE, JETPACK_MODELS, JETPACK_RECOVERY, RANGE_HOLD, SLUG_BLOCK, VIBROBLADE, WHIPCORD, type BladeMaterial, type InterruptMeans } from '../data/mundane.config';
 import { npcToolTurn, outsideForce as outsideForceFighter } from './mundaneTools';
+import { deflectionCapacity, fireLoad, overflowChance, type FireLoad } from './fireGeometry';
 import { armForReach, doctrinal, doctrineCoverBand, doctrineRoll, firesSlugs, loseBlade, moltenSpray, ordinaryBladeInHand, saberInHand, switchToKinetic } from './mandoKit';
 
 export type SideId = 'A' | 'B';
@@ -232,6 +233,8 @@ export interface Fighter {
   band?: Band;
   /** On the player's flank or behind them (D-721): a raised barrier faces one way and does not stop its attacks; a cone misses it. */
   flank?: boolean;
+  /** Behind the player (m9-padawan-solo part 2, D-740; set with flank): its fire counts triple against the blade's capacity. */
+  rear?: boolean;
   /** Knocked down by an area application (D-721): loses its next attack (no strike, no numbers, no bolts) and does not move. */
   knockedDown?: boolean;
   /** The minion group it came with (m9-distances3, D-723): a heavy Push's thrown foe bowls into its group-mates. Absent = no group. */
@@ -300,6 +303,11 @@ export interface DuelContext {
   forceNegated?: boolean;
   /** The fight's terrain tags placed in bands (m9-distances, D-721); absent = no bands (the old whole-place terrain, cover as above). */
   bandTerrain?: BandTerrain | undefined;
+  /**
+   * The share of the foes' fire aimed at the player (m9-padawan-solo part 2, D-740; engine/fireGeometry.ts fireShare): split with allies at
+   * their side, about a third in a battle unless singled out. Absent = 1 (every shooter at the player).
+   */
+  fireShare?: number | undefined;
 }
 
 export interface Hit {
@@ -391,6 +399,11 @@ export interface ExchangeRecord {
   band?: Band;
   /** Each NPC Force user's load after the exchange, as a fraction of capacity (m9-npc-force G; the measurement reads it). */
   npcLoad?: Record<string, number>;
+  /**
+   * A shot that landed on the player this exchange (m9-padawan-solo part 2, D-740): the weighted shots aimed at them, the blade's capacity,
+   * the overflow, and whether this bolt was one past the blade (the reflex may answer only such a bolt).
+   */
+  fire?: { shots: number; capacity: number; overflow: number; bolt: boolean };
 }
 
 /**
@@ -1012,24 +1025,26 @@ const qualityMin = (q: HitQuality): number => STRIKE_QUALITY.find(([, x]) => x =
  * single bolt (the exchange roll is the parry and the deflection). None in a spar (an exercise, no threat) or inside a Force-null
  * bubble.
  */
-function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; volley: number; exchange: number; fromFlank?: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
+function strikeShield(def: Fighter, atk: Fighter, defSide: SideId, rng: RngState, ctx: DuelContext, x: { surprised: boolean; precogFired: boolean; actingWithForce: boolean; overflow: boolean; exchange: number; fromFlank?: boolean }): ReturnType<typeof shieldIncoming<Fighter>> | null {
   if ((!def.defense && !def.allyBarrier) || ctx.sparring !== null || ctx.forceNegated) return null;
   const threat = weaponThreat(atk.weapon);
   // A barrier faces one way (D-721): an attack from the flank or behind passes it; a bubble covers all round.
-  const attack = { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, volley: x.volley, exchange: x.exchange, ...(x.fromFlank ? { fromFlank: true } : {}) };
+  const attack = { side: defSide, fighterId: def.id, threat, power: weaponPower(atk.weapon), label: atk.weaponName ?? (threat === 'saber' ? 'lightsaber' : threat === 'blaster' ? 'blaster' : 'weapon'), weapon: atk.weapon, surprised: x.surprised, precogFired: x.precogFired, actingWithForce: x.actingWithForce, overflow: x.overflow, exchange: x.exchange, ...(x.fromFlank ? { fromFlank: true } : {}) };
   // An ally beside the player may put a barrier over them when their own did not stop it (m9-npc-force B).
   return allyBarrierIncoming(shieldIncoming(def, rng, attack), attack);
 }
 
 /**
- * The bolts at the player this exchange (D-717): every engaged shooter fires at once (one sealed in the bubble trap cannot). A
- * melee striker fires none; the reflex never answers a blade.
+ * The fire on the player this exchange (m9-padawan-solo part 2, D-740; replaces D-717's volley count): every shooter who can fire at the
+ * player (in its weapon's reach, not knocked down, not sealed in the bubble trap) with its weapon's shots and its angle, against the
+ * blade's deflection capacity (the player's form and effective level; none without a lightsaber in hand), x the share of fire on the
+ * player. The overflow is what the reflex barrier answers.
  */
-export function volleyAtPlayer(s: DuelState, striker: Fighter): number {
-  if (!isRanged(striker)) return 0;
+export function fireAtPlayer(s: DuelState, ctx: DuelContext): FireLoad {
   const trapped = trappedId(s);
-  // Every shooter who can fire at the player counts, at any band (D-721): in its weapon's reach and not knocked down.
-  return engaged(s).filter((o) => o.id !== trapped && isRanged(o) && reachesPlayer(o)).length;
+  const shooters = engaged(s).filter((o) => o.id !== trapped && isRanged(o) && reachesPlayer(o));
+  const capacity = deflectionCapacity({ saberInHand: saberInHand(s.a), form: s.a.form ?? null, effectiveLevel: fighterEffectiveLevel(s.a) });
+  return fireLoad(shooters, { capacity, inCover: inCover(s.a, true, ctx, s), share: ctx.fireShare ?? 1 });
 }
 
 /**
@@ -1291,6 +1306,8 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
   let bladeCut: string | null = null;
   let slugAt: 'blocked' | 'landed' | null = null;
   let sprayed = false;
+  // The fire on the player when a shooter's bolt lands (D-740).
+  let fire: ExchangeRecord['fire'] | undefined;
   if (striker === null) {
     [rollA, rng] = basicRoll(rng, effA, [...netMods(baseA, aExtra), ...styleMods(A, B, ctx, exNo, 'buildUp', false, nOpp), ...traitMods(A, 'buildUp', exNo, false), ...(aBound ? [bindMod] : [])], termsA);
     [rollB, rng] = basicRoll(rng, effB, [...netMods(baseB, extras.bDefense ?? []), ...styleMods(B, A, ctx, exNo, 'buildUp', false, 1), ...traitMods(B, 'buildUp', exNo, false), ...(bBound ? [bindMod] : [])], termsB);
@@ -1436,7 +1453,18 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
         notes.push(precogCardNote(defF.name, pc.avoided));
       }
       // A Force barrier or bubble (D-716): raised, readied, or the reflex; never in a spar, nor inside a Force-null bubble.
-      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true, volley: striker === 'B' ? volleyAtPlayer(s, atkF) : isRanged(atkF) ? 1 : 0, exchange: s.exchange, fromFlank: striker === 'B' && atkF.flank === true });
+      // A shooter's bolt on the player (D-740): the blade's capacity against the shots aimed at them; only a bolt past it is the reflex's.
+      if (striker === 'B' && isRanged(atkF) && !pc.avoided) {
+        const load = fireAtPlayer(s, ctx);
+        let bolt = false;
+        if (load.overflow > 0) {
+          let u: number;
+          [u, rng] = nextFloat(rng);
+          bolt = u < overflowChance(load);
+        }
+        fire = { shots: load.shots, capacity: load.capacity, overflow: load.overflow, bolt };
+      }
+      const sh = pc.avoided ? null : strikeShield(defF, atkF, striker === 'A' ? 'B' : 'A', rng, ctx, { surprised: surprise, precogFired: pc.used && !pc.anticipation, actingWithForce: striker === 'B' && extras.duringForce === true, overflow: fire?.bolt === true, exchange: s.exchange, fromFlank: striker === 'B' && (atkF.flank === true || atkF.rear === true) });
       if (sh) {
         rng = sh.rng;
         defF = sh.f;
@@ -1517,7 +1545,7 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
         }
         notes.push(precogCardNote(B.name, pc.avoided));
       }
-      const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false, volley: isRanged(A) ? 1 : 0, exchange: s.exchange });
+      const rsh = pc.avoided ? null : strikeShield(bOut, A, 'B', rng, ctx, { surprised: false, precogFired: pc.used && !pc.anticipation, actingWithForce: false, overflow: false, exchange: s.exchange });
       if (rsh) {
         rng = rsh.rng;
         bOut = rsh.f;
@@ -1828,6 +1856,7 @@ function resolveExchangeInner(initial: DuelState, ctx: DuelContext, day: number,
     ...(redirectOutcome ? { redirect: redirectOutcome } : {}),
     ...(defendOutcome ? { defend: defendOutcome } : {}),
     ...(defenseEvents.length ? { defense: defenseEvents } : {}),
+    ...(fire ? { fire } : {}),
     ...(B.band ? { band: B.band } : {}),
     ...npcLoadSnapshot(next),
   };

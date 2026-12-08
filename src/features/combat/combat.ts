@@ -25,6 +25,8 @@ export const pendingFightSchema = z.object({
   ranges: z.string().max(200).nullable().optional(),
   /** The narrator's scene constraint in words (m9-sith-vs-mundane 3): what a Force user among the foes must protect; checked at the start. */
   constraint: z.string().max(120).nullable().optional(),
+  /** A personal fight inside a battle (m9-padawan-solo part 2, D-740): the foes' fire spreads over every target unless the player is singled out. */
+  battle: z.object({ singledOut: z.boolean() }).optional(),
 });
 export type PendingFight = z.infer<typeof pendingFightSchema>;
 
@@ -61,6 +63,8 @@ export const activeFightSchema = z.object({
     forceNegated: z.boolean().default(false),
     /** The terrain tags placed in bands (m9-distances, D-721). Kept in the schema (D-216). Absent on older saves: no bands. */
     bandTerrain: z.record(z.string(), z.array(z.string())).optional(),
+    /** The share of the foes' fire aimed at the player (m9-padawan-solo part 2, D-740). Absent = 1. */
+    fireShare: z.number().min(0).max(1).optional(),
   }),
   duel: z.any(),
   /** Sequence state: pattern uses and the remaining throwable objects (D-146). */

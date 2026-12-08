@@ -23,6 +23,7 @@ import { PLACE_OBJECTS, TERRAIN_BY_ID, TERRAIN_IDS, type ObjectSize } from '../.
 import { DEFAULT_MINION_KIND, minionKindFromWords, terrainFromWords } from '../../data/entityWords';
 import { groupAsMinions, isGroupNpc } from './groups';
 import { ciTargetOf, FORCE_ACTION_ABILITY, forceShareText, FORCE_ACTION_KINDS, type ForceActionKind } from '../../engine/combatForce';
+import { fireShare } from '../../engine/fireGeometry';
 import { beatAfter, cannotDuel, cannotStandText, currentTarget, disengageContest, resolveExchange, startCover, startDuel, tryShatterpoint, type DuelState, type ExchangeRecord, type Fighter, type RunMode } from '../../engine/duel';
 import { placeTerrain, setupBands, startingBand } from '../../engine/bands';
 import { whipcordAttack, whipcordReady } from '../../engine/mandoKit';
@@ -160,7 +161,7 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   const asked = spec.sparringMode ?? null;
   if (asked === 'academy' && selectPath(s) !== 'sith') notes.push('academy stakes are Sith only: controlled live blades instead');
   const sparring = spec.stakes === 'spar' ? (asked === 'academy' && selectPath(s) !== 'sith' ? 'controlled' : (asked ?? sparringModeFor(s))) : null;
-  const ctx = buildContext(s, spec.terrainTags, spec.stakes, sparring);
+  let ctx = buildContext(s, spec.terrainTags, spec.stakes, sparring);
   let player = buildPlayerFighter(s, spec.stakes !== 'spar');
   // The master or an ally present fights beside the player (m9-playtest8 item 4, D-719; the help term existed on mission rolls, B7): +2 an
   // ally on the player's rolls, at most +4. Never in a spar (a lesson, one on one), never someone the player is fighting.
@@ -184,6 +185,11 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
     // The partner (m9-sith-vs-mundane 2b): the first ally attacks a Force user who holds the player, to break the hold.
     const partnerId = allies.find((id) => selectNpcGen(s, id));
     if (partnerId) player = { ...player, partner: partnerOf(buildNpcFighter(s, partnerId).fighter) };
+  }
+  // The share of the foes' fire aimed at the player (m9-padawan-solo part 2, D-740): split with the allies beside them; a battle spreads it.
+  {
+    const share = fireShare(allies.length, spec.battle ?? null);
+    if (share < 1) ctx = { ...ctx, fireShare: share };
   }
   // The reflex toggle carries across fights (D-716).
   if (s.combat.reflexOff && player.defense) player = { ...player, defense: { ...player.defense, reflexOff: true } };
@@ -219,7 +225,7 @@ function startFight(s: GameState, spec0: PendingFight, fightId: string): { activ
   const setup = setupBands(spec.ranges ?? null, fightOpps0.map((o) => ({ id: o.id, name: o.name, kind: meta[o.id]?.minionKind ?? null })));
   const bandTerrain = placeTerrain(spec.terrainTags, spec.ranges ?? null);
   // Shooters that start behind cover or on a height hold them (D-721); the player has cover at hand when it lies engaged or close.
-  const fightOpps = fightOpps0.map((o) => startCover({ ...o, band: startingBand(o, { surprise, ...(setup.bands[o.id] ? { placed: setup.bands[o.id] } : {}) }), ...(setup.flank.has(o.id) ? { flank: true } : {}) }, false, bandTerrain));
+  const fightOpps = fightOpps0.map((o) => startCover({ ...o, band: startingBand(o, { surprise, ...(setup.bands[o.id] ? { placed: setup.bands[o.id] } : {}) }), ...(setup.flank.has(o.id) ? { flank: true } : {}), ...(setup.rear.has(o.id) ? { rear: true } : {}) }, false, bandTerrain));
   player = startCover(player, true, bandTerrain);
   // Throwable objects: a seeded supply per terrain tag (D-146).
   const objects: Record<string, number> = {};
@@ -786,13 +792,17 @@ export const combatFeature: FeatureModule<CombatSlice, GameState> = {
         wantAliveRefs: z.array(z.string()).optional(),
         /** A dev command's fight (m9-tune A3: never a field fight). */
         dev: z.boolean().optional(),
+        /** A personal fight inside a battle (m9-padawan-solo part 2, D-740): the foes' fire spreads over every target unless the player is singled out. */
+        battle: z.object({ singledOut: z.boolean() }).optional(),
+        /** The setup in words (m9-distances, D-721): who stands where, flankers and foes behind. */
+        ranges: z.string().max(200).optional(),
       }),
       sources: ['engine'],
       handle: (slice, e, ctx) => {
         if (slice.active) return { reject: 'a fight is already in progress' };
         const spec: PendingFight | null = e['fromPending']
           ? slice.pending
-          : { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: ((e['minionGroups'] as { kind: string; count: number; weapon?: WeaponKind; wantAlive?: boolean }[] | undefined) ?? []).map((g) => ({ kind: g.kind, count: Math.min(MINION_COUNT.max, Math.max(MINION_COUNT.min, g.count)), ...(g.weapon ? { weapon: g.weapon } : {}), ...(g.wantAlive ? { wantAlive: true } : {}) })), stakes: (e['stakes'] as CombatStakes | undefined) ?? decideStakes(ctx.state, { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: (e['minionGroups'] as unknown[] | undefined) ?? [] }).stakes, terrainTags: ((e['terrainTags'] as string[]) ?? []).filter((t) => TERRAIN_IDS.includes(t)), ambushClaim: false, engagedElsewhere: [], sparringMode: (e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null, wantAlive: (e['wantAliveRefs'] as string[] | undefined) ?? [] };
+          : { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: ((e['minionGroups'] as { kind: string; count: number; weapon?: WeaponKind; wantAlive?: boolean }[] | undefined) ?? []).map((g) => ({ kind: g.kind, count: Math.min(MINION_COUNT.max, Math.max(MINION_COUNT.min, g.count)), ...(g.weapon ? { weapon: g.weapon } : {}), ...(g.wantAlive ? { wantAlive: true } : {}) })), stakes: (e['stakes'] as CombatStakes | undefined) ?? decideStakes(ctx.state, { opponentRefs: (e['opponentRefs'] as string[]) ?? [], minionGroups: (e['minionGroups'] as unknown[] | undefined) ?? [] }).stakes, terrainTags: ((e['terrainTags'] as string[]) ?? []).filter((t) => TERRAIN_IDS.includes(t)), ambushClaim: false, engagedElsewhere: [], sparringMode: (e['sparringMode'] as PendingFight['sparringMode'] | undefined) ?? null, wantAlive: (e['wantAliveRefs'] as string[] | undefined) ?? [], ...(e['battle'] ? { battle: e['battle'] as { singledOut: boolean } } : {}), ...(e['ranges'] ? { ranges: String(e['ranges']) } : {}) };
         if (!spec) return { reject: 'no pending fight' };
         // A marked traitor opens serious from the first exchange (m9-playtest-fixes A1c, D-589), whatever began it (a spar, the
         // next bout, the NPC's own request); the opening records the reveal.
